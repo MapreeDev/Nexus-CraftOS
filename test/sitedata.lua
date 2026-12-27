@@ -144,6 +144,12 @@ eq(disk["/.nexus-dados.tmp"], nil, "sem sobra")
 full = false
 D.save()
 eq(new().header(H):find("outro=1", 1, true) ~= nil, true, "grava depois")
+-- desligou entre apagar o antigo e renomear o novo
+disk["/.nexus-dados.tmp"], disk["/.nexus-dados"] = disk["/.nexus-dados"], nil
+eq(new().header(H):find("outro=1", 1, true) ~= nil, true, "le o que sobrou no .tmp")
+disk["/.nexus-dados.tmp"] = nil
+D.set(H, "nul=a\0b; Path=/")
+eq(D.header(H):find("nul="), nil, "caractere de controle e recusado")
 disk["/.nexus-dados"] = "lixo\n\1\2\nc\tx"
 eq(new().header(H), nil, "arquivo estragado e ignorado")
 -- tamanho: teto por origem no disco e do arquivo inteiro

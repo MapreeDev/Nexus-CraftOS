@@ -118,7 +118,7 @@ local function keep(url, line, script, foreign)
   local name, value = line:match("^%s*([^=;]-)%s*=%s*([^;]*)")
   if not name or name == "" or host == "" then return end
   value = value:gsub("%s+$", "")
-  if #name + #value > MAX_COOKIE or (name .. value):find("[%z\1-\8\10-\31\127]") then return end
+  if #name + #value > MAX_COOKIE or (name .. value):find("\0", 1, true) or (name .. value):find("[\1-\8\10-\31\127]") then return end
   local c = {name = name, value = value, domain = host, hostonly = true, samesite = "lax"}
   local domain, maxage, expires
   for k, v in line:gmatch(";%s*([^=;]+)=?([^;]*)") do
@@ -256,7 +256,7 @@ function D.save()
   if ok then last = text else pcall(fs.delete, tmp) end
 end
 local function load_()
-  local f = fs.open(file, "rb")
+  local f = fs.open(file, "rb") or fs.open(file .. ".tmp", "rb")
   if not f then return end
   last = f.readAll() or ""
   f.close()
