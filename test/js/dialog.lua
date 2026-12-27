@@ -18,6 +18,7 @@ document.getElementById('open').onclick = function(){
     var name = document.getElementById('name'), clicked = ''
     document.getElementById('ok').onclick = function(){ clicked = 'confirmed' }
     name.focus()
+    name.oninput = function(){ document.getElementById('out').textContent = 'typed ' + name.value }
     document.addEventListener('keydown', function(e){ if (e.key === 'Escape') { box.remove(); document.body.firstElementChild.textContent = 'closed ' + name.value + ' ' + kept + ' ' + clicked } })
     document.getElementById('out').textContent = 'ready'
   }, 100)
@@ -27,16 +28,20 @@ http.get = function() return {getResponseHeaders = function() return {["Content-
 MON = nil MONS.right = nil PC.w, PC.h = 60, 20
 local function find(w) for y = 1, PC.h do local x = PC.rows[y] and PC.rows[y][1]:find(w, 1, true) if x then return x, y end end end
 local function screen() local t = {} for y = 1, PC.h do t[y] = PC.rows[y] and PC.rows[y][1] or "" end return table.concat(t, "\n") end
+local row
 local steps = {
   function() for _ = 1, 6 do Q[#Q + 1] = {"mouse_scroll", 1, 5, 10} end end,
   function() local x, y = find("OPEN") assert(x, "failed: no button: " .. screen()) Q[#Q + 1] = {"mouse_click", 1, x + 1, y} end,
   function() assert(find("DIALOG") and find("ready"), "failed: dialog not on screen: " .. screen())
     for c in ("ana"):gmatch(".") do Q[#Q + 1] = {"char", c} end end,
-  function() assert(find("ana"), "failed: typing: " .. screen())
+  -- while locked the wheel moves over the dialog, and a redraw leaves it where it is
+  function() Q[#Q + 1] = {"mouse_scroll", 1, 5, 10} end,
+  function() row = select(2, find("CONFIRM")) Q[#Q + 1] = {"char", "!"} end,
+  function() assert(find("typed ana!") and select(2, find("CONFIRM")) == row, "failed: the dialog moved on redraw: " .. screen())
     local x, y = find("CONFIRM") Q[#Q + 1] = {"mouse_click", 1, x + 1, y} end,
   function() Q[#Q + 1] = {"key", keys.escape, false} end,
   function() for _ = 1, 20 do Q[#Q + 1] = {"mouse_scroll", -1, 5, 10} end end,
-  function() assert(find("closed ana true confirmed"), "failed: Escape or preventScroll: " .. screen()) end,
+  function() assert(find("closed ana! true confirmed"), "failed: Escape or preventScroll: " .. screen()) end,
 }
 local n, t = 0, os.clock()
 function IDLE()

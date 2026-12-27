@@ -508,6 +508,8 @@ local function render(p, ready_, quiet)
   p.fragment = url:match("#(.+)$")
   for i, v in ipairs(views) do
     local cols = v.w
+    -- what is fixed stays where the screen was when the lock came: the wheel then moves over it
+    v.pin = locked(p.root) and (v.pin or v.scroll) or nil
     if not v.touch and views[1].touch and views[1].w <= v.w then cols = views[1].w end
     local key = cols .. "|" .. v.zoom
     local pg = made[key]
@@ -517,8 +519,7 @@ local function render(p, ready_, quiet)
         ready_()
         told = true
       end
-      -- then what is fixed belongs to the part of the page in view
-      local o = {cols = cols, top = locked(p.root) and v.scroll * 1200 / v.zoom or 0, zoom = v.zoom / 100, rows = max(3, v.h - 2), tick = not quiet and tick or nil, status = told and function() end or setStatus}
+      local o = {cols = cols, top = (v.pin or 0) * 1200 / v.zoom, zoom = v.zoom / 100, rows = max(3, v.h - 2), tick = not quiet and tick or nil, status = told and function() end or setStatus}
       local ok, r = pcall(E.render, p, o)
       if not ok then
         if r == CANCEL then error(CANCEL, 0) end
