@@ -99,6 +99,34 @@ do
   eq(p.target.ust.target, true, ":target pelo #id")
   print(fails == 0 and "ESTADOS OK (motor)" or fails .. " falhas no motor")
 end
+-- remontar a pagina (script mexeu) nao le o CSS outra vez; so quando algo de que ele depende muda
+do
+  local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
+  local reads, add = 0, E.C.add
+  E.C.add = function(...) reads = reads + 1 return add(...) end
+  local p = E.parse({html = "<style>p{color:#f00}.n{display:none}</style><p id=a>um</p><p>dois</p>", entities = function(s) return s end, load = function() return {} end})
+  local function render(cols) reads = 0 E.rescan(p) return E.render(p, {cols = cols or 40, rows = 18}) end
+  local function get(n, id) for _, c in ipairs(n.children) do if c.attrs and c.attrs.id == id then return c end local r = c.tag and get(c, id) if r then return r end end end
+  local first = render()
+  eq(reads > 0, true, "primeira montagem le o CSS")
+  local again = render()
+  eq(reads, 0, "nada mudou: CSS guardado")
+  eq(again.h, first.h, "mesma pagina")
+  eq(again.rules, first.rules, "mesmas regras")
+  local a = get(p.root, "a")
+  a.cls, a.attrs.class = {n = true}, "n" -- classe que a pagina ainda nao usava
+  local hidden = render()
+  eq(reads > 0, true, "classe nova: le de novo")
+  eq(hidden.h < first.h, true, "a regra da classe nova vale")
+  a.cls, a.attrs.class = {}, nil
+  eq(render().h, first.h, "classe tirada")
+  eq(reads, 0, "classe a menos nao pede leitura")
+  p.sheets[1].css = "p{display:none}"
+  eq(render().h < first.h, true, "folha trocada vale")
+  render(30)
+  eq(reads > 0, true, "outra largura le de novo (@media)")
+  print(fails == 0 and "ESTADOS OK (guardado)" or fails .. " falhas no CSS guardado")
+end
 -- teclas apertadas enquanto a pagina e remontada pelo :focus nao se perdem
 do
   local page = "<title>T</title><style>input:focus{padding:6px}</style><form action=/get><input id=q name=q placeholder=busca></form>" .. ("<p>linha <b>de</b> texto</p>"):rep(400)
