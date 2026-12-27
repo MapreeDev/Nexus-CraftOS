@@ -756,10 +756,11 @@ local function boot(s)
       root = s.p.root, title = s.p.title, url = s.url, css = E.C, dom = E.D, entities = W.entities, sheets = s.p.sheets, storage = storage[origin], cookies = cookies[origin],
       parse = function(h) return E.fragment(h, W.entities) end,
       changed = function() s.moves = (s.moves or 0) + 1 if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
-      resolve = function(u)
+      resolve = function(u, from)
         local base, frag = u:match("^([^#]*)(#.*)$")
         local t
-        if base == "" then t = s.url:gsub("#.*", "") else t = W.resolve(s.url, base or u) end
+        from = from or s.url
+        if base == "" then t = from:gsub("#.*", "") else t = W.resolve(from, base or u) end
         return t and t:match("^https?://") and t .. (frag or "")
       end,
       navigate = function(u) if hashOnly(u) then return end s.tasks[#s.tasks + 1] = function() go(u) end os.queueEvent("web_js") end,

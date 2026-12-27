@@ -665,6 +665,19 @@ local DOC_GET = {
   nodeType = function() return 9 end,
 }
 D.cookies = o.cookies or {}
+-- <base href> diz a partir de onde vale um endereco relativo
+local plain = o.resolve
+local function baseHref(n)
+  for _, c in ipairs(n.children or {}) do
+    if c.tag == "base" and c.attrs.href then return c.attrs.href end
+    local h = (c.tag == "html" or c.tag == "head") and baseHref(c)
+    if h then return h end
+  end
+end
+o.resolve = function(u)
+  local b = baseHref(o.root)
+  return plain(u, b and plain(b) or nil)
+end
 D.cookies[1] = D.cookies[1] or {}
 
 local function setter(n, k, v)
@@ -1121,7 +1134,7 @@ class Headers {
 }
 Headers.prototype[Symbol.iterator] = Headers.prototype.entries;
 g.Headers = Headers;
-g.Request = class Request { constructor(u, i){ i = i || {}; var from = typeof u === "object" && u.url ? u : {url: new URL(u, g.location.href).href};
+g.Request = class Request { constructor(u, i){ i = i || {}; var from = typeof u === "object" && u.url ? u : {url: g.__resolve(String(u))};
   this.url = from.url; this.method = (i.method || from.method || "GET").toUpperCase(); this.headers = new Headers(i.headers || from.headers);
   this.body = i.body !== undefined ? i.body : from.body; this.signal = i.signal || from.signal; this.credentials = i.credentials || "same-origin" }
   clone(){ return new Request(this) } };

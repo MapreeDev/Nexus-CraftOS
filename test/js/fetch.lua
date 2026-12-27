@@ -4,6 +4,7 @@ if jit then jit.off() end
 dofile("test/sim.lua")
 local cases = {
   {"relativo", "fetch('/eco').then(r=>r.text()).then(s=>t(s==='GET||||'))"},
+  {"base href", "fetch('rel').then(r=>r.text()).then(a=>{const x=new XMLHttpRequest();x.onload=()=>t(a==='/api/rel'&&x.responseText==='/api/rel'&&new Request('z').url==='https://exemplo.test/api/z');x.open('GET','rel');x.send()}).catch(e=>say(String(e)))"},
   {"metodo, cabecalhos e corpo", "fetch('/eco',{method:'put',headers:{'X-Token':'a','Content-Type':'application/json',Cookie:'x=1',Host:'h',Origin:'o','Sec-Fetch-Mode':'x'},body:'{}'}).then(r=>r.text()).then(s=>t(s==='PUT|a|application/json||{}'))"},
   {"corpo em texto ganha o tipo", "fetch('/eco',{method:'POST',body:'oi'}).then(r=>r.text()).then(s=>t(s==='POST||text/plain;charset=UTF-8||oi'))"},
   {"URLSearchParams", "fetch('/eco',{method:'DELETE',body:new URLSearchParams({a:'1 2'})}).then(r=>r.text()).then(s=>t(s==='DELETE||application/x-www-form-urlencoded;charset=UTF-8||a=1+2'||s==='DELETE||application/x-www-form-urlencoded;charset=UTF-8||a=1%202'))"},
@@ -12,7 +13,7 @@ local cases = {
   {"cookies", "fetch('/login').then(()=>{t(document.cookie.includes('vis=1')&&!document.cookie.includes('seg')&&!document.cookie.includes('fora'));return fetch('/quem')}).then(r=>r.text()).then(a=>fetch('/quem',{credentials:'omit'}).then(r=>r.text()).then(b=>fetch('https://outro.test/quem',{credentials:'include'}).then(r=>r.text()).then(c=>say2(a,b,c))))"},
   {"cancelar", "const c=new AbortController();fetch('/h',{signal:c.signal}).then(()=>t(false),e=>t(e.name==='AbortError'));c.abort()"},
 }
-local html, got = {"<body><p>x</p>"}, {}
+local html, got = {"<head><base href='/api/'></head><body><p>x</p>"}, {}
 for i, c in ipairs(cases) do
   html[#html + 1] = "<script>(()=>{const say=(s)=>fetch('https://r.test/" .. i .. "/'+encodeURIComponent(s));" ..
     "const say2=(a,b,c)=>say(a+'|'+b+'|'+c);const t=(v)=>say(v?'ok':'errado');try{" .. c[2] .. "}catch(e){say(String(e))}})()</script>"
@@ -23,6 +24,7 @@ http.get = function(o)
   if i then got[tonumber(i)] = s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end) end
   local h, head, b = low(o.headers), {["Content-Type"] = "text/plain"}, ""
   if o.url == "https://exemplo.test/" then head["Content-Type"], b = "text/html", table.concat(html)
+  elseif o.url:find("/rel$") then b = o.url:match("test(/.*)")
   elseif o.url:find("/eco$") then
     assert(not (h.cookie or h.host or h.origin or h["sec-fetch-mode"]), "cabecalho proibido")
     b = table.concat({o.method or "GET", h["x-token"] or "", h["content-type"] or "", "", o.body or ""}, "|")
