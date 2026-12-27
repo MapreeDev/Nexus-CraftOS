@@ -6,6 +6,7 @@ local http = net.wrap(http)
 local W = assert(loadfile(DIR .. "/webnet.lua", nil, _ENV))(http)
 local E = assert(loadfile(DIR .. "/engine/init.lua", nil, _ENV))(DIR .. "/engine")
 local tv = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()
+local sound = assert(loadfile(DIR .. "/sound.lua", nil, _ENV))()
 local native = term.current()
 local floor, max, min = math.floor, math.max, math.min
 
@@ -784,6 +785,8 @@ local function boot(s)
   s.D = D
   D.flatten = E.S.flatten
   guard(function() assert(loadfile(DIR .. "/js/webapi.lua", nil, _ENV))()(R, D) end)
+  R.hidden(R.global, "__audible", R.FN(function() return sound.active(s) end, "__audible", 0))
+  R.hidden(R.global, "__tone", R.FN(function(_, f, kind) sound.play(s, R.TN(f), R.TOS(kind)) end, "__tone", 2))
   s.sockets = {}
   guard(function()
     assert(loadfile(DIR .. "/websocket.lua", nil, _ENV))()(R, function(u, protocols, on)
@@ -1287,6 +1290,8 @@ local function ui()
     local e = {os.pullEvent()}
     local k, main = e[1], views[#views]
     if (k == "key" or k == "key_up") and (e[2] == keys.leftCtrl or e[2] == keys.rightCtrl) then ctrl = k == "key" end
+    -- gesto na pagina (nao nas barras do navegador): libera o som dela
+    if js and (k == "char" or k == "key" or (k == "mouse_click" or k == "monitor_touch") and e[4] > 1) then sound.gesture(js) end
     if versionReply(e) or k == "timer" and nav.timer(e[2]) then -- aviso de versao nova; link segurado pelo script
     elseif ctrl and k == "key" and ZKEY[e[2]] then zoom(views[1], ZKEY[e[2]])
     elseif F.event(e) then -- o campo com foco ou a barra usou
