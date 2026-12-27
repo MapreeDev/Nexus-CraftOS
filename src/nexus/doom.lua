@@ -1,5 +1,5 @@
 -- doom: o Doom no computador e nos monitores; o jogo roda no nexus-relay (nexus-doom.jar)
---   local aviso = dofile("/nexus/doom.lua").run()   -- volta ao sair (Q segurado ou Ctrl+T); aviso: por que não jogou
+--   local aviso = assert(loadfile("/nexus/doom.lua", nil, _ENV))().run()   -- volta ao sair (Q segurado ou Ctrl+T); aviso: por que não jogou
 local floor, min, max = math.floor, math.min, math.max
 
 -- tecla do computador -> código do Doom (o CC não entrega o Esc: o menu abre com Backspace)
