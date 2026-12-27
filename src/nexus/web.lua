@@ -1107,12 +1107,12 @@ end
 local function scripter()
   scripting = coroutine.running()
   -- rest: ms without redrawing after a drawing, longer on pages that are slow to draw; an animation
-  -- must not take the whole computer
-  local drawn, rest, timer = 0, 200, nil
+  -- must not take the whole computer. Not right after a touch or key: what it opens comes in several drawings
+  local drawn, rest, touched, timer = 0, 200, -1e9, nil
   while true do
     local e = {os.pullEvent()}
     reply(e)
-    if INPUT[e[1]] then rest = 200 end
+    if INPUT[e[1]] then rest, touched = 200, os.epoch("utc") end
     local s = js
     if s and not s.R and not s.booted then s.booted = true boot(s) end
     if s and s == js and s.R then
@@ -1142,7 +1142,7 @@ local function scripter()
             broken = s.failed and s.size > 200 and nav.blank(views[1])
           end
           drawn = os.epoch("utc")
-          rest = max(200, min(1500, 3 * (drawn - began)))
+          rest = drawn - touched < 4000 and 200 or max(200, min(1500, 3 * (drawn - began)))
           if broken and s == js then
             js = nil
             start{url = url, key = key, html = s.html, nojs = true}

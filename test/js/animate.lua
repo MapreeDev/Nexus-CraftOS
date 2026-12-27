@@ -4,7 +4,7 @@ if jit then jit.off() end
 dofile("test/sim.lua")
 local page = [[<title>A</title><p id=p>hello</p><script>var i = 0, p = document.getElementById('p')
 function step() { p.style.marginLeft = (i++ % 9) + 'px'; requestAnimationFrame(step) } step()
-addEventListener('click', () => { p.textContent = 'clicked' })</script>]]
+addEventListener('click', () => { p.textContent = 'clicked'; setTimeout(() => { p.textContent = 'opened' }, 700) })</script>]]
 http.get = function()
   return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end, readAll = function() return page end,
     getResponseCode = function() return 200 end, close = function() end}
@@ -28,7 +28,7 @@ loadfile = function(p, ...)
   end
 end
 local function shows(s) for y = 1, PC.h do if PC.rows[y] and PC.rows[y][1]:find(s, 1, true) then return true end end end
-local start, from, clicked
+local start, from, clicked, seen
 function IDLE()
   local next_, at
   for k, t in pairs(timers) do if not at or t < at then next_, at = k, t end end
@@ -43,8 +43,12 @@ function IDLE()
     clicked = now
     for y = 1, PC.h do if PC.rows[y][1]:find("hello", 1, true) then Q[#Q + 1] = {"mouse_click", 1, 4, y} end end
   end
-  if clicked and shows("clicked") then
+  if clicked and not seen and shows("clicked") then
     assert(now - clicked <= 200 + 2 * COST, "failed: the click showed after " .. now - clicked .. " ms")
+    seen = true
+  end
+  if clicked and shows("opened") then -- what the click opens a little later does not wait for the long rest either
+    assert(seen and now - clicked <= 700 + 200 + 2 * COST, "failed: what the click opened showed after " .. now - clicked .. " ms")
     print("ANIMATE OK") os.exit(0)
   end
   assert(not clicked or now - clicked < 5000, "failed: the click never showed")
