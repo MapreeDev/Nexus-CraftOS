@@ -84,7 +84,7 @@ local CHECK = {
 }
 
 ---------------------------------------------------------------- websocket
-M.WS = {WINDOW = 16, RTO = 1, RETRIES = 8, PING = 5, DEAD = 20, MAXQUEUE = 1048576, MAXCONN = 64}
+M.WS = {WINDOW = 16, RTO = 1, RETRIES = 8, PING = 5, DEAD = 20, MAXQUEUE = 1048576, MAXCONN = 64, PERPEER = 16}
 local W_ = M.WS
 G.__nexus_conns = G.__nexus_conns or {} -- conexoes deste computador: outra aba cuida das dela
 local taken = G.__nexus_conns
@@ -217,7 +217,9 @@ local function opening(from, m)
     return
   end
   if not server.ws then return control(from, "r", m.id, "s", {code = "ENOWEBSOCKET"}) end
-  if nconns >= W_.MAXCONN then return control(from, "r", m.id, "s", {code = "EAGAIN"}) end
+  local mine = 0
+  for _, c in pairs(conns) do if c.peer == from and c.side == "s" then mine = mine + 1 end end
+  if nconns >= W_.MAXCONN or mine >= W_.PERPEER then return control(from, "r", m.id, "s", {code = "EAGAIN"}) end
   local c = newConn(from, m.id, "s", {})
   c.got, c.state = 1, "open"
   local ok, protocol = server.ws(c, {path = m.path, headers = h, from = from})
@@ -365,7 +367,8 @@ local function serve(from, id, req)
   server.http(req, function(status, h, body)
     if answered then return false end
     answered = true
-    if #body > M.MAXBODY then status, h, body = 500, {}, "" end
+    -- resposta que o outro lado recusaria vira 500, em vez de um tempo esgotado
+    if #body > M.MAXBODY or not CHECK.s{status = status, headers = h} then status, h, body = 500, {}, "" end
     return send(from, "s", id, {status = status, headers = h}, body)
   end)
 end
@@ -383,15 +386,18 @@ local function receive(from, m)
     if not meta then return end
     -- porta de outra aba deste computador: ela mesma junta os pedacos
     if m.kind == "q" and not servers[meta.port] and ports[meta.port] then return end
-    local now = os.epoch("utc")
-    for k, old in pairs(partial) do
-      if now - old.at > M.TIMEOUT * 1000 then partial[k], count = nil, count - 1 end
-    end
+    -- cheio, sai o mais antigo: os pedacos de quem e honesto chegam juntos, e quem so
+    -- manda o primeiro nao trava os outros
     if not partial[key] then
-      if count >= MAXPARTIAL then return end
-      count = count + 1
+      if count < MAXPARTIAL then count = count + 1
+      else
+        local oldest
+        for k, old in pairs(partial) do if not oldest or old.at < partial[oldest].at then oldest = k end end
+        partial[oldest] = nil
+      end
     end
-    p = {meta = meta, parts = {}, n = m.n, at = now}
+    serial = serial + 1
+    p = {meta = meta, parts = {}, n = m.n, at = serial}
     partial[key] = p
   end
   if not p or m.seq ~= #p.parts + 1 or m.n ~= p.n then return end
@@ -469,7 +475,8 @@ function M.request(o, cb)
   if to ~= me and not online() then refuse("ENETUNREACH") return id end
   if #body > M.MAXBODY then refuse("EMSGSIZE") return id end
   local meta = {port = port, method = (o.method or (o.body and "POST" or "GET")):upper(), path = (path:gsub(" ", "%%20")), headers = o.headers or {}}
-  if not send(to, "q", id, meta, body) then refuse("ENETUNREACH") end
+  if not CHECK.q(meta) then refuse("EINVAL")
+  elseif not send(to, "q", id, meta, body) then refuse("ENETUNREACH") end
   return id
 end
 function M.cancel(id)
