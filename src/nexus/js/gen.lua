@@ -355,7 +355,7 @@ local function generator(C)
         elseif name == "__proto__" then emit(H("SETPROTO") .. "(" .. o .. ", " .. c .. ")")
         else
           local s = field(o, name) .. " = " .. c
-          emit(s:sub(1, 1) == "(" and ";" .. s or s)
+          emit(s:sub(1, 1) == "(" and "do end " .. s or s)
         end
       end
     end
@@ -1025,10 +1025,10 @@ local function generator(C)
     F.home = cls
     for i, m in ipairs(n.members) do
       if m.static and m.kind == "field" then
-        emit(";(" .. body(synthetic(), {home = cls, first = "this", prologue = function() field_(m, i, "this") end}) .. ")(" .. cls .. ")")
+        emit("do end (" .. body(synthetic(), {home = cls, first = "this", prologue = function() field_(m, i, "this") end}) .. ")(" .. cls .. ")")
       elseif m.kind == "block" then
         scanUses(m.value)
-        emit(";(" .. body(m.value, {home = cls, first = "this"}) .. ")(" .. cls .. ")")
+        emit("do end (" .. body(m.value, {home = cls, first = "this"}) .. ")(" .. cls .. ")")
       end
     end
     F.home = oldHome
@@ -1062,7 +1062,7 @@ local function generator(C)
     if e.t == "Call" or e.t == "New" or e.t == "Tagged" then
       if c ~= "this" and not stable(c) then
         local isCall = c:sub(-1) == ")" and (c:find("^[%a_]") or c:sub(1, 1) == "(") and not c:find("^not ")
-        if isCall then emit(c:sub(1, 1) == "(" and ";" .. c or c) else temp(c) end
+        if isCall then emit(c:sub(1, 1) == "(" and "do end " .. c or c) else temp(c) end
       end
     elseif not simple(c) and not stable(c) and c:find("[%(%[%.]") then temp(c) end
   end
