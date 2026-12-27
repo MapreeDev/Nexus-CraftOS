@@ -59,6 +59,8 @@ local function state(n, s)
   return ev
 end
 local blind = false -- casa ignorando estados: quem poderia ser afetado
+-- regra descartada por falta de um nome: se ele aparecer na pagina, a folha tem de ser relida
+local function miss(used, w) used.miss = used.miss or {} used.miss[w] = true end
 local compile
 local function ident(s, i)
   local n, out = #s, {}
@@ -145,14 +147,14 @@ function compile(s, used)
       elseif c == "." then
         local w
         w, i = ident(s, i + 1)
-        if used and not used.classes[w] then return nil end
+        if used and not used.classes[w] then return miss(used, w) end
         cur.cls = cur.cls or {}
         cur.cls[#cur.cls + 1] = w
         spec = spec + 100
       elseif c == "#" then
         local w
         w, i = ident(s, i + 1)
-        if used and not used.ids[w] then return nil end
+        if used and not used.ids[w] then return miss(used, w) end
         cur.id = w
         spec = spec + 10000
       elseif c == "[" then
@@ -231,7 +233,7 @@ function compile(s, used)
         if j == i then return nil end
         i = j
         cur.tag = w:lower()
-        if used and not used.tags[cur.tag] then return nil end
+        if used and not used.tags[cur.tag] then return miss(used, cur.tag) end
         spec = spec + 1
       end
     end
@@ -402,6 +404,45 @@ local function watch(bk, sel)
   return hot
 end
 
+-- ===== o que uma mudanca alcanca (estilo incremental) =====
+-- nomes: ".classe", "#id", "[atributo", ":estado". up: valem para descendentes; side: para os
+-- irmaos seguintes; upside: para descendentes dos irmaos
+local STRUCT = words("first-child last-child only-child empty nth-child nth-last-child nth-of-type nth-last-of-type first-of-type last-of-type only-of-type")
+local function deps(bk, sel, desc, sib) -- bk: o dep da pagina, somado de todas as folhas lidas
+  local function note(x)
+    if desc then bk.up[x] = true end
+    if sib then bk.side[x] = true if desc then bk.upside[x] = true end end
+  end
+  for _, c in ipairs(sel) do
+    if desc or sib then
+      for _, w in ipairs(c.cls or {}) do note("." .. w) end
+      if c.id then note("#" .. c.id) end
+      for _, a in ipairs(c.at or {}) do note("[" .. a[1]) end
+      for _, w in ipairs(c.st or {}) do note(":" .. w) end
+    end
+    for _, p in ipairs(c.ps or {}) do
+      if STRUCT[p[1]] then
+        bk.struct = true
+        if desc then bk.structUp = true end
+      elseif p[1] == "is" or p[1] == "not" then
+        for _, q in ipairs(p[2]) do deps(bk, q, desc, sib) end
+      elseif p[1] == "has" then
+        -- .a:has(x) muda os ancestrais de x; antes de um combinador (ou com irmaos), qualquer um
+        if desc or sib then bk.hasAll = true else bk.hasSelf = true end
+        for _, q in ipairs(p[2]) do
+          if q[1] == "+" or q[1] == "~" then bk.hasAll = true end
+          deps(bk, q[2], true, true)
+        end
+      end
+    end
+    if c.comb == " " or c.comb == ">" then desc = true
+    elseif c.comb then
+      sib, bk.anySib = true, true
+      if desc then bk.sibUp = true end
+    end
+  end
+end
+
 -- ===== condicoes =====
 local function px(s) local v = V.len(trim(s), 16) return type(v) == "number" and v or 0 end
 local function media1(q)
@@ -491,7 +532,8 @@ end
 function M.book(used, tick, hot)
   return {used = used, hot = hot or {}, tick = tick or function() end, layers = {}, nlayer = 0, order = 0,
     byClass = {}, byId = {}, byTag = {}, byAttr = {}, any = {}, initial = {}, noInherit = {}, count = 0, seen = 0,
-    stack = {}, on = {}, anc = {{}, {}, {}}, share = {}, inline = {}, pe = {}}
+    stack = {}, on = {}, anc = {{}, {}, {}}, share = {}, inline = {}, pe = {},
+    dep = {up = {}, side = {}, upside = {}}, typed = {}}
 end
 local function layerId(bk, name)
   if not bk.layers[name] then bk.nlayer = bk.nlayer + 1 bk.layers[name] = bk.nlayer end
@@ -598,6 +640,7 @@ function addRules(bk, sels, decls, layer)
       end
     end
     local r = {sel = sel, d = decls, cq = bk.cq, l = layer, k = layer * 1e12 + sel.spec * 1e5 + bk.order, need = need, hot = watch(bk, sel), sk = bk.sk}
+    deps(bk.dep, sel)
     local c = sel[1]
     local to, t = bk, nil
     if sel.pseudo then

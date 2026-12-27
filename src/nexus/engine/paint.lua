@@ -34,14 +34,17 @@ end
 -- guarda em cada fragmento ate onde ele desenha (para pular o que esta fora da tela)
 function M.measure(f)
   local a, b = 0, f.h
+  local art = f.b.repl or f.b.ctl or f.b.s.bgimg -- foto ou campo aqui ou dentro
   local clip = f.b.s.clip
   for _, k in ipairs(f.kids) do
     if not k.f.e0 then M.measure(k.f) end
+    art = art or k.f.art
     if not clip then a, b = min(a, k.y + k.f.e0 + CH), max(b, k.y + k.f.e1 - CH) end
   end
   for _, r in ipairs(f.runs) do local e = r.y + (r.big or 1) * CH if e > b and not clip then b = e end end
   local _, dy = shift(f.b.s, f)
   f.e0, f.e1 = min(a, a + dy) - CH, max(b, b + dy) + CH
+  f.art = art
   return max(1, min(4000, math.ceil((f.e1 - CH) / CH)))
 end
 local flatArt
@@ -621,6 +624,116 @@ function M.paint(root, cols, T0, T1, getimg)
   return {w = cols, a = T0, b = T1, ch = ch, fg = fg, bg = bg, links = links, sub = sub, ctls = ctls, want = want}
 end
 
+-- ===== o que mudou de um desenho para o outro =====
+local function same(a, b)
+  if a == b then return true end
+  if type(a) ~= "table" or type(b) ~= "table" then return false end
+  local m, n = getmetatable(a), getmetatable(b)
+  if m or n then return m ~= nil and n ~= nil and rawget(a, "tbg") == rawget(b, "tbg") and same(m.__index, n.__index) end
+  for k, v in pairs(a) do if v ~= b[k] and not same(v, b[k]) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+local BOX = {"n", "pe", "ctl", "repl", "src", "svg", "alt", "link", "deco", "field", "root", "aw", "ah", "ratio", "words"}
+local function canvasBg(f)
+  for _, k in ipairs(f.kids) do
+    local t = k.f.b.n and k.f.b.n.tag
+    if t == "html" or t == "body" then
+      if k.f.b.s.bg then return k.f.b.s.bg end
+      return canvasBg(k.f)
+    end
+  end
+end
+-- linhas T0..T1 em que o fragmento novo pode pintar diferente do antigo: {[linha] = true};
+-- nil quando muda o fundo da tela toda
+function M.damage(old, new, T0, T1)
+  local a, b = canvasBg(old), canvasBg(new)
+  if not (a == b or a and b and same(a, b)) then return nil end
+  local set = {}
+  local function span(y1, y2)
+    for r = max(T0, floor(y1 / CH) - 1), min(T1, floor(y2 / CH) + 3) do set[r] = true end
+  end
+  local function all(f, y, g, z) span(y + f.e0, y + f.e1) span(z + g.e0, z + g.e1) end
+  local function equal(f, g)
+    local p, q = f.b, g.b
+    if f.w ~= g.w or f.h ~= g.h or #f.kids ~= #g.kids or #f.runs ~= #g.runs then return false end
+    if p ~= q then
+      for _, k in ipairs(BOX) do if p[k] ~= q[k] then return false end end
+      if p.bgimg ~= q.bgimg or not same(p.s, q.s) then return false end
+    end
+    for i, r in ipairs(f.runs) do
+      local t = g.runs[i]
+      if r.x ~= t.x or r.y ~= t.y or r.t ~= t.t or r.big ~= t.big or r.b.link ~= t.b.link or not same(r.b.s, t.b.s) then return false end
+    end
+    for i, k in ipairs(f.kids) do if k.x ~= g.kids[i].x or k.y ~= g.kids[i].y then return false end end
+    return true
+  end
+  local function walk(f, g, y)
+    if f == g then return true end
+    if not equal(f, g) then all(f, y, g, y) return false end
+    local ok = true
+    for i, k in ipairs(f.kids) do
+      local s = k.f.b.s
+      local dy = 0
+      if s.pos ~= "static" or s.tx or s.ty then local _, d = shift(s, k.f) dy = d end
+      ok = walk(k.f, g.kids[i].f, y + k.y + dy) and ok
+    end
+    -- caixa baixa: o fundo e a borda dela dependem de onde o texto de dentro caiu
+    if not ok and g.h <= 8 * CH then all(f, y, g, y) end
+    return ok
+  end
+  walk(old, new, 0)
+  return set
+end
+-- foto e campo se pintam inteiros: a faixa refeita nao pode corta-los ao meio
+local function whole(f, y, set, T0, T1)
+  if not f.art then return false end
+  local s = f.b.s
+  if s.pos ~= "static" or s.tx or s.ty then local _, d = shift(s, f) y = y + d end
+  local grown = false
+  if f.b.repl or s.bgimg or f.b.ctl then
+    local a, b = max(T0, floor((y + f.e0) / CH) - 1), min(T1, floor((y + f.e1) / CH) + 3)
+    local hit = false
+    for r = a, b do if set[r] then hit = true break end end
+    for r = a, hit and b or a - 1 do if not set[r] then set[r], grown = true, true end end
+  end
+  for _, k in ipairs(f.kids) do grown = whole(k.f, y + k.y, set, T0, T1) or grown end
+  return grown
+end
+-- refaz na faixa pronta so as linhas de set; devolve a faixa nova e quantas linhas pintou
+function M.patch(pg, fr, set, getimg)
+  while whole(fr, 0, set, pg.a, pg.b) do end
+  local out, painted = {w = pg.w, a = pg.a, b = pg.b, ctls = {}, want = {}}, 0
+  local KEYS = {"ch", "fg", "bg", "links", "sub"}
+  for _, k in ipairs(KEYS) do out[k] = {} for y = pg.a, pg.b do out[k][y] = pg[k][y] end end
+  local function control(c)
+    out.ctls[#out.ctls + 1] = c
+    local w, s = out.want, c.s
+    w[c.under], w[pack(s.color[1], s.color[2], s.color[3])] = true, true
+    if s.b4 > 0 then w[pack(s.bc4[1], s.bc4[2], s.bc4[3])] = true end
+    w[0x808080], w[0xFF9233], w[0x383838], w[0xFFFFFF] = true, true, true, true
+  end
+  local function touched(c) for y = max(c.b, pg.a), min(c.d, pg.b) do if set[y] then return true end end end
+  for _, c in ipairs(pg.ctls) do if not touched(c) then control(c) end end
+  local y = pg.a
+  while y <= pg.b do
+    if set[y] then
+      local z = y
+      while set[z + 1] and z < pg.b do z = z + 1 end
+      -- folga: borda, sublinhado e contorno vem das linhas vizinhas
+      local new = M.paint(fr, pg.w, max(pg.a, y - 3), min(pg.b, z + 3), getimg)
+      for _, k in ipairs(KEYS) do for r = y, z do out[k][r] = new[k][r] end end
+      for _, c in ipairs(new.ctls) do if touched(c) then
+        local seen = false
+        for _, q in ipairs(out.ctls) do if q.n == c.n then seen = true end end
+        if not seen then control(c) end
+      end end
+      painted, y = painted + z - y + 1, z + 1
+    else y = y + 1 end
+  end
+  return out, painted
+end
+
 -- 16 cores: escolhe as mais usadas e distantes, depois troca cada cor pela mais proxima
 local HEX = "0123456789abcdef"
 local function dist(a, b)
@@ -734,6 +847,8 @@ function M.quantize(pg, va, vb)
   for y = pg.a, pg.b do
     local f, b, c, S = pg.fg[y], pg.bg[y], pg.ch[y], pg.sub[y]
     local ft, bt = {}, {}
+    -- as letras de foto viram blocos numa copia: a faixa e reaproveitada no proximo desenho
+    if next(S) then local q = c c = {} for x = 1, pg.w do c[x] = q[x] end end
     for x = 1, pg.w do
       local fi, bi
       local q = S[x]

@@ -211,11 +211,15 @@ local function anon(p, kids)
   return {s = s, kids = kids, link = p.link, ord = kids[1] and kids[1].ord or 0, anon = true}
 end
 local function copy(s) local t = {} for k, v in pairs(s) do t[k] = v end return t end
-function M.build(root, bk, tk)
+-- linhas e celulas de tabela
+local ROW = {["table-row"] = 1, ["table-cell"] = 2, ["table-row-group"] = 1, ["table-header-group"] = 1, ["table-footer-group"] = 1}
+-- inc: {map = no -> caixa ja montada (ou so o estilo), g = geracao de agora, all = geracao em que tudo
+-- mudou}. init.lua marca em cada elemento a geracao em que mudou; o registro vale se e mais novo
+function M.build(root, bk, tk, inc)
   tick = tk or tick
   local ord = 0
   local masks = 0 -- caixas mascaradas ja montadas: sem nenhuma nova, nem olha o link
-  local styles = {}
+  local styles = bk.typed
   -- um estilo tipado por estilo da cascata; quem for alterar faz copy() antes
   local function styleOf(d)
     local s = styles[d]
@@ -265,6 +269,16 @@ function M.build(root, bk, tk)
     return not out and table.concat(t)
   end
   local kidsOf
+  -- caixa aproveitada da montagem anterior: so os numeros de ordem podem mudar
+  local function keep(b)
+    ord = ord + 1
+    if b.ord == ord and b.span then ord = ord + b.span return end
+    b.ord = ord
+    if ord % 60 == 0 then tick() end
+    for _, k in ipairs(b.kids or {}) do keep(k) end
+    for _, k in ipairs(b.items or {}) do if k.anon then k.ord = k.kids[1].ord end end
+    b.span = ord - b.ord
+  end
   -- ::before/::after viram uma caixa com o texto de "content"
   local function pseudo(n, d, vars, which, link, out)
     local pd = C.compute(bk, n, d, vars, which)
@@ -290,10 +304,17 @@ function M.build(root, bk, tk)
     if txt ~= "" then b.kids[1] = {text = txt, s = cs, ord = ord, link = link} end
     out[#out + 1] = b
   end
-  function kidsOf(n, d, vars, s, link, out)
+  -- deep: geracao mais nova de uma mudanca que alcanca a subarvore toda
+  function kidsOf(n, d, vars, s, link, out, deep)
     siblings(n) -- os seletores olham os irmaos no DOM, nao os da tela
     if n.shadow then siblings(n.shadow) end
     local item = 0
+    -- o que mudou nos irmaos alcanca estes? shal: o proprio estilo; deep: a subarvore
+    local dep, shal = bk.dep, 0
+    if inc then
+      if dep.struct or dep.anySib then shal = n.kv or 0 end
+      if dep.structUp or dep.sibUp then deep = max(deep, n.kv or 0) end
+    end
     for _, c in ipairs(C.flat(n)) do
       ord = ord + 1
       if ord % 60 == 0 then tick() end
@@ -305,10 +326,34 @@ function M.build(root, bk, tk)
         out[#out + 1] = {text = t, s = s, link = link, ord = ord, by = c.parent or n}
       elseif c.tag == "br" then out[#out + 1] = {br = true, s = s, ord = ord}
       else
-        local cd, cv = C.compute(bk, c, d, vars)
+        local old, down, reuse, cd, cv = inc and inc.map[c], deep, false, nil, nil
+        if inc then
+          down = max(deep, c.av or 0)
+          if old then
+            local g = old.g
+            if max(down, shal, c.sh or 0, dep.struct and c.kv or 0, dep.hasSelf and c.tv or 0) <= g and old.pd == d then cd, cv = old.d, old.v end
+            reuse = old.kids and down <= g and (c.tv or 0) <= g
+          end
+          -- irmaos seguintes, mesmo que este nao tenha caixa (checkbox escondido e ~)
+          shal, deep = max(shal, c.sd or 0), max(deep, c.sdd or 0)
+        end
+        if not cd then cd, cv = C.compute(bk, c, d, vars) end
         local dp = cd.display
-        if dp == "contents" then kidsOf(c, cd, cv, styleOf(cd), link, out)
-        elseif dp ~= "none" then
+        -- a mesma caixa: nada mudou dentro dela, o estilo e o mesmo e o link de fora tambem
+        if reuse and old.d == cd and old.lk == link then
+          out[#out + 1], masks = old, masks + old.nmask
+          keep(old)
+          if old.s.disp == "list-item" and old.s.lst and old.s.lst ~= "none" then
+            item = item + 1
+            local mk = old.s.lst == "decimal" and (item .. ".") or (old.s.lst == "circle" and "o" or "\7")
+            if mk ~= old.mark then old.mark, old.cache = mk, nil end
+          end
+        elseif dp == "contents" then
+          if inc then inc.map[c] = {pd = d, d = cd, v = cv, g = inc.g} end
+          kidsOf(c, cd, cv, styleOf(cd), link, out, down)
+        elseif dp == "none" then
+          if inc then inc.map[c] = {pd = d, d = cd, v = cv, g = inc.g} end
+        else
           local cs = styleOf(cd)
           local at = c.attrs
           if s.title or c.tag == "h1" or c.tag == "h2" or c.tag == "h3" then cs = copy(cs) cs.title = true end
@@ -320,7 +365,8 @@ function M.build(root, bk, tk)
           end
           if not (cs.op == 0 and c.tag ~= "input" or cs.gone) then
             local b = {n = c, s = cs, ord = ord, link = link, kids = {}}
-            local before = masks
+            local before, outer = masks, link
+            if cs.sc and inc then inc.sc = true end -- scale mexe nos fragmentos prontos
             if cs.masked then masks = masks + 1 end
             if c.tag == "a" and c.attrs.href then b.link = c.attrs.href end
             if c.tag == "label" then b.link = c end -- o toque no label vai para o campo
@@ -387,7 +433,7 @@ function M.build(root, bk, tk)
               b.kids[1] = {text = txt, s = ks, ord = ord, link = b.link}
             else
               if bk.pe.before then pseudo(c, cd, cv, "before", b.link, b.kids) end
-              kidsOf(c, cd, cv, cs, b.link, b.kids)
+              kidsOf(c, cd, cv, cs, b.link, b.kids, down)
               if bk.pe.after then pseudo(c, cd, cv, "after", b.link, b.kids) end
             end
             if cs.masked and #b.kids == 0 and at["aria-label"] then b.kids[1] = {text = at["aria-label"], s = cs, ord = ord, link = b.link} end
@@ -411,14 +457,22 @@ function M.build(root, bk, tk)
             end
             if cs.disp == "inline" and c.tag == "a" and at.name and #b.kids == 0 then b = nil end
             out[#out + 1] = b
+            if inc and b then
+              -- partes de tabela sao alteradas pela tabela que as monta, e o svg depende do pai
+              if ROW[cd.display] or c.tag == "svg" then inc.map[c] = {pd = d, d = cd, v = cv, g = inc.g}
+              else
+                b.pd, b.d, b.v, b.g, b.lk, b.nmask, b.span = d, cd, cv, inc.g, outer, masks - before, ord - b.ord
+                inc.map[c] = b
+              end
+            end
           end
         end
       end
     end
   end
   -- linhas e celulas fora de uma tabela (table{display:block}) ganham uma anonima
-  local ROW = {["table-row"] = 1, ["table-cell"] = 2, ["table-row-group"] = 1, ["table-header-group"] = 1, ["table-footer-group"] = 1}
   local function tables(b)
+    if b.tabled then return end
     local d, inner = b.s.disp, b.s.inner
     if inner ~= "table" and not ROW[d] then
       local out, run, found = {}, nil, false
@@ -445,21 +499,24 @@ function M.build(root, bk, tk)
       end
     end
     for _, k in ipairs(b.kids) do if k.kids then tables(k) end end
+    b.tabled = true
   end
   local base = bk.base or {fs = 16, color = "#000"} -- o mesmo nas remontagens: reaproveita a cascata
   bk.base = base
   local rs = typed({display = "block", fs = 16})
   local rb = {s = rs, kids = {}, ord = 0, root = true}
-  kidsOf(root, base, {}, rs, nil, rb.kids)
+  kidsOf(root, base, {}, rs, nil, rb.kids, inc and inc.all or 0)
   -- bloco dentro de inline vira bloco
+  -- caixas aproveitadas ja passaram por fix e tables (que juntas nao se repetem igual)
   local function fix(b)
-    if b.kids then
+    if b.kids and not b.fixed then
       for _, k in ipairs(b.kids) do fix(k) end
       if b.s.out == "inline" and not b.repl then
         for _, k in ipairs(b.kids) do
           if k.kids and k.s.out == "block" and not k.s.fl and k.s.pos ~= "absolute" and k.s.pos ~= "fixed" then b.s = copy(b.s) b.s.out = "block" b.s.inner = "block" break end
         end
       end
+      b.fixed = true
     end
   end
   fix(rb)
@@ -508,7 +565,8 @@ local function flatten(kids, out)
       local l = (num(s.m4, 0) or 0) + (num(s.p4, 0) or 0)
       local r = (num(s.m2, 0) or 0) + (num(s.p2, 0) or 0)
       if s.pos == "relative" or s.bg then
-        for _, q in ipairs(k.kids) do if q.text then q.s = setmetatable({}, {__index = q.s}) q.s.tbg = s.bg or q.s.tbg end end
+        -- uma vez so: a caixa aproveitada passa por aqui de novo
+        for _, q in ipairs(k.kids) do if q.text and q.wr ~= k then q.s, q.wr = setmetatable({}, {__index = q.s}), k q.s.tbg = s.bg or q.s.tbg end end
       end
       if l >= 4 then out[#out + 1] = {pad = floor(l / CW + 0.5) * CW, b = k} end
       flatten(k.kids, out)
@@ -746,6 +804,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
     end
     if ok and total > 0 and total <= 3 * cw then lv, key = l, k break end
   end
+  local tail -- resto de uma palavra cortada, para a linha seguinte
   while i <= n do
     local x1, x2 = x0, x0 + cw
     if #fc > 0 then
@@ -759,7 +818,8 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
     local wmax = x2 - x1 + 0.5
     local line, w, sp, lh, real, forced, below, photos = {}, 0, nil, 0, false, false, {}, 0
     while i <= n do
-      local t = its[i]
+      local t = tail or its[i]
+      tail = nil
       if t.br then i = i + 1 forced = true lh = max(lh, CH) break
       elseif t.abs then fr.abs[#fr.abs + 1] = {b = t.abs, x = x1 + w, y = y} i = i + 1
       elseif t.fl then
@@ -804,7 +864,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           -- palavra maior que a linha: corta
           local c = max(1, floor((wmax - w) / CW))
           line[#line + 1] = {x = w, w = t.w:sub(1, c), b = t.b}
-          its[i] = {w = t.w:sub(c + 1), b = t.b}
+          tail = {w = t.w:sub(c + 1), b = t.b} -- a lista e da caixa e vale para outra largura
           t.cut = true
           w = w + c * CW
           lh = max(lh, CH)
@@ -1649,9 +1709,14 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   local own = not fc
   local key
   if own or #fc == 0 then
-    key = floor(aw * 8) .. "|" .. (fw and floor(fw * 8) or "") .. "|" .. (fh and floor(fh * 8) or "") .. "|" .. (ch and floor(ch) or "")
+    key = (own and "o" or "") .. floor(aw * 8) .. "|" .. (fw and floor(fw * 8) or "") .. "|" .. (fh and floor(fh * 8) or "") .. "|" .. (ch and floor(ch) or "")
     local c = b.cache and b.cache[key]
     if c and (own or not c.floats) then return c end
+    -- a caixa aproveitada em larguras que mudam sempre nao pode juntar fragmentos sem fim
+    if b.cache then
+      b.ncache = (b.ncache or 0) + 1
+      if b.ncache > 12 then b.cache, b.ncache = nil, 0 end
+    end
   end
   local s = b.s
   local pt, pr, pb, pl = edges(s, aw)

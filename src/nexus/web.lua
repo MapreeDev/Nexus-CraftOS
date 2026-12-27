@@ -189,7 +189,7 @@ local wantImg
 local function strip(pg, top, rows)
   local a, b = top + 1, min(pg.h, top + rows)
   local st = pg.strip
-  if st and st.a <= a and st.b >= b then return st end
+  if st and st.a <= a and st.b >= b and st.fr == pg.fr then return st end
   local m = floor(rows / 2)
   st = E.strip(pg, max(1, a - m), max(a, min(pg.h, b + m)), wantImg, a, b)
   pg.strip = st
