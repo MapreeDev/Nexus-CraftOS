@@ -295,6 +295,9 @@ function wantImg(b, w, h, tw, th)
         if name:lower():find("png") then need = 1.25 * tw * need / w end
         local pick = STEPS[#STEPS]
         for i = #STEPS, 1, -1 do if STEPS[i] >= need * 0.95 then pick = STEPS[i] end end
+        -- outra tela ja pediu esta foto maior: a mesma copia serve para as duas
+        pick = max(pick, pics[a .. z] or 0)
+        pics[a .. z] = pick
         p.alt = p.url
         p.url = a .. pick .. z
       end
@@ -727,6 +730,8 @@ local function boot(s)
   local ok, R = pcall(function() return assert(loadfile(DIR .. "/js/init.lua", nil, _ENV))(DIR .. "/js", W.cp) end)
   if not ok then return jslog("error", R) end
   s.R, R.log, R.budget = R, jslog, LIMIT
+  nav.codes = nav.codes or R.cache -- scripts ja compilados valem para as proximas paginas
+  R.cache = nav.codes
   s.total, s.mods = 0, {}
   R.loadModule = function(spec, from) return loadModule(s, spec, from) end
   local ceded = os.epoch("utc")

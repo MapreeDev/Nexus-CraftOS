@@ -238,13 +238,18 @@ function H.AITER(x)
 end
 
 ---------------------------------------------------------------- compilacao
-local chunks = 0
-local function load_(src, name, js, env)
-  chunks = chunks + 1
-  local id = "js" .. chunks
-  local f, err = load(src, "=" .. id, "t", env or {})
-  if f then R.sources[id], R.chunkNames[id], R.jssrc[id] = src, name, js end
-  return f, err
+-- unidade = Lua ja carregado, sem nada desta pagina: serve de novo em outra que receba o mesmo R.cache
+-- ({n = 0, size = 0}, do hospedeiro). bind liga a unidade a este runtime
+R.cache = {n = 0, size = 0}
+local CACHE_MAX = 2000000
+local function bind(unit)
+  local id = unit.id
+  R.sources[id], R.chunkNames[id], R.jssrc[id] = unit.src, unit.name, unit.js
+  local f = unit.f
+  if unit.env and unit.env ~= H then f = load(unit.src, "=" .. id, "t", H) end
+  local sites = {}
+  for i, tpl in ipairs(unit.sites) do sites[i] = {tpl = tpl} end
+  return f(H, sites)
 end
 -- tenta com variaveis em locais; se estourar um limite do Lua, todas em tabelas; se ainda assim passar
 -- de 60 upvalues, os ajudantes deixam de ser locais e vem do ambiente do chunk
@@ -253,21 +258,37 @@ local function build(name, parser, module, emit, js)
   for _, limit in ipairs{40, 0, -1} do
     local sites = {}
     local src = emit(R.generator{limit = math.max(limit, 0), flat = limit < 0, parser = parser, sites = sites, name = name, module = module})
-    local f
-    f, err = load_(src, name, js, limit < 0 and H or nil)
-    if f then return f(H, sites) end
+    local store = R.cache
+    store.n = store.n + 1
+    local id, env, f = "js" .. store.n, limit < 0 and H or nil, nil
+    f, err = load(src, "=" .. id, "t", env or {})
+    if f then return {f = f, id = id, env = env, src = src, name = name, js = js, sites = sites} end
   end
   R.syntax("codigo grande demais para o Lua: " .. tostring(err))
 end
 local function compile(src, name, module)
   if src:sub(1, 3) == "\239\187\191" then src = src:sub(4) end
   if src:sub(1, 2) == "#!" then src = "//" .. src end
-  local tick = H.TK
-  local parser = R.parser(R.lex(src, tick), tick)
-  local ast = parser.program(module)
-  R.strictName[name] = ast.strict or false
-  parser.js = src
-  return build(name, parser, module, function(g) return g.program(ast) end, src)
+  local key = (module and "m " or "s ") .. name .. "\n" .. src
+  local hit = R.cache[key]
+  if not hit then
+    hit = {}
+    -- as funcoes que faltam sao compiladas depois, talvez por outra pagina: o tick e o de quem pede
+    local function tick() return R.cache.tick() end
+    R.cache.tick = H.TK
+    local parser = R.parser(R.lex(src, tick), tick)
+    local ast = parser.program(module)
+    parser.js = src
+    hit.strict = ast.strict or false
+    hit.unit = build(name, parser, module, function(g) return g.program(ast) end, src)
+    if R.cache.size + #src > CACHE_MAX then
+      for k in pairs(R.cache) do if k ~= "n" and k ~= "tick" then R.cache[k] = nil end end
+      R.cache.size = 0
+    end
+    R.cache[key], R.cache.size = hit, R.cache.size + #src
+  end
+  R.strictName[name] = hit.strict
+  return bind(hit.unit)
 end
 R.compile = compile
 function H.LZ(site, name, len, ...)
@@ -276,7 +297,12 @@ function H.LZ(site, name, len, ...)
   f = R.FN(function(this, ...)
     local fac = site.factory
     if not fac then
-      fac = build(site.name, site.parser, nil, function(g) return g.lazy(site) end, site.parser.js)
+      local tpl = site.tpl
+      if not tpl.unit then
+        R.cache.tick = H.TK
+        tpl.unit = build(tpl.name, tpl.parser, nil, function(g) return g.lazy(tpl) end, tpl.parser.js)
+      end
+      fac = bind(tpl.unit)
       site.factory = fac
     end
     local impl = fac(unpack(boxes))
