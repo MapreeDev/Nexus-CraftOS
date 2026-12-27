@@ -166,6 +166,42 @@ local OPS = {
     return new(x.neg and odd, r)
   end,
 }
+-- bits em complemento de dois, 16 por vez
+local function halves(x)
+  local a, t = x.neg and minus(x.a, {1}) or x.a, {}
+  while #a > 0 do local q, r = short(a, 65536) t[#t + 1] = x.neg and 65535 - r or r a = q end
+  return t, x.neg and 65535 or 0
+end
+local function bits(x, y, f)
+  local p, px = halves(x)
+  local q, qx = halves(y)
+  local neg = f(px, qx) % 65536 ~= 0
+  local a = {}
+  for i = math.max(#p, #q), 1, -1 do
+    local d = f(p[i] or px, q[i] or qx) % 65536
+    a = scale(a, 65536, neg and 65535 - d or d)
+  end
+  return new(neg, neg and add(a, {1}) or a)
+end
+local function shift(x, n)
+  if #x.a == 0 then return new(false, {}) end
+  if n < 0 and -n > 100000 then return new(x.neg, x.neg and {1} or {}) end
+  if n > 100000 then throw("RangeError", "Maximum BigInt size exceeded") end
+  local two, p = {2}, {1}
+  for _ = 1, math.abs(n) % 20 do p = mul(p, two) end
+  for _ = 1, floor(math.abs(n) / 20) do p = scale(p, 1048576) end
+  if n >= 0 then return new(x.neg, mul(x.a, p)) end
+  local q, rem = divide(x.a, p)
+  if x.neg and #rem > 0 then q = add(q, {1}) end -- arredonda para baixo
+  return new(x.neg, q)
+end
+OPS["&"] = function(x, y) return bits(x, y, bit32.band) end
+OPS["|"] = function(x, y) return bits(x, y, bit32.bor) end
+OPS["^"] = function(x, y) return bits(x, y, bit32.bxor) end
+OPS["~"] = function(x) return sum(data[from(-1)], x, true) end
+OPS["<<"] = function(x, y) return shift(x, tonumber(y.text)) end
+OPS[">>"] = function(x, y) return shift(x, -tonumber(y.text)) end
+OPS[">>>"] = function() throw("TypeError", "BigInts have no unsigned right shift, use >> instead") end
 -- operador JS com pelo menos um lado BigInt (os dois ja primitivos)
 function R.big(op, a, b)
   if not (isbig(a) and isbig(b)) then throw("TypeError", "Cannot mix BigInt and other types, use explicit conversions") end

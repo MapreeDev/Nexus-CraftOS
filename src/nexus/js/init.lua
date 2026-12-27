@@ -407,6 +407,10 @@ function H.IMPORT(spec, from)
   if not ns then
     ns = R.newobj(nil)
     modules[name] = ns
+    if name:find("%.json%f[%z?#]") then
+      ns.default = R.call(GO.JSON.parse, GO.JSON, src)
+      return ns
+    end
     local f = compile(src, name, true)
     if type(f) == "function" then f(nil, ns) else R.call(R.FN(f), nil, ns) end
   end

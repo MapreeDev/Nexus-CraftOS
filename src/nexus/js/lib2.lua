@@ -236,6 +236,11 @@ end)
 function R.THROWV(v) error(setmetatable({v = v}, R.EXC), 0) end
 method(Promise, "resolve", 1, function(_, v) return resolved(v) end)
 method(Promise, "reject", 1, function(_, v) return rejectedP(v) end)
+method(Promise, "withResolvers", 0, function()
+  local p = newPromise()
+  local res, rej = resolvers(p)
+  return plain{"promise", p, "resolve", FN(function(_, v) res(v) end), "reject", FN(function(_, v) rej(v) end)}
+end)
 local function combinator(name, each, empty)
   method(Promise, name, 1, function(_, list)
     local p = newPromise()
@@ -265,8 +270,7 @@ combinator("allSettled", function(state, x, i, out, res, _, last, n)
 end, function(res) res(arr({}, 0)) end)
 combinator("race", function(state, x, _, _, res, rej) if state == 1 then res(x) else rej(x) end end)
 local function aggregate(out, n)
-  local e = R.mkerr("Error", "All promises were rejected")
-  hidden(e, "name", "AggregateError")
+  local e = R.mkerr("AggregateError", "All promises were rejected")
   hidden(e, "errors", arr(out, n))
   return e
 end

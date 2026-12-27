@@ -262,6 +262,20 @@ def(ObjectCtor, "fromEntries", 1, function(_, it)
   end
   return o
 end)
+local function groupBy(src, f, put)
+  local i = 0
+  for _, v in R.ITER(src) do put(call(f, nil, v, i), v) i = i + 1 end
+end
+def(ObjectCtor, "groupBy", 2, function(_, src, f)
+  local o = newobj(nil)
+  groupBy(src, f, function(k, v)
+    k = R.propkey(k)
+    local list = rawget(o, k)
+    if not list then list = newArray({}, 0) R.DEFF(o, k, list) end
+    R.S(list, list.length, v)
+  end)
+  return o
+end)
 def(ObjectCtor, "getOwnPropertyNames", 1, function(_, o)
   local k = ownKeys(toObject(o), true)
   return R.newarr(k, #k)
@@ -1826,7 +1840,7 @@ local function collection(name, isMap, weak)
   return proto, ctor
 end
 local function mapLike(name, isMap)
-  local proto = collection(name, isMap, false)
+  local proto, ctor = collection(name, isMap, false)
   if isMap then
     def(proto, "set", 2, function(this, k, v) mset(this, store(this, name), k, v) return this end)
     def(proto, "get", 1, function(this, k)
@@ -1866,9 +1880,48 @@ local function mapLike(name, isMap)
   local values = def(proto, "values", 0, iter(2))
   if isMap then def(proto, "keys", 0, iter(1)) hidden(proto, symIterator, entries)
   else hidden(proto, "keys", values) hidden(proto, symIterator, values) end
+  return proto, ctor
 end
-mapLike("Map", true)
-mapLike("Set", false)
+local MapProto, MapCtor = mapLike("Map", true)
+def(MapCtor, "groupBy", 2, function(_, src, f)
+  local m = R.construct(MapCtor, MapCtor)
+  groupBy(src, f, function(k, v)
+    local list = call(MapProto.get, m, k)
+    if not list then list = newArray({}, 0) call(MapProto.set, m, k, list) end
+    R.S(list, list.length, v)
+  end)
+  return m
+end)
+-- uniao e companhia; o outro lado e qualquer coisa com has() e keys()
+do
+  local SetProto, SetCtor = mapLike("Set", false)
+  local function copy(set) return R.construct(SetCtor, SetCtor, set) end
+  local function keys(other) return R.ITER(call(G(other, "keys"), other)) end
+  local function has(set, v) return R.T(call(G(set, "has"), set, v)) end
+  local function all(set, other, want)
+    for _, v in R.ITER(set) do if has(other, v) ~= want then return false end end
+    return true
+  end
+  local function method(name, f) def(SetProto, name, 1, f) end
+  method("union", function(this, o) local r = copy(this) for _, v in keys(o) do call(SetProto.add, r, v) end return r end)
+  local function keep(want)
+    return function(this, o)
+      local r = copy()
+      for _, v in R.ITER(this) do if has(o, v) == want then call(SetProto.add, r, v) end end
+      return r
+    end
+  end
+  method("intersection", keep(true))
+  method("difference", keep(false))
+  method("symmetricDifference", function(this, o)
+    local r = copy(this)
+    for _, v in keys(o) do call(has(this, v) and SetProto.delete or SetProto.add, r, v) end
+    return r
+  end)
+  method("isSubsetOf", function(this, o) return all(this, o, true) end)
+  method("isDisjointFrom", function(this, o) return all(this, o, false) end)
+  method("isSupersetOf", function(this, o) for _, v in keys(o) do if not has(this, v) then return false end end return true end)
+end
 local function weakLike(name, isMap)
   local proto = collection(name, isMap, true)
   local function key(k)

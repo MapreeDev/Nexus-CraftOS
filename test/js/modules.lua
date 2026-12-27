@@ -7,7 +7,8 @@ local files = {
 <script type="importmap">{"imports":{"pacote":"/lib/um.js","pasta/":"/lib/"}}</script>
 <script type="module">import {nome} from 'pacote'
 import dois from 'pasta/dois.js'
-document.getElementById('d').textContent = 'mapa ' + nome + ' ' + dois</script>
+import cfg from './cfg.json' with { type: 'json' }
+document.getElementById('d').textContent = 'mapa ' + nome + ' ' + dois + cfg.v</script>
 <script type="module">import {nome} from './lib/um.js'
 document.getElementById('a').textContent = 'estatico ' + nome
 import('./lib/dois.js').then(m => { document.getElementById('b').textContent = 'dinamico ' + m.default })</script>
@@ -15,6 +16,7 @@ import('./lib/dois.js').then(m => { document.getElementById('b').textContent = '
 <script>document.getElementById('c').textContent = 'fim'</script>]],
   ["lib/um.js"] = "import base from '../base.js'\nexport const nome = 'um ' + base + ' ' + import.meta.url.split('/').pop()",
   ["base.js"] = "export default 'base'",
+  ["cfg.json"] = '{"v": 7}',
   ["lib/dois.js"] = "export default 'dois'",
   ["grande.js"] = "//" .. ("x"):rep(500000) .. "\ndocument.getElementById('c').textContent = 'grande'",
 }
@@ -35,7 +37,7 @@ end
 local start = os.clock()
 function IDLE()
   if os.clock() - start < 1 then return {"nada"} end
-  for _, w in ipairs{"estatico um base um.js", "mapa um base um.js dois", "dinamico dois", "fim", "JavaScript grande demais"} do assert(screen():find(w, 1, true), "falhou: " .. w .. "\n" .. screen()) end
+  for _, w in ipairs{"estatico um base um.js", "mapa um base um.js dois7", "dinamico dois", "fim", "JavaScript grande demais"} do assert(screen():find(w, 1, true), "falhou: " .. w .. "\n" .. screen()) end
   assert(asked["base.js"] == 1, "falhou: cache")
   print("MODULES OK")
 end
