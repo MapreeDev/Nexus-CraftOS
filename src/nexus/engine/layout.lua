@@ -97,6 +97,7 @@ local function typed(d)
   if s.fl or pos == "absolute" or pos == "fixed" then s.out = "block" end
   local ox, oy = d["overflow-x"], d["overflow-y"]
   s.clip = (ox and ox ~= "visible") or (oy and oy ~= "visible") or false
+  s.scroll = oy == "auto" or oy == "scroll"
   local cl = d["clip-path"]
   if cl and cl:find("inset%(50%%") or d.clip and d.clip:find("rect") then s.gone = true end
   for k = 1, 4 do
@@ -1718,7 +1719,10 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   if own or #fc == 0 then
     key = (own and "o" or "") .. floor(aw * 8) .. "|" .. (fw and floor(fw * 8) or "") .. "|" .. (fh and floor(fh * 8) or "") .. "|" .. (ch and floor(ch) or "")
     local c = b.cache and b.cache[key]
-    if c and (own or not c.floats) then return c end
+    if c and (own or not c.floats) then
+      if c.sh then M.scroll(c, b.n and b.n.scrolly or 0) end
+      return c
+    end
     -- a reused box at widths that always change must not join fragments endlessly
     if b.cache then
       b.ncache = (b.ncache or 0) + 1
@@ -1826,8 +1830,45 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   if fr.hasAbs and (s.pos ~= "static" or b.root) then
     resolveAbs(fr, b.root)
   end
+  -- content taller than a box that scrolls: what is inside moves, the box does not
+  if s.scroll and b.n and not b.root then
+    local sh = natural
+    for _, k in ipairs(fr.kids) do sh = max(sh, k.y + k.f.h + pb) end
+    if sh >= fr.h + CH / 2 then
+      fr.sh = sh
+      M.scroll(fr, b.n.scrolly or 0)
+    end
+  end
   if key then b.cache = b.cache or {} b.cache[key] = fr end
   return fr
+end
+-- scrolls a fragment with content to spare to y px; true if it moved
+function M.scroll(f, y)
+  y = max(0, min(y, f.sh - f.h))
+  local d = y - (f.sy or 0)
+  if f.b.n then f.b.n.scrolly = y end
+  if d == 0 then return false end
+  f.sy = y
+  for _, k in ipairs(f.kids) do k.y = k.y - d end
+  for _, r in ipairs(f.runs) do r.y = r.y - d end
+  return true
+end
+-- scrolls the boxes around node n so that it shows; returns its y and height in f, and whether any moved
+function M.into(f, n)
+  for _, k in ipairs(f.kids) do
+    local y, h, moved
+    if (k.f.b.ctl or k.f.b.n) == n then y, h = 0, k.f.h
+    else y, h, moved = M.into(k.f, n) end
+    if y then
+      y = y + k.y
+      if f.sh then
+        local was = f.sy or 0
+        local to = y < 0 and was + y or y + h > f.h and was + min(y, y + h - f.h) or was
+        if M.scroll(f, to) then y, moved = y - (f.sy - was), true end
+      end
+      return y, h, moved
+    end
+  end
 end
 function M.scale() CW, CH = V.cw, V.ch end
 function M.run(rb, w, tk)

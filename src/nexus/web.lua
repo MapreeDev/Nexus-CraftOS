@@ -667,15 +667,19 @@ end
 local function boxes(pg)
   if pg.at then return pg.at end
   local at = {}
-  local function walk(fr, x, y)
+  local scrollers = {}
+  at.scrollers = scrollers
+  local function walk(fr, x, y, fixed)
     for _, q in ipairs(fr.runs or {}) do -- inline element: only its text has a box
       local n = q.b.by
       if n and n.tag and not at[n] then at[n] = {x + q.x, y + q.y, #q.t * 8, 12} end
     end
     for _, k in ipairs(fr.kids) do
       local n = k.f.b.n
-      if n and not at[n] then at[n] = {x + k.x, y + k.y, k.f.w or 0, k.f.h or 0} end
-      walk(k.f, x + k.x, y + k.y)
+      local over = fixed or k.f.b.s.pos == "fixed"
+      if n and not at[n] then at[n] = {x + k.x, y + k.y, k.f.w or 0, k.f.h or 0, f = k.f} end
+      if k.f.sh then scrollers[#scrollers + 1] = {n = n, f = k.f, x = x + k.x, y = y + k.y, fixed = over} end
+      walk(k.f, x + k.x, y + k.y, over)
     end
   end
   walk(pg.fr, 0, 0)
@@ -714,6 +718,56 @@ local function sight(n, up, down)
   end
   return best
 end
+-- scrolls the box of node n to y px on every screen
+function nav.scrollBox(n, y)
+  n.scrolly = y
+  nav.due = nav.due or {v = views[1], to = views[1].scroll}
+  nav.due.box = true -- drawn with the next move, once per burst
+  os.queueEvent("web_scroll")
+  for _, v in ipairs(views) do
+    local pg = v.page
+    local b = pg and boxes(pg)[n]
+    if b and b.f.sh and E.scroll(b.f, n.scrolly) then pg.at, pg.strip = nil, nil end
+  end
+  if js then js.look = true os.queueEvent("web_js") end -- visibility observers
+end
+-- height and offset of the content of the box of n, when it scrolls
+function nav.scrolled(n)
+  local pg = views[1] and views[1].page
+  local b = pg and boxes(pg)[n]
+  if b and b.f.sh then return b.f.sh, b.f.sy or 0 end
+end
+-- the box that d rows move: the innermost under the point (x, y) of the screen;
+-- without a point, only while the page is locked, the one in the overlay
+function nav.inner(v, d, x, y)
+  local pg, found = v.page, nil
+  if not x and not v.pin then return end
+  local X, Y = x and (x - max(0, floor((v.w - pg.w) / 2)) - 0.5) * 8 / pg.zoom, y and (y - 1.5 + v.scroll) * 12 / pg.zoom
+  for _, q in ipairs(boxes(pg).scrollers) do
+    local f = q.f
+    if (q.fixed or not v.pin) and (not x or X >= q.x and X < q.x + f.w and Y >= q.y and Y < q.y + f.h)
+      and (d < 0 and (f.sy or 0) > 0 or d > 0 and (f.sy or 0) < f.sh - f.h - 0.5) then found = q end
+  end
+  return found
+end
+-- how far the screen goes, in rows: a script that locked the page under an overlay
+-- only lets it move as far as an overlay too tall for the screen reaches
+function nav.limits(v)
+  local pg = v.page
+  local top = max(0, pg.h - v.h + 2)
+  if not v.pin then return 0, top end
+  local cw, ch, rows = 8 / pg.zoom, 12 / pg.zoom, v.h - 2
+  local covered, bottom = false, v.pin
+  for _, k in ipairs(pg.fr.kids) do
+    local f = k.f
+    if f.b.s.pos == "fixed" then
+      covered = covered or f.w >= 0.9 * pg.w * cw and f.h >= 0.9 * rows * ch
+      bottom = max(bottom, math.ceil((k.y + f.e1) / ch - 0.01) - 1 - rows)
+    end
+  end
+  if not covered then return 0, top end
+  return min(v.pin, top), min(bottom, top)
+end
 -- element drawn at point (px, py) in page letters
 local function nodeAt(pg, px, py)
   local cw, ch = 8 / pg.zoom, 12 / pg.zoom
@@ -745,8 +799,9 @@ local function nodeAt(pg, px, py)
     end
     for _, k in ipairs(fr.kids or {}) do
       local own = k.f.b.n or n
-      if own and inside(x + k.x, y + k.y, k.f.w or 0, k.f.h or 0) then hit = own end
-      walk(k.f, x + k.x, y + k.y, own)
+      local over = inside(x + k.x, y + k.y, k.f.w or 0, k.f.h or 0)
+      if own and over then hit = own end
+      if over or not k.f.sh then walk(k.f, x + k.x, y + k.y, own) end -- scrolled away
     end
   end
   if modal then
@@ -944,7 +999,7 @@ local function boot(s)
       history = function(d) s.tasks[#s.tasks + 1] = function() nav.go(d) end os.queueEvent("web_js") end,
       scroll = function(n, y) nav.jump(n, y) end,
       scrollPos = function() local v = views[1] return v.page and floor(v.scroll * 12 / v.page.zoom) or 0 end,
-      http = request, status = setStatus, rect = rect, sight = sight,
+      http = request, status = setStatus, rect = rect, sight = sight, scrolled = nav.scrolled, scrollBox = nav.scrollBox,
       load = function(n) if s == js and s.D then insertedResource(s, s.D, n) end end,
       size = function()
         local v = views[1]
@@ -1288,12 +1343,19 @@ local function scrollTo(v, to)
   end
 end
 -- wheel turns and held keys arrive faster than the screen draws: the ones already in the queue become one move
-local function scroll(v, d)
+local function scroll(v, d, x, y)
   local pg, due = v.page, nav.due
   if not pg then return end
   if due and due.v ~= v then due = nil end
-  nav.due = {v = v, to = max(0, min(pg.h - v.h + 2, (due and due.to or v.scroll) + d))}
-  os.queueEvent("web_scroll")
+  local q = nav.inner(v, d, x, y)
+  if q then
+    nav.due = {v = v, to = due and due.to or v.scroll}
+    nav.scrollBox(q.n, (q.f.sy or 0) + d * 12 / pg.zoom)
+  else
+    local lo, hi = nav.limits(v)
+    nav.due = {v = v, to = max(lo, min(hi, (due and due.to or v.scroll) + d)), box = due and due.box}
+    os.queueEvent("web_scroll")
+  end
 end
 local function redraw()
   if not (job and job.url and not job.finished) then start({redraw = true})
@@ -1378,9 +1440,11 @@ end
 function nav.jump(n, y)
   for _, v in ipairs(views) do
     local pg = v.page
+    if pg and n and select(3, E.into(pg.fr, n)) then pg.at, pg.strip, v.strip = nil, nil, nil end
     local to = pg and (y or nav.top(pg, n))
     if to then
-      v.scroll = max(0, min(pg.h - v.h + 2, floor(to * pg.zoom / 12 + 0.01)))
+      local lo, hi = nav.limits(v)
+      v.scroll = max(lo, min(hi, floor(to * pg.zoom / 12 + 0.01)))
       pcall(body, v) pcall(chrome, v)
       if js and not js.scrolled then js.scrolled = true os.queueEvent("web_js") end
     end
@@ -1421,7 +1485,7 @@ function nav.timer(id)
   return true
 end
 F = assert(loadfile(DIR .. "/engine/forms.lua", nil, _ENV))(W, {
-  show = E.show, views = function() return views end, redraw = function(v) body(v) chrome(v) end, status = setStatus,
+  show = E.show, into = E.into, limits = nav.limits, views = function() return views end, redraw = function(v) body(v) chrome(v) end, status = setStatus,
   url = function() return url end, go = nav.follow, base = nav.base, emit = emit, scripted = function() return js and js.D end,
   bars = drawBars, enter = function(t) go(address(t)) end,
   state = function() return restate() end, follow = function(h) local u = W.resolve(nav.base(), h) if u then nav.follow(u) end end})
@@ -1610,7 +1674,10 @@ local function ui()
     elseif k == "web_scroll" then
       local due = nav.due
       nav.due = nil
-      if due then scrollTo(due.v, due.to) end
+      if due then
+        if due.box then onAll(function(v) v.strip = nil body(v) chrome(v) end) end
+        scrollTo(due.v, due.to)
+      end
     elseif k == "web_play" then nav.play(parsed and parsed.media and parsed.media:first())
     elseif k == "web_tv" and video then
       local playing = video
@@ -1636,7 +1703,7 @@ local function ui()
         active = active and hover
         if restate() then show() end
       end
-    elseif k == "mouse_scroll" then scroll(main, e[2] * 3)
+    elseif k == "mouse_scroll" then scroll(main, e[2] * 3, e[3], e[4])
     elseif k == "monitor_touch" then for _, v in ipairs(views) do if v.touch == e[2] then click(v, e[3], e[4]) release() break end end
     elseif k == "monitor_resize" or k == "peripheral" or k == "peripheral_detach" or k == "term_resize" then
       -- attaching a monitor fires several events in a row: wait until they stop, then redraw once

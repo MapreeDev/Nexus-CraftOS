@@ -12,7 +12,7 @@ local C = use("css")(V)
 local L = use("layout")(V, C)
 local P = use("paint")(V)
 local UA = use("ua")
-local M = {V = V, C = C, D = D}
+local M = {V = V, C = C, D = D, scroll = L.scroll, into = L.into}
 -- window and letter size in CSS px; zoom divides both (164 letters at 150% = 875 px)
 function M.viewport(cols, rows, zoom)
   V.zoom, V.cw, V.ch = zoom, 8 / zoom, 12 / zoom
