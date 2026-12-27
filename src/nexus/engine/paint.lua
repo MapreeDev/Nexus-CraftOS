@@ -431,14 +431,17 @@ function M.paint(root, cols, T0, T1, getimg)
     end
   end
   local function isBar(f)
+    if f.h * Z > 3 then return false end
     local s = f.b.s
-    return s.bg and not s.hid and f.h * Z <= 3 and f.w * Z >= 6 and f.w * Z <= 32 and #f.kids == 0 and #f.runs == 0
+    return s.bg and not s.hid and f.w * Z >= 6 and f.w * Z <= 32 and #f.kids == 0 and #f.runs == 0
   end
   -- equal bars one above the other get the same whole number of points between them, centred as a group:
   -- dy = from the top of the bar to where it is drawn
   local function stack(f)
-    local list, dh = {}, CH / 3
-    for _, k in ipairs(f.kids) do if isBar(k.f) then k.f.dy, list[#list + 1] = nil, k end end
+    local list
+    for _, k in ipairs(f.kids) do if isBar(k.f) then list = list or {} k.f.dy, list[#list + 1] = nil, k end end
+    if not list then return end
+    local dh = CH / 3
     table.sort(list, function(a, b) if a.x ~= b.x then return a.x < b.x end return a.y < b.y end)
     local i = 1
     while i <= #list do
