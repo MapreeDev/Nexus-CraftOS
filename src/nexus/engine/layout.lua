@@ -743,6 +743,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
     end
     if ok and total > 0 and total <= 3 * cw then lv, key = l, k break end
   end
+  local tail -- resto de uma palavra cortada, para a linha seguinte
   while i <= n do
     local x1, x2 = x0, x0 + cw
     if #fc > 0 then
@@ -756,7 +757,8 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
     local wmax = x2 - x1 + 0.5
     local line, w, sp, lh, real, forced, below = {}, 0, nil, 0, false, false, {}
     while i <= n do
-      local t = its[i]
+      local t = tail or its[i]
+      tail = nil
       if t.br then i = i + 1 forced = true lh = max(lh, CH) break
       elseif t.abs then fr.abs[#fr.abs + 1] = {b = t.abs, x = x1 + w, y = y} i = i + 1
       elseif t.fl then
@@ -801,7 +803,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           -- palavra maior que a linha: corta
           local c = max(1, floor((wmax - w) / CW))
           line[#line + 1] = {x = w, w = t.w:sub(1, c), b = t.b}
-          its[i] = {w = t.w:sub(c + 1), b = t.b}
+          tail = {w = t.w:sub(c + 1), b = t.b} -- a lista e da caixa e vale para outra largura
           t.cut = true
           w = w + c * CW
           lh = max(lh, CH)
