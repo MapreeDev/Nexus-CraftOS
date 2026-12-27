@@ -323,7 +323,7 @@ function M.connect(url, protocols, on)
   if not to then return internet(url, protocols, on) end
   local me = os.getComputerID()
   local c = newConn(to, newId(), "c", on)
-  if to ~= me and not online() or to == me and not ports[port] then
+  if to ~= me and not online() then
     os.queueEvent("nexus_net", to, {v = 1, kind = "w", t = "r", id = c.id, s = "s", code = "ECONNREFUSED"})
   else
     push(c, {t = "o", port = port, path = path, headers = {["sec-websocket-protocol"] = protocols[1] and table.concat(protocols, ", ") or nil}})
@@ -469,7 +469,6 @@ function M.request(o, cb)
   pending[id] = {to = to, cb = cb, timer = os.startTimer(o.timeout or M.TIMEOUT)}
   local function refuse(code) os.queueEvent("nexus_net", to, {v = 1, kind = "e", id = id, seq = 1, n = 1, data = "", code = code}) end
   local body = o.body or ""
-  if to == me and not ports[port] then refuse("ECONNREFUSED") return id end
   if to ~= me and not online() then refuse("ENETUNREACH") return id end
   if #body > M.MAXBODY then refuse("EMSGSIZE") return id end
   local meta = {port = port, method = (o.method or (o.body and "POST" or "GET")):upper(), path = (path:gsub(" ", "%%20")), headers = o.headers or {}}
