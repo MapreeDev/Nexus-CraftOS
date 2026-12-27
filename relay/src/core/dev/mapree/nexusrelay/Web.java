@@ -50,6 +50,69 @@ final class Web {
         };
     }
 
+    /** o video que o computador mandou do disco, ja na memoria: so arquivo, nada de lista que aponte para fora */
+    static Clip file(byte[] data) throws IOException {
+        int duration;
+        try (var probe = new Media(limited(new Bytes(data), System.currentTimeMillis() + PROBE_MILLIS), new int[0][], false, 0, null)) {
+            duration = probe.check();
+        }
+        return new Clip() {
+            @Override
+            public String title() {
+                return "v\u00eddeo";
+            }
+
+            @Override
+            public int duration() {
+                return duration;
+            }
+
+            @Override
+            public Media video(int[][] sizes, double start) throws IOException {
+                return new Media(new Bytes(data), sizes, true, start, null);
+            }
+        };
+    }
+
+    private static final class Bytes implements Source {
+        private final byte[] data;
+        private int pos;
+
+        Bytes(byte[] data) {
+            this.data = data;
+        }
+
+        @Override
+        public int read(byte[] b, int len) {
+            if (pos >= data.length) return -1;
+            int n = Math.min(len, data.length - pos);
+            System.arraycopy(data, pos, b, 0, n);
+            pos += n;
+            return n;
+        }
+
+        @Override
+        public boolean seekable() {
+            return true;
+        }
+
+        @Override
+        public long seek(long to) {
+            if (to < 0) return -1;
+            pos = (int) Math.min(to, data.length);
+            return to;
+        }
+
+        @Override
+        public long size() {
+            return data.length;
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
     private static Clip hls(Net net, String text, URI uri, String url, String page, long limit) throws IOException {
         var list = Hls.parse(text, uri);
         URI sound = null;

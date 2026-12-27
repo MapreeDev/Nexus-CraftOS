@@ -21,7 +21,7 @@ local id = nexus_relay.request("/ok")
 local _, n, status, body = os.pullEvent("nexus_relay_response")
 ```
 
-Pedidos: `/ok`, `/home`, `/search?q=`, `/open?v=ID&s=LxA,...&t=s` (YouTube), `/open?u=URL&r=PAGINA&s=...&t=s` (vídeo de um site), `/c/<sid>/<n>`, `/close/<sid>`. No máximo 8 pedidos em andamento por computador e 4 vídeos ao mesmo tempo no servidor.
+Pedidos: `/ok`, `/home`, `/search?q=`, `/open?v=ID&s=LxA,...&t=s` (YouTube), `/open?u=URL&r=PAGINA&s=...&t=s` (vídeo de um site), `/c/<sid>/<n>`, `/close/<sid>`; vídeo do disco: `/up?size=N`, `/up/<id>?at=POSIÇÃO` (o pedaço vai como segundo argumento; por HTTP, no corpo de um POST) e `/open?f=<id>&s=...`. No máximo 8 pedidos em andamento por computador e 4 vídeos ao mesmo tempo no servidor.
 
 ## Vídeos de outros sites
 
@@ -32,6 +32,10 @@ Quem escolhe o endereço é o jogador, então toda a rede passa pelo `Net.java` 
 Não toca: DRM (SAMPLE-AES, Widevine, FairPlay, MP4 cifrado), transmissão ao vivo, o que exige login, captcha ou verificação de robô, e player que monta o vídeo por script (MSE). Nada disso é contornado.
 
 A conversão roda num processo Java filho, criado no primeiro pedido: `-Xmx320m`, prioridade baixa, sai após 5 minutos parado e junto com o servidor (a entrada dele fecha).
+
+## Vídeo do disco do computador
+
+No explorador de arquivos, tocar num MP4, WebM, MOV, MKV ou M4V manda o arquivo ao relay em pedaços de 64 KB e toca como qualquer outro. Até 8 MB por arquivo; o relay guarda na memória no máximo 4 envios e 16 MB ao todo (o usado há mais tempo sai para o novo entrar) por até 5 minutos parado, e o computador manda de novo se precisar. Só arquivo que o FFmpeg reconhece como vídeo: listas (`.m3u8`, concat) enviadas assim são recusadas, sem abrir nada na rede nem no disco do servidor.
 
 ## Túnel: servidor do jogo aberto para fora
 

@@ -17,6 +17,7 @@ public final class RelayTest {
         session(fix);
         child(jar);
         standalone(jar);
+        UploadTest.all(fix, jar);
         WebTest.all(fix);
         E2E.run(fix);
         System.out.println("OK");

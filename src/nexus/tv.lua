@@ -4,10 +4,10 @@ local HALF = 48000 -- amostras por parte de som (1 s)
 local PADRAO = "http://craft-tv:8791"
 local RELEASE = "https://github.com/MapreeDev/Nexus-CraftOS/releases/latest"
 
--- um relay tem request(caminho) e read(evento) -> caminho, status, corpo (sem status: falhou)
+-- um relay tem request(caminho[, corpo]) e read(evento) -> caminho, status, corpo (sem status: falhou)
 local function web(base)
   return {
-    request = function(path) http.request({url = base .. path, binary = true, timeout = 60}) end,
+    request = function(path, body) http.request({url = base .. path, body = body, binary = true, timeout = 60}) end,
     read = function(e)
       if (e[1] ~= "http_success" and e[1] ~= "http_failure") or e[2]:find(base, 1, true) ~= 1 then return end
       local path, r = e[2]:sub(#base + 1), e[1] == "http_success" and e[3] or e[4]
@@ -22,8 +22,8 @@ end
 local function mod(api)
   local asked, refused = {}, 0
   return {
-    request = function(path)
-      local ok, id = pcall(api.request, path)
+    request = function(path, body)
+      local ok, id = pcall(api.request, path, body)
       if not ok then
         refused = refused - 1
         os.queueEvent("nexus_relay_response", refused, 503, tostring(id))
@@ -54,6 +54,50 @@ local function get(relay, path)
     local p, status, body = relay.read({os.pullEvent()})
     if p == path then return status, body end
   end
+end
+-- o relay para um video do disco: no primeiro /open manda os bytes em pedacos, e o /open vira o do envio.
+-- O resto passa direto: quem toca não sabe a diferenca
+local PIECE = 65536
+local function upload(relay, data, title)
+  local id, at, sending, asked, opened, again = nil, 0, nil, nil, nil, true
+  local function send()
+    if not id then sending = "/up?size=" .. #data relay.request(sending)
+    elseif at < #data then sending = "/up/" .. id .. "?at=" .. at relay.request(sending, data:sub(at + 1, at + PIECE))
+    else
+      sending, opened = nil, (asked:gsub("^/open%?.-&s=", "/open?f=" .. id .. "&s=", 1))
+      relay.request(opened)
+    end
+  end
+  return {
+    request = function(path)
+      if path:sub(1, 6) ~= "/open?" then return relay.request(path) end
+      asked = path
+      if not sending then send() end
+    end,
+    read = function(e)
+      local path, status, body = relay.read(e)
+      if not path then return end
+      if path == sending then
+        if status == 200 then
+          if id then at = at + PIECE else id = body:match("^%x+") end
+          return send()
+        end
+        sending = nil
+        -- UTF-8, como o que vem do relay
+        if status == 404 and not id then body = "O relay n\195\163o aceita v\195\173deo do disco: atualize o nexus-relay.jar" end
+        return asked, status, body
+      end
+      if path ~= opened then return path, status, body end
+      opened = nil
+      -- o relay ja tinha jogado o envio fora: manda de novo, uma vez
+      if status == 404 and again then
+        id, at, again = nil, 0, false
+        return send()
+      end
+      if status == 200 then again, body = true, body:match("^[^\n]*\n") .. title end
+      return asked, status, body
+    end,
+  }
 end
 -- pagina para quando nao ha relay; com id, mostra a capa e o titulo do video
 local function missing(id, fetch)
@@ -336,4 +380,4 @@ local function play(o)
   return err
 end
 
-return {find = find, get = get, missing = missing, play = play}
+return {find = find, get = get, missing = missing, play = play, upload = upload}
