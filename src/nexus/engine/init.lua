@@ -48,25 +48,8 @@ function M.parse(o)
 end
 -- HTML solto (innerHTML), com os atributos on*
 function M.fragment(html, ent) return (D.parse(html, ent, nil, true)) end
--- o que as regras de CSS podem usar, refeito depois que o script mexe na pagina
-function M.rescan(p)
-  local classes, ids, tags = {}, {}, {html = true, body = true}
-  local function walk(n)
-    for _, c in ipairs(n.children) do
-      if c.tag then
-        tags[c.tag] = true
-        if c.attrs.id then ids[c.attrs.id] = true end
-        for w in pairs(c.cls or {}) do classes[w] = true end
-        if c.stale then D.redraw(c) end
-        if c.tag ~= "svg" then walk(c) end
-        if c.shadow then walk(c.shadow) end
-      end
-    end
-  end
-  walk(p.root)
-  p.classes, p.ids, p.tags = classes, ids, tags
-end
 -- as folhas de cada arvore de sombra, uma vez por texto diferente
+local NONE = {}
 local function shadowSheets(bk, root)
   local added = {}
   local function sheet(n, out)
@@ -96,8 +79,10 @@ end
 local function fresh(c, p)
   if not c or #c.css ~= #p.sheets then return false end
   for i, s in ipairs(p.sheets) do if c.css[i] ~= s.css then return false end end
+  -- nome novo so obriga a reler se alguma regra foi descartada por falta dele
   for _, k in ipairs{"classes", "ids", "tags"} do
-    for w in pairs(p[k]) do if not c.bk.used[k][w] then return false end end
+    local used = c.bk.used
+    for w in pairs(p[k]) do if not used[k][w] and used.miss and used.miss[w] then return false end end
   end
   return true
 end
@@ -109,7 +94,11 @@ local function book(p, key, tick, st)
     return bk
   end
   st("lendo CSS")
-  local bk = C.book({classes = p.classes, ids = p.ids, tags = p.tags}, tick, p.hot)
+  local used = {} -- copia: os nomes que aparecerem depois se comparam com os desta leitura
+  for _, k in ipairs{"classes", "ids", "tags"} do used[k] = {} for w in pairs(p[k]) do used[k][w] = true end end
+  local bk = C.book(used, tick, p.hot)
+  p.dep = p.dep or {up = {}, side = {}, upside = {}, gen = 0} -- gen: a mesma para as copias de p
+  bk.dep = p.dep
   C.add(bk, UA, true)
   local css = {}
   for i, s in ipairs(p.sheets) do
@@ -124,12 +113,149 @@ local function book(p, key, tick, st)
   p.books[key] = {bk = bk, css = css}
   return bk
 end
+-- ===== o que mudou desde a ultima montagem =====
+-- Compara o DOM com um retrato (vale para qualquer caminho que mexa nele) e anota em cada elemento
+-- a geracao em que mudou: tv na subarvore, kv nos filhos que sao elementos, sh no proprio estilo,
+-- av no dos descendentes, sd/sdd nos irmaos seguintes. Junta tambem os nomes que as regras usam e
+-- refaz o texto dos <svg> em que o script mexeu
+function M.rescan(p)
+  p.dep = p.dep or {up = {}, side = {}, upside = {}, gen = 0}
+  local dep = p.dep
+  dep.gen = dep.gen + 1
+  local g = dep.gen
+  local up, side, upside = dep.up, dep.side, dep.upside
+  local function note(c, x)
+    if up[x] then c.av = g end
+    if side[x] then c.sd = g end
+    if upside[x] then c.sdd = g end
+  end
+  local function classes(c, a, b) -- as que so um dos lados tem
+    local other = " " .. (b or ""):gsub("%s+", " ") .. " "
+    for w in (a or ""):gmatch("%S+") do if not other:find(" " .. w .. " ", 1, true) then note(c, "." .. w) end end
+  end
+  local function attr(c, k, a, b)
+    note(c, "[" .. k)
+    if k == "class" then classes(c, a, b) classes(c, b, a)
+    elseif k == "id" then if a then note(c, "#" .. a) end if b then note(c, "#" .. b) end end
+  end
+  local tags = p.tags
+  -- elemento nunca visto: so o retrato, sem comparar (e a carga da pagina inteira)
+  local function first(c)
+    local now, t, n = c.attrs, NONE, 0
+    for k, v in pairs(now) do
+      if n == 0 then t = {} end
+      t[k], n = v, n + 1
+    end
+    c.sa, c.sn, c.sh, c.tv = t, n, g, g
+    if n > 0 then
+      if now.id then p.ids[now.id] = true end
+      if c.cls then for w in pairs(c.cls) do p.classes[w] = true end end
+    end
+    local tag = c.tag
+    if c.stale then D.redraw(c) end
+    if tag == "input" or tag == "textarea" or tag == "option" then c.so = (C.checkedNow(c) and 1 or 0) + (C.emptyNow(c) and 2 or 0) + (c.off and 4 or 0) end
+    if tag == "svg" then c.sv = c.svg return end
+    if c.shadow then first(c.shadow) end
+    local kids, list = c.children, NONE
+    if kids[1] then
+      list = {}
+      for i = 1, #kids do
+        local q = kids[i]
+        if q.tag then
+          list[i], q.up = q, c
+          tags[q.tag] = true
+          if q.sa then q.av = g end -- ja tinha retrato: veio de outro lugar
+          first(q)
+        else list[i] = q.text or false end
+      end
+    end
+    c.snap, c.kv = list, g
+  end
+  local function look(c)
+    local changed, now, was, n = false, c.attrs, c.sa, 0
+    local diff = not was
+    if was then
+      for k, v in pairs(now) do n = n + 1 if was[k] ~= v then attr(c, k, was[k], v) diff = true end end
+      if diff or n ~= c.sn then
+        for k, v in pairs(was) do if now[k] == nil then attr(c, k, v) diff = true end end
+      end
+    end
+    if diff then
+      local t, m = {}, 0
+      for k, v in pairs(now) do t[k], m = v, m + 1 end
+      c.sa, c.sn, c.sh, changed = t, m, g, true
+      if now.id then p.ids[now.id] = true end
+      for w in pairs(c.cls or {}) do p.classes[w] = true end
+    end
+    local tag = c.tag
+    if c.stale then D.redraw(c) end
+    if tag == "input" or tag == "textarea" or tag == "option" then
+      local so = (C.checkedNow(c) and 1 or 0) + (C.emptyNow(c) and 2 or 0) + (c.off and 4 or 0)
+      if c.so ~= so then
+        if c.so then for _, x in ipairs{":checked", ":placeholder-shown", ":invalid", ":disabled"} do note(c, x) end c.sh = g end
+        c.so, changed = so, true
+      end
+    end
+    if tag == "svg" then
+      if c.sv ~= c.svg then c.sv, changed = c.svg, true end
+    else
+      if c.shadow then look(c.shadow) end -- pagina com sombra e sempre remontada inteira: so os nomes
+      local old, i, edit, els = c.snap, 0, false, false
+      for _, q in ipairs(c.children) do
+        local e = q.text or false
+        if q.tag then
+          e = q
+          if not q.sa then
+            q.up, changed = c, true
+            tags[q.tag] = true
+            first(q)
+          else
+            if q.up ~= c then q.av, q.tv, q.up, changed = g, g, c, true end -- veio de outro pai: outros ancestrais
+            if look(q) then changed = true end
+          end
+        end
+        i = i + 1
+        if old and old[i] ~= e then edit = true if type(e) == "table" or type(old[i]) == "table" then els = true end end
+      end
+      if not old or edit or #old ~= i then
+        if not old or #old ~= i then els = true end
+        local t = {}
+        for j, q in ipairs(c.children) do t[j] = q.tag and q or q.text or false end
+        c.snap, changed = t, true
+        if els then
+          c.kv = g
+          if dep.struct and dep.anySib then c.sd = g if dep.sibUp then c.sdd = g end end -- :empty + x
+        end
+      end
+    end
+    if changed then c.tv = g end
+    return changed
+  end
+  p.root.attrs = p.root.attrs or {}
+  if not p.root.sa then first(p.root)
+  elseif look(p.root) and dep.hasAll then dep.all = g end
+  p.scanned = true
+end
+-- caixas e fragmentos, aproveitando da montagem anterior o que nao mudou
+local function build(p, bk, width, tick)
+  bk.stack, bk.on, bk.anc = {}, {}, {{}, {}, {}}
+  -- a primeira montagem da pagina nao grava nada (carga sem custo): so depois do primeiro retrato
+  local inc = p.root.sa and not (bk.scoped or bk.whole) and {map = bk.map or setmetatable({}, {__mode = "v"}), g = p.dep.gen, all = p.dep.all or 0}
+  bk.map = inc and inc.map or nil
+  local boxes = L.build(p.root, bk, tick, inc or nil)
+  local fr = L.run(boxes, width, tick)
+  if inc and inc.sc then bk.whole, bk.map = true, nil end
+  return boxes, fr
+end
 function M.render(p, o)
   local st = o.status or function() end
   local zoom = o.zoom or 1
   M.viewport(o.cols, o.rows, zoom)
   local tick = held(o.tick, o.cols, o.rows, zoom)
   V.reset()
+  -- quem mexeu no DOM sem chamar rescan() tambem ve a mudanca
+  if p.root.sa and not p.scanned then M.rescan(p) end
+  p.scanned = false
   p.hot = p.hot or {}
   local bk = book(p, o.cols .. "|" .. o.rows .. "|" .. zoom, tick, st)
   st("montando caixas")
@@ -149,9 +275,10 @@ function M.render(p, o)
       if p.target then M.state(p, {}, {target = p.target}) end
     end
   end
-  local boxes = L.build(p.root, bk, tick)
-  local fr = L.run(boxes, o.cols * V.cw, tick)
+  local boxes, fr = build(p, bk, o.cols * V.cw, tick)
   local pg = {fr = fr, w = o.cols, zoom = zoom, rows = o.rows, h = P.measure(fr), title = p.title, rules = bk.count, seen = bk.seen}
+  -- a faixa ja pintada da pagina anterior: strip() refaz nela so o que mudou
+  if bk.map then pg.strip, bk.pg, pg.live = bk.pg and bk.pg.strip, pg, true end
   if bk.dyn then
     pg.bk, pg.boxes, pg.p = bk, boxes, p
   end
@@ -245,51 +372,13 @@ local function styles(pg, roots)
   end
   return out
 end
--- so mudam a tinta; o resto muda tamanho ou lugar
-local PAINT = {color = true, visibility = true, ["background-color"] = true, ["-webkit-text-fill-color"] = true,
-  ["border-top-color"] = true, ["border-right-color"] = true, ["border-bottom-color"] = true, ["border-left-color"] = true,
-  ["text-decoration-line"] = true}
-local TINT = {"color", "bg", "grad", "bc1", "bc2", "bc3", "bc4", "hid", "deco"}
-local function compare(a, b)
-  local tint, size = false, false
-  if a == b then return tint, size end
-  local function key(k)
-    if a[k] == b[k] then return end
-    if PAINT[k] or k == "background-image" and not tostring(a[k]):find("url(", 1, true) and not tostring(b[k]):find("url(", 1, true) then tint = true
-    else size = true end
-  end
-  for k in pairs(a) do key(k) end
-  for k in pairs(b) do if a[k] == nil then key(k) end end
-  return tint, size
+local function differs(a, b)
+  if a == b then return false end
+  for k, v in pairs(a) do if b[k] ~= v then return true end end
+  for k in pairs(b) do if a[k] == nil then return true end end
+  return false
 end
 local function hidden(d) return d.display == "none" and 1 or d.visibility == "hidden" and 2 or tonumber(d.opacity) == 0 and 3 end
--- troca a tinta das caixas sem remontar (o estilo pode ser dividido: copia antes)
-local function repaint(boxes, tints)
-  local function tint(b, d)
-      local old, t, new = b.s, L.typed(d), {}
-      for k, v in pairs(old) do new[k] = v end
-      for _, k in ipairs(TINT) do new[k] = t[k] end
-      b.s = new
-      for _, k in ipairs(b.kids or {}) do
-        if k.text then
-          local mt = getmetatable(k.s)
-          if new.out == "inline" and new.bg ~= old.bg then k.s = setmetatable({tbg = new.bg}, {__index = new})
-          elseif k.s == old then k.s = new
-          elseif mt and mt.__index == old then k.s = setmetatable({tbg = new.bg or rawget(k.s, "tbg")}, {__index = new}) end
-        end
-      end
-  end
-  local function walk(b)
-    local d = b.n and tints[b.n]
-    if d then
-      tint(b, d[1])
-      -- as caixas de ::before/::after do mesmo elemento
-      for _, k in ipairs(b.kids or {}) do if k.pe and d[k.pe == "before" and 2 or 3] then tint(k, d[k.pe == "before" and 2 or 3]) end end
-    end
-    for _, k in ipairs(b.kids or {}) do if k.kids then walk(k) end end
-  end
-  walk(boxes)
-end
 -- aplica want = {hover=, active=, focus=, visible=, target=} a pagina p e as suas montagens pgs
 -- devolve as montagens que mudaram, se algo escondido apareceu e se o foco ganhou estilo do site
 function M.state(p, pgs, want, tick)
@@ -317,33 +406,35 @@ function M.state(p, pgs, want, tick)
     if next(roots) then todo[#todo + 1] = {pg = pg, roots = roots, old = styles(pg, roots)} end
   end
   apply(p, set)
+  if not p.root.sa and todo[1] then M.rescan(p) p.scanned = false end
+  local g = p.dep.gen + 1
+  p.dep.gen = g
+  local function touch(n, key)
+    if key then n[key] = g end
+    while n do n.tv, n = g, n.parent or n.up end
+  end
+  -- o contorno do foco muda a caixa e a tinta mesmo sem mudar o estilo
+  local focused = false
+  for _, c in ipairs(list) do if c[2]:find("^focus") then touch(c[1]) focused = true end end
   for _, q in ipairs(todo) do
-    local pg, tints, tint, size = q.pg, {}, false, false
+    local pg, changed = q.pg, false
     for n, b in pairs(styles(pg, q.roots)) do
       local a = q.old[n]
       if a then
         for k = 1, 3 do
-          if a[k] ~= b[k] then
-            local t, s = compare(a[k] or {}, b[k] or {})
-            -- contents nao tem caixa; um ::before que surge ou some muda o tamanho
-            if k == 1 and a[1].display == "contents" or k > 1 and not (a[k] and b[k]) then s = s or t end
-            if t then tint, tints[n] = true, b end
-            size = size or s
-          end
+          if a[k] ~= b[k] and differs(a[k] or {}, b[k] or {}) then changed = true end
         end
         if hidden(a[1]) and not hidden(b[1]) then revealed = true end
       end
     end
-    if size then
+    if changed then
+      for r in pairs(q.roots) do touch(r, "av") end
       M.viewport(pg.w, pg.rows, pg.zoom)
       V.reset()
-      local t = held(tick, pg.w, pg.rows, pg.zoom)
-      pg.boxes = L.build(p.root, pg.bk, t)
-      pg.fr = L.run(pg.boxes, pg.w * V.cw, t)
+      pg.boxes, pg.fr = build(p, pg.bk, pg.w * V.cw, held(tick, pg.w, pg.rows, pg.zoom))
+      pg.bk.pg, pg.live = pg, pg.bk.map ~= nil
       pg.h = P.measure(pg.fr)
-    elseif tint then repaint(pg.boxes, tints) end
-    if size or tint then
-      pg.strip = nil
+      if focused then pg.strip = nil end
       dirty[#dirty + 1] = pg
       styled = true
     end
@@ -353,18 +444,42 @@ end
 -- desenha as linhas a..b da pagina
 function M.strip(pg, a, b, getimg, va, vb)
   M.viewport(pg.w, pg.rows, pg.zoom)
-  return P.quantize(P.paint(pg.fr, pg.w, a, b, getimg), va, vb)
+  local st, raw, painted = pg.strip, nil, nil
+  -- a faixa anterior cobre o que aparece: refaz so as linhas em que os fragmentos mudaram
+  if st and st.raw and st.fr ~= pg.fr and st.h == pg.h and st.a <= (va or a) and st.b >= (vb or b) then
+    local set, n = P.damage(st.fr, pg.fr, st.a, st.b), 0
+    for _ in pairs(set or {}) do n = n + 1 end
+    if set and n <= (st.b - st.a + 1) * 0.6 then raw, painted = P.patch(st.raw, pg.fr, set, getimg) end
+  end
+  raw = raw or P.paint(pg.fr, pg.w, a, b, getimg)
+  local out = P.quantize(raw, va, vb)
+  -- a faixa crua so fica na pagina que ja foi redesenhada (memoria)
+  out.raw, out.fr, out.h, out.repainted = pg.live and raw, pg.fr, pg.h, painted
+  return out
 end
 M.I = use("image")
-M.W = use("webp", dir)
 M.resample, M.show = P.resample, V.show
 M.S = use("svg", V, D)
 -- bytes -> imagem no tamanho pedido
 function M.decode(s, w, h, tw, th, color, tick)
   local k = M.I.kind(s)
-  if k == "svg" then return M.S.draw(s, w, h, tw, th, color, tick) end
+  if k == "svg" then
+    local im, err = M.S.draw(s, w, h, tw, th, color, tick)
+    -- o tamanho proprio do SVG vale como o de uma foto
+    local root = im and s:match("<svg[^>]*>")
+    local nw, nh = (root or ""):match('%swidth="([%d%.]+)"'), (root or ""):match('%sheight="([%d%.]+)"')
+    if nw and nh then im.nw, im.nh = math.floor(nw + 0.5), math.floor(nh + 0.5) end
+    return im, err
+  end
   if not k then return nil, "formato" end
-  if k == "webp" then return M.W(s, tick, tw) end
+  if k == "webp" then -- sob demanda: need("webp") baixa e diz o motivo se nao der (get.lua)
+    if not M.W then
+      M.noW = M.noW or M.need and M.need("webp")
+      if M.noW then return nil, M.noW end
+      M.W = use("webp", dir)
+    end
+    return M.W(s, tick, tw)
+  end
   return M.I[k](s, tick, tw)
 end
 return M

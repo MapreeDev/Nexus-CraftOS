@@ -123,3 +123,81 @@ do
   eq(ok and s.text[2]:sub(1, 6), "depois", "o resto aparece")
   print(fails == 0 and "CAMPO SEM BORDA OK" or fails .. " falhas")
 end
+-- grade: min-content/max-content nao esticam com a sobra (lista lateral de issues do GitHub)
+do local function first(src) local _, q = page("<style>body{margin:0}</style>" .. src, 40) return q.text[1] end
+eq(first([[<div style='display:grid;grid-template-columns:min-content min-content minmax(0,auto);width:320px'><span style='grid-column:2'>*</span><span style='grid-column:3'>abc</span></div>]]):sub(1,4),"*abc","min-content nao estica")
+eq(first([[<div style='display:grid;grid-template-columns:max-content auto;width:320px'><span>ab</span><span>cd</span></div>]]):sub(1,4),"abcd","max-content nao estica")
+eq(first([[<div style='display:grid;grid-template-columns:min-content auto;width:320px'><span>ab cd</span><span>e</span></div>]]):sub(1,3),"abe","min-content fica na menor palavra") end
+print(fails==0 and "GRADE OK" or fails.." falhas")
+-- item de grade com min-width:0 nao alarga a coluna automatica (react.dev em tela estreita)
+do local _, q = page([[<style>body{margin:0}pre{margin:0}</style><div style='display:grid;grid-template-columns:auto'><main style='min-width:0'><p style='margin:0'>um dois tres quatro</p><pre style='overflow:auto'>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</pre></main></div>]], 12)
+eq(q.text[2]:sub(1,6),"quatro","min-width:0 deixa quebrar") end
+print(fails==0 and "MINW OK" or fails.." falhas")
+-- minmax(0,..) nao pede a largura do conteudo nem passa da tela (grid-cols-N do Tailwind)
+do local _, q = page([[<style>body{margin:0}</style><div style='display:grid'><section><div style='display:grid;grid-template-columns:repeat(1,minmax(0,1fr))'><div style='white-space:nowrap;overflow:hidden'>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</div></div><p style='margin:0'>um dois tres quatro</p></section></div>]], 12)
+eq(q.text[3]:sub(1,6),"quatro","1fr com minimo 0 nao alarga o pai")
+_, q = page([[<style>body{margin:0}p{margin:0}</style><div style='display:grid;grid-template-columns:minmax(0,600px)'><p>um dois tres quatro</p></div>]], 12)
+eq(q.text[2]:sub(1,6),"quatro","minmax(0,600px) encolhe ate a tela") end
+print(fails==0 and "MINMAX OK" or fails.." falhas")
+-- contador (pilula de 18px) fica na linha do texto da aba, sem subir
+do local _, q = page([[<style>body{margin:0}</style><div style='height:128px'></div><div style='display:flex;align-items:center;height:32px'><span>Issues </span><span style='display:inline-block;font-size:12px;line-height:12px;padding:2px 6px;border:1px solid red;border-radius:9px;background:#ddd'>118</span></div>]], 30)
+local a, b for y, t in ipairs(q.text) do if t:find("Issues") then a = y end if t:find("118") then b = y end end
+eq(b, a, "contador na linha da aba") eq(q.bg[a]:find("[^"..q.bg[a]:sub(30,30).."]") ~= nil, true, "fundo da pilula na linha do texto") end
+print(fails==0 and "PILULA OK" or fails.." falhas")
+-- SVG como foto diz o seu tamanho (selos do README sem width/height)
+do local im = E.decode('<svg xmlns="http://www.w3.org/2000/svg" width="126.5" height="28"><rect width="126.5" height="28" fill="#333"/></svg>', 96, 64, 24, 16, {0,0,0,1})
+eq(im.nw, 127, "largura do SVG") eq(im.nh, 28, "altura do SVG")
+im = E.decode('<svg width="100%" height="28" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', 96, 64, 24, 16, {0,0,0,1})
+eq(im.nw, nil, "sem tamanho em px nao inventa") end
+print(fails==0 and "SVGSIZE OK" or fails.." falhas")
+-- linha com caixa de 28px vira linhas inteiras: fileiras de selos ficam iguais
+do local _, q = page([[<style>body{margin:0}p{margin:0}</style><p><img width=64 height=28> <img width=64 height=28> <img width=64 height=28> <img width=64 height=28></p><p>fim</p>]], 17)
+eq(q.text[5]:sub(1,3),"fim","duas fileiras de 28px sao 4 linhas") end
+print(fails==0 and "FILEIRA OK" or fails.." falhas")
+-- botao de uma linha nao vira ponta: cantos redondos so com 2 linhas ou mais
+do local _, q = page([[<style>body{margin:0}div{background:#f00;border-radius:6px;height:12px;width:80px}</style><div></div>]], 20)
+eq(blocks(q.text[1]),0,"uma linha fica reta") end
+print(fails==0 and "PONTA OK" or fails.." falhas")
+-- botao com borda transparente nao ganha fundo cinza
+do local _, q = page([[<style>body{margin:0;background:#fff}a{display:inline-block;border:1px solid #fff0;padding:0 8px}</style><a href=x>Tags</a>]], 20)
+eq(q.bg[1]:sub(1,1), q.bg[1]:sub(20,20), "fundo igual ao da pagina") end
+print(fails==0 and "TRANSPARENTE OK" or fails.." falhas")
+-- h2 de 24px (README, artigos) sai maior que o texto
+do local _, q = page("<style>body{margin:0}h2{margin:0;font-size:24px}</style><h2>Tech</h2>", 20)
+eq(blocks(q.text[1]) > 0, true, "h2 em blocos") end
+print(fails==0 and "H2 OK" or fails.." falhas")
+-- avatar redondo com borda nao ganha moldura quadrada
+do local _, q = page([[<style>body{margin:0}img{display:block;border-radius:50%;border:1px solid red}</style><img width=80 height=72>]], 20)
+local n = 0 for y = 2, 5 do n = n + blocks(q.text[y]:sub(1,1)) end eq(n, 0, "sem risco na lateral") end
+print(fails==0 and "AVATAR OK" or fails.." falhas")
+-- campo com moldura de 2 linhas e texto numa delas vira 1 linha (a borda nao passa pelo texto)
+do local _, q = page([[<style>body{margin:0}.g{height:21px}.w{display:flex;box-sizing:border-box;height:32px;border:1px solid red;align-items:center;width:160px}</style><div class=g></div><div class=w><span>Go to file</span></div>]], 30)
+local y for i, t in ipairs(q.text) do if t:find("Go to") then y = i end end
+eq(blocks(q.text[y - 1] or "") + blocks(q.text[y + 1] or ""), 0, "sem pedaco de borda fora da linha do texto") eq(blocks(q.text[y]) <= 2, true, "sem risco entre as letras") end
+print(fails==0 and "MOLDURA OK" or fails.." falhas")
+-- aba ativa: o ::after absoluto de 2px e o sublinhado, nao uma pelicula
+do local _, q = page([[<style>body{margin:0}a{position:relative;display:inline-block;height:24px;width:80px}a::after{content:"";position:absolute;left:0;right:0;bottom:-6px;height:2px;background:#fd8c73}</style><a>Code</a>]], 20)
+eq(blocks(q.text[3] or "") >= 8, true, "risco sob a aba") end
+print(fails==0 and "ABA OK" or fails.." falhas")
+-- risco na borda de baixo de uma caixa que corta (barra de abas com overflow hidden) continua visivel
+do local _, q = page([[<style>body{margin:0}nav{height:48px;overflow:hidden}div{height:46px}hr{margin:0;border:0;height:2px;background:#fd8c73}</style><nav><div></div><hr></nav>]], 20)
+eq(blocks(q.text[4] or ""), 20, "risco na ultima linha da caixa") end
+print(fails==0 and "CORTE OK" or fails.." falhas")
+-- a background image never asks the browser to rebuild the page: its stand-in node already has a ratio
+do local got
+local p = E.parse{html = "<style>div{width:80px;height:24px;background:url(a.svg) no-repeat}</style><div></div>", entities = function(s) return s end, load = function() return {} end}
+E.strip(E.render(p, {cols = 20, rows = 10}), 1, 4, function(b) got = b end)
+eq(got and got.n.attrs.nxratio ~= nil, true, "background stand-in has a ratio") end
+print(fails==0 and "BGRATIO OK" or fails.." falhas")
+-- 24px text that is not a heading stays plain
+do local _, q = page("<style>body{margin:0}div{font-size:24px}</style><div>Milk</div>", 20)
+eq(q.text[1]:sub(1,4), "Milk", "24px body text stays plain") end
+print(fails==0 and "PLAIN24 OK" or fails.." falhas")
+-- <center> also centers a narrow table (Hacker News)
+do local _, q = page("<style>body{margin:0}td{padding:0}</style><center><table style='width:80px'><tr><td style='text-align:left'>item</td></tr></table></center>", 20)
+eq(q.text[1]:find("item"), 6, "table centered by <center>") end
+print(fails==0 and "CENTER OK" or fails.." falhas")
+-- a table row barely taller than one line (icon margins) stays one line
+do local _, q = page("<style>body{margin:0}td{padding:0}</style><table><tr><td><div style='height:21px'>a</div></td></tr><tr><td>b</td></tr></table>", 20)
+eq(q.text[2]:sub(1,1), "b", "21px row is one line") end
+print(fails==0 and "ROW21 OK" or fails.." falhas")

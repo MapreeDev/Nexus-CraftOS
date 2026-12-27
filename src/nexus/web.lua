@@ -3,9 +3,11 @@ local DIR = "/nexus"
 -- rede do jogo (ws/http em pcN): no lugar do http do CraftOS, que nao enxerga outros computadores
 local net = assert(loadfile(DIR .. "/net.lua", nil, _ENV))()
 local http = net.wrap(http)
-local W = assert(loadfile(DIR .. "/webnet.lua", nil, _ENV))(http)
+local os = setmetatable({pullEvent = net.pull}, {__index = os})
+-- a single jar of cookies and localStorage for navigation, forms and scripts; what expires stays on disk
+local data = assert(loadfile(DIR .. "/sitedata.lua", nil, _ENV))("/.nexus-dados")
+local W = assert(loadfile(DIR .. "/webnet.lua", nil, _ENV))(http, data)
 local E = assert(loadfile(DIR .. "/engine/init.lua", nil, _ENV))(DIR .. "/engine")
-local tv = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()
 local sound = assert(loadfile(DIR .. "/sound.lua", nil, _ENV))()
 local native = term.current()
 local floor, max, min = math.floor, math.max, math.min
@@ -14,7 +16,10 @@ local floor, max, min = math.floor, math.max, math.min
 local VERSION = dofile(DIR .. "/version.lua")
 local VERSION_URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/src/nexus/version.lua"
 local newer -- versao publicada, quando maior que a instalada
-local function home() return assert(loadfile(DIR .. "/home.lua", nil, _ENV))(VERSION, newer) end
+local function home(zap)
+  os.queueEvent("web_scout") -- procura de novo quem tem Zap (scout)
+  return assert(loadfile(DIR .. "/home.lua", nil, _ENV))(VERSION, newer, zap)
+end
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 local function errorHtml(url, msg)
   return '<title>Erro</title><style>body{margin:16px;background:#1c1917;color:#fafaf9}h3{color:#f87171}a{background:#ff9233;color:#1c1917;padding:8px;display:inline-block}</style><h3>N\227o consegui abrir</h3><p>'
@@ -73,6 +78,10 @@ local function youtube(u)
   if path == "" or path == "/" then return "pagina", "/home" end
   local q = path:match("^/results%?.-search_query=([^&]*)")
   if q then return "pagina", "/search?q=" .. q end
+  local list = path:match("^/playlist%?.-list=([%w_%-]+)")
+  if list then return "pagina", "/list?p=" .. list end
+  local channel = path:match("^/(@[^/?#]+)") or path:match("^/(channel/[^/?#]+)") or path:match("^/(c/[^/?#]+)") or path:match("^/(user/[^/?#]+)")
+  if channel then return "pagina", "/list?c=" .. channel end
 end
 local nav = {doc = {}, mods = {}}
 -- partes carregadas so quando usadas (media, files)
@@ -94,12 +103,15 @@ local function address(s)
   local q = s:match("^%s*[yY][tT] +(.-)%s*$")
   if q and q ~= "" then return "https://www.youtube.com/results?search_query=" .. W.urlencode(q) end
   if not s:find("://") and net.parse("http://" .. s) then return "http://" .. s end
+  -- ws://zap.local na barra abre o site: a conexao em si e a pagina quem faz
+  local ws = s:match("^%s*wss?(://.*)$")
+  if ws and net.parse("http" .. ws) then return "http" .. ws end
   return W.normalize(s)
 end
 
 -- ===== estado =====
 local views = {}                       -- telas: {t=, w=, h=, touch=nome}
-local identity = assert(loadfile(DIR .. "/identity.lua", nil, _ENV))(DIR, function() return views end)
+local identity = assert(loadfile(DIR .. "/identity.lua", nil, _ENV))(DIR, function() return views end, net)
 local url, status = "local/home", ""
 local key = url                        -- chave da pagina atual em "saved"
 local parsed                           -- pagina lida (serve para redesenhar em outro tamanho)
@@ -108,6 +120,7 @@ local back, fwd = {}, {}
 local gen, job, alive = 0, nil, true
 local running                          -- job que o worker esta fazendo (para cancelar)
 local video                            -- {query, relay, leave} do video no player: enquanto isso, a pagina nao e desenhada
+local js                               -- pagina com script ativa: {p, R, D, wait, tasks, dirty}
 local F                                -- formularios (engine/forms.lua), criado junto dos controles
 local cssCache, cssOrder = {}, {}
 
@@ -163,6 +176,7 @@ local function chrome(v)
   local pg = v.page
   local pos = pg and pg.h > v.h - 2 and floor(100 * v.scroll / max(1, pg.h - v.h + 2)) .. "%" or ""
   local st = status ~= "" and status or (pg and pg.title or "")
+  if status == "" and pg and pg.verified ~= nil then st = (pg.verified and "[verificado] " or "[n\227o verificado] ") .. st end
   local zoom = v.w >= 26 and " -  " .. pad(v.zoom .. "%", 4) .. "  + " or ""
   local mid = pad(" ^  v  " .. E.show(st), v.w - #pos - 1 - #zoom)
   line(v, v.h, mid .. pos .. " " .. zoom, light, dark)
@@ -189,7 +203,7 @@ local wantImg
 local function strip(pg, top, rows)
   local a, b = top + 1, min(pg.h, top + rows)
   local st = pg.strip
-  if st and st.a <= a and st.b >= b then return st end
+  if st and st.a <= a and st.b >= b and st.fr == pg.fr then return st end
   local m = floor(rows / 2)
   st = E.strip(pg, max(1, a - m), max(a, min(pg.h, b + m)), wantImg, a, b)
   pg.strip = st
@@ -200,7 +214,10 @@ local function body(v)
   local pg = v.page
   local rows = v.h - 2
   local st = pg and strip(pg, v.scroll, rows)
-  if pg and v.strip ~= st then setPalette(v, st) v.strip = st chrome(v) end
+  local fresh = pg and v.strip ~= st
+  if fresh then setPalette(v, st) v.strip = st end
+  local map = js and js.gpu and pg and js.gpu.palette(v, pg, st) -- com um <canvas> da placa na tela
+  if fresh or v.repaint then v.repaint = nil chrome(v) end
   if not pg then
     for y = 2, v.h - 1 do line(v, y, "", v.light or "0", v.dark or "f") end
     F.draw(v)
@@ -216,20 +233,32 @@ local function body(v)
     if st.text[y] then
       local a, z = (" "):rep(side), (" "):rep(rest)
       local da, dz = d:rep(side), d:rep(rest)
-      v.t.blit(a .. st.text[y] .. z, da .. st.fg[y] .. dz, da .. st.bg[y] .. dz)
+      local fg, bg = st.fg[y], st.bg[y]
+      if map then fg, bg = fg:gsub(".", map), bg:gsub(".", map) end
+      v.t.blit(a .. st.text[y] .. z, da .. fg .. dz, da .. bg .. dz)
     else
       local l = st.bg[st.b]:sub(-1)
+      l = map and map[l] or l
       v.t.blit((" "):rep(v.w), d:rep(v.w), d:rep(side) .. l:rep(v.w - side - rest) .. d:rep(rest))
     end
   end
   F.draw(v)
   if pg.media then pg.media:draw(v, pg, nav.boxes(pg)) end
+  if js and js.gpu then js.gpu.draw(v, pg) end
   identity.draw(v)
 end
 local function onAll(fn) for _, v in ipairs(views) do pcall(fn, v) end end
 local function drawAll() if video then return end onAll(function(v) v.t.setCursorBlink(false) v.strip = nil if not v.page then setPalette(v) end body(v) chrome(v) end) end
 local function drawBars() onAll(chrome) end
 local function setStatus(s) status = s drawBars() end
+-- partes que nao vem na instalacao (get.lua): baixa na primeira vez; devolve o motivo se nao der.
+-- se a publicada mudou, o Nexus inteiro foi atualizado e o navegador abre de novo
+function nav.part(key)
+  local ok, why = assert(loadfile(DIR .. "/get.lua", nil, _ENV))().need(key, setStatus)
+  if ok == "updated" then nav.reopen, alive, why = true, false, "Nexus atualizado" os.queueEvent("web_part") end
+  if ok ~= true then return why end
+end
+E.need = nav.part
 
 -- ===== carregar =====
 local last, light = 0, 0
@@ -352,9 +381,10 @@ local function imager()
     end
     n0 = os.epoch("utc")
   end
-  local shown, dirty = 0, false
+  -- relay: a photo brought its own size; waits for the ones still pending before the remount
+  local shown, dirty, relay = 0, false, false
   while true do
-    local rest, did, relay = {}, false, false
+    local rest, did = {}, false
     local q = queue
     queue = {}
     for _, p in ipairs(q) do
@@ -397,7 +427,7 @@ local function imager()
     end
     for _, p in ipairs(queue) do rest[#rest + 1] = p end
     queue = rest
-    if relay and #rest == 0 then start({redraw = true})
+    if relay and #rest == 0 then relay = false start({redraw = true})
     elseif did then
       dirty = true
       -- junta varias fotos em um redesenho so
@@ -492,7 +522,7 @@ local function render(p, ready_, quiet)
         r.title = "[sem estilo] " .. (r.title or "")
       end
       pg = r
-      pg.home, pg.net, pg.files, pg.media = p.home, p.net, p.files, p.media
+      pg.home, pg.net, pg.files, pg.data, pg.media, pg.verified = p.home, p.net, p.files, p.data, p.media, p.verified
       made[key] = pg
     end
     v.page = pg
@@ -517,10 +547,9 @@ end
 
 -- ===== JavaScript =====
 -- o motor so e carregado quando a pagina tem script; qualquer falha deixa o navegador como antes
-local js          -- pagina com script ativa: {p, R, D, wait, tasks, dirty}
 local go          -- definido mais abaixo
 local restate      -- idem (estados do CSS)
-local storage, cookies = {}, {}
+local fetch = assert(loadfile(DIR .. "/fetch.lua", nil, _ENV))(data, W.resolve, HEAD)
 local LIMIT = 4000
 local JSTYPE = {[""] = true, ["text/javascript"] = true, ["application/javascript"] = true, module = true}
 local jslines = {}
@@ -559,11 +588,29 @@ local function emit(n, type_, init)
   fire("keyup", k())
   return go_on
 end
+-- <base href> diz a partir de onde vale um endereco relativo da pagina
+function nav.base()
+  local p = js and js.p or parsed
+  local function find(n)
+    for _, c in ipairs(n.children or {}) do
+      if c.tag == "base" and c.attrs.href then return c.attrs.href end
+      local h = (c.tag == "html" or c.tag == "head") and find(c)
+      if h then return h end
+    end
+  end
+  local href = p and find(p.root)
+  return href and W.resolve(url, href) or url
+end
+-- ida pedida pela pagina (link, formulario, script): ela vai de Referer e conta para o SameSite
+function nav.follow(u, post)
+  nav.from = url:find("^https?://") and url or nil
+  go(u, false, false, post)
+end
 -- endereco completo, com o #fragmento
 function nav.resolve(u)
   local base, frag = u:match("^([^#]*)(#.*)$")
   if base == "" then return (url:gsub("#.*", "")) .. frag end
-  local t = W.resolve(url, base or u)
+  local t = W.resolve(nav.base(), base or u)
   return t and t:gsub("#.*", "") .. (frag or "")
 end
 -- so o fragmento mudou: a pagina fica e o script recebe "hashchange"
@@ -674,40 +721,58 @@ local function nodeAt(pg, px, py)
   end
   return hit
 end
-local function request(u, method, body, headers, cb)
+-- uma ida ao servidor, sem deixar o CC seguir o redirecionamento (perderia o Set-Cookie e levaria o Cookie junto)
+local function send(u, method, headers, body, on, prepare)
   local s = js
-  local h = {}
-  for k, x in pairs(HEAD) do h[k] = x end
-  for k, x in pairs(headers or {}) do h[k] = x end
+  -- a page talks to its own .local name only on the computer it came from
+  local own = s.server and data.host(u) == data.host(s.url) and s.server
+  local named = data.host(u):find("%.local$") and function(computer, h)
+    if own and computer ~= own then return false end
+    if prepare then prepare(computer, h) end
+  end or nil
   local sends = method == "POST" or method == "PUT" or method == "PATCH" or method == "DELETE"
-  u = u:gsub("#.*", "")
   local ok = (sends or method == "GET" or method == "HEAD" or method == "OPTIONS") and u:match("^https?://")
-    and pcall(http.request, {url = u, headers = h, body = sends and (body or "") or nil, method = method, binary = true, timeout = 8})
-  if not ok then s.tasks[#s.tasks + 1] = function() cb(0, "", "", u) end os.queueEvent("web_js") return end
+    and pcall(http.request, {url = u, headers = headers, body = sends and (body or "") or nil, method = method, binary = true, timeout = 8, redirect = false, prepare = named})
+  if not ok then return on(0, "", "") end
   s.wait[u] = s.wait[u] or {}
-  table.insert(s.wait[u], cb)
+  table.insert(s.wait[u], on)
+end
+local function request(u, method, body, headers, cb, cred)
+  local s = js
+  u = u:gsub("#.*", "")
+  if W.isMedia(u) and nav.mod("media").saw(s.p, u, s.url) and not s.dirty then s.dirty = true os.queueEvent("web_js") end
+  fetch(s.url, {url = u, method = method, body = body, headers = headers, cred = cred}, send, function(...)
+    local args = {...}
+    local task = function() cb(table.unpack(args, 1, 5)) end
+    s.answers[task] = u
+    s.tasks[#s.tasks + 1] = task
+    os.queueEvent("web_js")
+  end)
 end
 function reply(e)
   local s = js
+  if s and s.gpu and s.gpu.event(e) then return end
   local list = s and s.wait[e[2]]
   if not list or (e[1] ~= "http_success" and e[1] ~= "http_failure") then return end
   -- um pedido, uma resposta: dois POST para o mesmo endereco nao dividem a primeira
   local first = table.remove(list, 1)
   if not list[1] then s.wait[e[2]] = nil end
   local r = e[1] == "http_success" and e[3] or e[4]
-  local code, text, kind, got = 0, "", "", nil
+  local code, text, kind, got, computer = 0, "", "", nil, nil
   if r then
     pcall(function()
       code = r.getResponseCode()
-      text = W.decode(r.readAll() or "")
+      local raw = r.readAll() or ""
+      text = W.decode(raw)
       got = r.getResponseHeaders()
       kind = got["Content-Type"] or got["content-type"] or ""
+      computer = r.getComputer and r.getComputer()
+      -- the card opens the image: it needs the bytes as they came, not the text
+      if s.gpu and kind:find("^image/") then s.raw = s.raw or {} s.raw[s.R.bytes.utf8(text)] = raw end
       r.close()
     end)
   end
-  local task = function() first(code, text, kind, e[2], got) end
-  s.answers[task] = e[2]
-  s.tasks[#s.tasks + 1] = task
+  first(code, text, kind, got, computer)
 end
 -- tetos dos scripts de uma pagina, em bytes
 local SCRIPT_MAX, SCRIPTS_MAX = 400000, 1000000
@@ -728,16 +793,11 @@ local function loadModule(s, spec, from)
     if os.epoch("utc") < s.deadline and s.total < SCRIPTS_MAX then
       request(u, "GET", nil, nil, function(code, text) got = code >= 200 and code < 300 and text or false end)
       while got == nil do
-        local list = s.wait[u]
-        if list then
-          local e = {os.pullEvent()}
-          reply(e)
+        -- a resposta vira tarefa: roda so as deste endereco (um redirecionamento ainda nao e a resposta)
+        for i = #s.tasks, 1, -1 do if s.answers[s.tasks[i]] == u then table.remove(s.tasks, i)() end end
+        if got == nil then
+          reply({os.pullEvent()})
           if s ~= js then return nil end
-        end
-        -- a resposta vira tarefa: roda so as deste endereco
-        if not s.wait[u] then
-          for i = #s.tasks, 1, -1 do if s.answers[s.tasks[i]] == u then table.remove(s.tasks, i)() end end
-          got = got or false
         end
       end
     end
@@ -746,7 +806,23 @@ local function loadModule(s, spec, from)
   end
   if src then return src, u end
 end
+-- navigator.gpu: webgpu.lua is downloaded and loaded only when the page touches it
+function nav.webgpu(s)
+  if s.gpu then return s.gpu end
+  if nav.part("gpu") or s ~= js then return {} end
+  nav.G = nav.G or assert(loadfile(DIR .. "/gpu.lua", nil, _ENV))()
+  s.gpu = assert(loadfile(DIR .. "/webgpu.lua", nil, _ENV))()(s.R, s.D, {G = nav.G, api = nexus_gpu, log = jslog, boxes = nav.boxes,
+    post = function(f) s.tasks[#s.tasks + 1] = f os.queueEvent("web_js") end,
+    views = function() return s == js and views or {} end, page = function() return views[1] and views[1].page end,
+    target = function() return F.active() end, colors = setPalette, redraw = function() onAll(body) end,
+    raw = function(t) return s.raw and s.raw[t] end})
+  return s.gpu
+end
 local function boot(s)
+  -- not in the install: the first page with scripts downloads it
+  local why = nav.part("js")
+  if why then return setStatus(why) end
+  if s ~= js then return end
   local ok, R = pcall(function() return assert(loadfile(DIR .. "/js/init.lua", nil, _ENV))(DIR .. "/js", W.cp) end)
   if not ok then return jslog("error", R) end
   s.R, R.log, R.budget = R, jslog, LIMIT
@@ -763,10 +839,11 @@ local function boot(s)
     if s ~= js then error(setmetatable({m = "pagina trocada"}, R.FATAL), 0) end
   end
   local origin = s.url:match("^https?://[^/]+") or s.url
-  storage[origin], cookies[origin] = storage[origin] or {}, cookies[origin] or {}
   local ok2, D = guard(function()
     return assert(loadfile(DIR .. "/js/dom.lua", nil, _ENV))()(R, {
-      root = s.p.root, title = s.p.title, url = s.url, css = E.C, dom = E.D, entities = W.entities, sheets = s.p.sheets, storage = storage[origin], cookies = cookies[origin],
+      root = s.p.root, title = s.p.title, url = s.url, css = E.C, dom = E.D, entities = W.entities, sheets = s.p.sheets, storage = data.store(data.scope(origin, s.server)), jar = {
+        script = function(u) return data.script(data.scope(u, s.server)) end,
+        write = function(u, line) data.write(data.scope(u, s.server), line) end}, stored = function() data.changed() end,
       parse = function(h) return E.fragment(h, W.entities) end,
       changed = function() s.moves = (s.moves or 0) + 1 if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
       resolve = function(u, from)
@@ -776,7 +853,7 @@ local function boot(s)
         if base == "" then t = from:gsub("#.*", "") else t = W.resolve(from, base or u) end
         return t and t:match("^https?://") and t .. (frag or "")
       end,
-      navigate = function(u) if hashOnly(u) then return end s.tasks[#s.tasks + 1] = function() go(u) end os.queueEvent("web_js") end,
+      navigate = function(u) if hashOnly(u) then return end s.tasks[#s.tasks + 1] = function() nav.follow(u) end os.queueEvent("web_js") end,
       -- old: estado que history.pushState deixou para tras
       address = function(u, push, old)
         if s ~= js or u:sub(1, #origin) ~= origin then return end
@@ -793,16 +870,20 @@ local function boot(s)
         return E.V.vw, E.V.vh, E.V.zoom
       end,
       focus = function(n) F.focus(n) end, active = F.active,
-      submit = function(form) s.tasks[#s.tasks + 1] = function() F.page(s.p.root, true) F.send({tag = "input", attrs = {type = "hidden"}, ff = form}) end os.queueEvent("web_js") end,
+      submit = function(form) s.tasks[#s.tasks + 1] = function() F.page(s.p.root, true) F.send({tag = "input", attrs = {type = "hidden"}, ff = form}, true) end os.queueEvent("web_js") end,
     })
   end)
   if not ok2 then return end
   s.D = D
   D.flatten = E.S.flatten
   guard(function() assert(loadfile(DIR .. "/js/webapi.lua", nil, _ENV))()(R, D) end)
+  guard(function()
+    R.define(R.G(R.global, "navigator"), "gpu", {get = R.FN(function() return nav.webgpu(s).gpu end, "gpu", 0), configurable = true})
+  end)
   R.hidden(R.global, "__audible", R.FN(function() return sound.active(s) end, "__audible", 0))
-  -- window.nexus.ticket so existe em pagina da rede do jogo, e o servidor do bilhete e o do endereco
-  local server = net.parse(s.url)
+  -- window.nexus.ticket so existe em pagina da rede do jogo, e o servidor do bilhete e o computador
+  -- de onde o documento veio (nao o que o nome dele disser agora)
+  local server = s.server
   if server then
     R.hidden(R.global, "__ticket", R.FN(function(_, challenge, done)
       local function finish(ticket, why)
@@ -828,7 +909,10 @@ local function boot(s)
         end
       end
       u = W.resolve(s.url, u) or u
-      local conn = net.connect((u:gsub("^http", "ws")), protocols, queued)
+      local same = u:gsub("^ws", "http")
+      local conn = net.connect((u:gsub("^http", "ws")), protocols, queued,
+        {Cookie = data.header(same, {from = s.url}), Origin = data.origin(s.url)},
+        data.host(u) == data.host(s.url) and s.server or nil)
       s.sockets[#s.sockets + 1] = conn
       return conn
     end)
@@ -904,6 +988,7 @@ local function scripter()
       if s == js and s.D then
         local nt = s.R.nextTimer()
         if nt and nt <= 0 then guard(function() s.R.runTimers() s.R.jobs() end) end
+        if s == js and s.gpu then guard(s.gpu.pump) end
         if s == js and s.dirty and os.epoch("utc") - drawn >= 200 and not video then
           s.dirty = false
           drawn = os.epoch("utc")
@@ -972,7 +1057,7 @@ local function work(j)
   local function done()
     if told then return end
     told, j.finished = true, true
-    setStatus("")
+    setStatus(net.warning(url) or "") -- nome .local disputado (sem o mod)
     drawAll()
     note("pagina na tela")
     os.queueEvent("web_done", url)
@@ -994,7 +1079,8 @@ local function work(j)
       return
     end
     local yt, id = youtube(j.url)
-    local via = yt and tv.find()
+    local tv = yt and not nav.part("video") and nav.mod("tv")
+    local via = tv and tv.find()
     if yt == "video" and via then -- o player roda na aba ui
       if j.gen ~= gen then error(CANCEL, 0) end
       queue, nav.auto = {}, nil
@@ -1002,19 +1088,24 @@ local function work(j)
       return
     end
     pics, queue, ready, notes, born = {}, {}, {}, {}, os.epoch("utc")
-    local html, own
+    local html, own, served, verified
     local disk = j.url:find("^local/arquivo") ~= nil
     if disk then
-      local images
-      html, images, own = nav.mod("files").page(j.url)
+      local why, images = nav.part("files")
+      if why then html = errorHtml(j.url, why)
+      else html, images, own = nav.mod("files").page(j.url) end
       for u, d in pairs(images or {}) do bytes[u] = d end
-    elseif j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
+    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/dados" then html = data.page() elseif j.url == "local/rede" then html = net.sites() else
       setStatus("abrindo...")
+      -- pagina da rede do jogo: diz se veio conferida (net.verify)
       local b, kind, code, final
-      if not yt then b, kind, code, final = W.get(j.url, j.post)
+      if not yt then b, kind, code, final, served, verified = W.get(j.url, j.post, nav.refs and nav.refs[j.url] or j.from)
       elseif via then code, b = tv.get(via, id)
-      else b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200 end
+      elseif tv then b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200
+      else kind = "sem o player de v\237deo" end
       if j.gen ~= gen then error(CANCEL, 0) end
+      -- the computer that answered, not what the name says now
+      if served and served ~= os.getComputerID() then j.verified = verified == true end
       if b and not yt and final ~= j.url then -- redirecionou
         url, j.url = final, final
         if not j.post then key, j.key = final, final end
@@ -1028,10 +1119,11 @@ local function work(j)
     end
     local skip = not disk and (j.nojs or not settings.get("nexus.js", true)) and nav.refresh(html, j.url)
     nav.hops = skip and (nav.hops or 0) + 1 or 0
-    if skip and nav.hops < 3 then return go(skip, true) end -- no maximo duas trocas seguidas
+    if skip and nav.hops < 3 then nav.from = j.url return go(skip, true) end -- no maximo duas trocas seguidas
     local p = parse(html, j.url)
     p.title = p.title or j.url
-    p.home, p.net, p.files = j.url == "local/home", j.url == "local/nexusnet", own
+    p.verified = j.verified
+    p.home, p.net, p.files, p.data = j.url == "local/home", j.url == "local/nexusnet", own, j.url == "local/dados"
     if not disk and (html:find("<[vViI][iIfF]") or html:find("og:video", 1, true) or html:find("VideoObject", 1, true)) then
       p.media = nav.mod("media").page(html, j.url)
     end
@@ -1045,13 +1137,13 @@ local function work(j)
     if url:find("#", 1, true) then nav.toHash() end
     if settings.get("nexus.js", true) and not p.home and not disk and not j.nojs and hasScript(p.root) then
       -- pagina com script nao e guardada: voltar roda tudo de novo
-      js = {p = p, html = html, size = letters(p.root), url = j.url, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
+      js = {p = p, html = html, size = letters(p.root), url = j.url, server = served, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
       os.queueEvent("web_js")
       saved[j.key .. "|" .. sizes()] = nil
       if told then drawBars() else done() end
       return
     end
-    if p.net or disk then if told then drawBars() else done() end return end -- mostra o estado de agora: nao e guardada
+    if p.net or p.data or disk or j.url == "local/rede" then if told then drawBars() else done() end return end -- mostra o estado de agora: nao e guardada
     local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
     local k = j.key .. "|" .. sizes()
@@ -1079,8 +1171,10 @@ function go(u, keep, cached, post, k)
   hover, active = nil, nil
   identity.cancel()
   for _, c in ipairs(js and js.sockets or {}) do c:close(1001) end
+  if js and js.gpu then js.gpu.stop() end
   js = nil -- scripts, timers e pedidos da pagina anterior morrem aqui
-  start({url = u, key = key, cached = cached, post = post})
+  start({url = u, key = key, cached = cached, post = post, from = nav.from})
+  nav.from = nil
   if u == "local/home" then pcall(http.request, {url = VERSION_URL, timeout = 5}) end
 end
 local function worker()
@@ -1134,7 +1228,7 @@ local function zoom(v, d)
   local t = {}
   for k, z in pairs(settings.get("nexus.zoom") or {}) do t[k] = z end
   t[v.touch or "pc"] = to
-  if settings.set then settings.set("nexus.zoom", t) settings.save() end
+  if settings.set then settings.set("nexus.zoom", t) pcall(settings.save) end -- disco cheio: o zoom vale ate fechar
   F.close()
   pcall(chrome, v)
   redraw()
@@ -1241,14 +1335,14 @@ function nav.timer(id)
   nav.held = nil
   if h.js ~= js or h.url ~= url or h.moves ~= js.moves then return true end
   if next(js.wait) and h.tries < 3 then h.tries, h.timer, nav.held = h.tries + 1, os.startTimer(3), h return true end
-  go(h.u)
+  nav.follow(h.u)
   return true
 end
 F = assert(loadfile(DIR .. "/engine/forms.lua", nil, _ENV))(W, {
   show = E.show, views = function() return views end, redraw = function(v) body(v) chrome(v) end, status = setStatus,
-  url = function() return url end, go = function(u, post) go(u, false, false, post) end, emit = emit, scripted = function() return js and js.D end,
+  url = function() return url end, go = nav.follow, base = nav.base, emit = emit, scripted = function() return js and js.D end,
   bars = drawBars, enter = function(t) go(address(t)) end,
-  state = function() return restate() end, follow = function(h) local u = W.resolve(url, h) if u then go(u) end end})
+  state = function() return restate() end, follow = function(h) local u = W.resolve(nav.base(), h) if u then nav.follow(u) end end})
 -- resposta da consulta de versao; sem rede ou com lixo, nada acontece
 local function versionReply(e)
   if e[2] ~= VERSION_URL or (e[1] ~= "http_success" and e[1] ~= "http_failure") then return false end
@@ -1308,6 +1402,7 @@ local function click(v, x, y)
     if pg.media.note then pg.media.note = nil pcall(body, v) end
     if watch then nav.play(watch) return end
   end
+  if js and js.gpu and not v.pop and js.gpu.click(v, x, y) then return end -- toque no <canvas> da placa
   local px, py = x - max(0, floor((v.w - pg.w) / 2)), y - 1 + v.scroll
   -- o desenho tocado vale para este toque, mesmo que o estado novo mude a pagina
   local st = v.strip
@@ -1339,6 +1434,7 @@ local function click(v, x, y)
   if hit == "browser:nexusnet" and pg.home then go("local/nexusnet") return end
   if hit == "browser:doom" and pg.home then video = {doom = true} os.queueEvent("web_tv") return end
   if hit == "browser:arquivos" and pg.home then go("local/arquivos") return end
+  if hit == "browser:rede" and pg.home then go("local/rede") return end
   -- so as paginas do proprio explorador alcancam o disco
   local file = pg.files and hit:match("^browser:file:(.*)$")
   if file then
@@ -1346,6 +1442,8 @@ local function click(v, x, y)
     if u then go(u) else nav.watch("u=", source) end
     return
   end
+  local site = pg.data and hit:match("^browser:dados:(.+)$")
+  if site then data.clear(site ~= "*" and site or nil) go("local/dados", true) return end
   local role = pg.net and hit:match("^browser:net:(%a+)$")
   if role then netRole, alive = role, false return end
   -- o toque abriu um menu que so o :hover mostra: o proximo segue o link
@@ -1355,7 +1453,7 @@ local function click(v, x, y)
   elseif hit then
     if hashOnly(hit) then return end
     local u = nav.resolve(hit)
-    if u then go(u) end
+    if u then nav.follow(u) end
   end
 end
 -- leave: a pagina e o proprio video (YouTube); ao sair, volta para a anterior
@@ -1377,7 +1475,10 @@ function nav.play(target)
     return kind == "video" and id or nil
   end)
   if not found then return say(why) end
-  local via = tv.find()
+  if found.open then nav.refs = {[found.open] = found.ref} return go(found.open) end
+  local why_tv = nav.part("video")
+  if why_tv then return say(why_tv) end
+  local via = nav.mod("tv").find()
   if not via then return say("Sem v\237deo: falta o nexus-relay.jar") end
   setStatus("")
   nav.watch(found.id and "v=" .. found.id or "u=" .. W.urlencode(found.url) .. "&r=" .. W.urlencode(found.ref), via)
@@ -1397,9 +1498,12 @@ local function ui()
     -- gesto na pagina (nao nas barras do navegador): libera o som dela
     if not asked and js and (k == "char" or k == "key" or (k == "mouse_click" or k == "monitor_touch") and e[4] > 1) then sound.gesture(js) end
     if asked then
+    elseif k == "web_save" then nav.saving = os.startTimer(2)
+    elseif k == "timer" and e[2] == nav.saving then nav.saving, nav.unsaved = nil, nil data.save()
     elseif versionReply(e) or k == "timer" and nav.timer(e[2]) then -- aviso de versao nova; link segurado pelo script
     elseif ctrl and k == "key" and ZKEY[e[2]] then zoom(views[1], ZKEY[e[2]])
     elseif F.event(e) then -- o campo com foco ou a barra usou
+    elseif js and js.gpu and js.gpu.input(e) then -- teclas do jogo na pagina
     elseif k == "char" or k == "paste" then F.open(e[2])
     elseif k == "key" then
       local c = e[2]
@@ -1411,8 +1515,8 @@ local function ui()
     elseif k == "web_tv" and video then
       local playing = video
       local why
-      if playing.doom then why = nav.mod("doom").run()
-      else why = tv.play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
+      if playing.doom then why = nav.part("doom") or nav.mod("doom").run()
+      else why = nav.mod("tv").play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
       video = nil
       if not playing.leave then -- a pagina segue ali, na mesma rolagem
         if parsed and parsed.media then parsed.media.note = why end
@@ -1445,13 +1549,27 @@ local function ui()
   end
 end
 
+data.changed = function() if not nav.unsaved then nav.unsaved = true os.queueEvent("web_save") end end
 detect()
 drawAll()
 local arg1 = table.concat({...}, " ")
 url = arg1 ~= "" and address(arg1) or "local/home"
 go(url, true)
+-- o Zap so aparece na pagina inicial quando ha um servidor na rede; a busca leva 2 s, fora da carga
+local function scout()
+  while true do
+    local zap = net.find("nexus-zap")
+    if zap ~= nav.zap then
+      nav.zap = zap
+      if url == "local/home" and not F.active() then go(url, true) end
+    end
+    os.pullEvent("web_scout")
+  end
+end
 local function asker() identity.run(function() return js end, body) end
-local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker)
+local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker, scout)
+if js and js.gpu then pcall(js.gpu.stop) end
+pcall(data.save) -- what changed since the last write
 for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end
@@ -1472,4 +1590,5 @@ if netRole then -- o instalador reinicia o PC; se voltar, algo deu errado
   if not done then printError(why) end
   return
 end
+if nav.reopen then return "reopen" end
 if not alive then return "update" end -- o nexus.lua atualiza e reabre

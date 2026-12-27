@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  */
 public final class Doom implements AutoCloseable {
     private static final Pattern TARGET = Pattern.compile("/doom/(f|k|close)\\?k=([0-9a-f]{32})((?:&[a-z]=[0-9a-z,]*){0,4})");
-    private static final int MAX_PENDING = 8;
+    private static final int MAX_PENDING = 8, SAVERS = 128;
     private static final String CLOSED = "o jogo fechou";
 
     private static final class Game {
@@ -34,6 +34,7 @@ public final class Doom implements AutoCloseable {
         Child child;
     }
 
+    private final Path saves;
     private final DoomConfig config;
     private final Consumer<String> log;
     private final long idleMillis;
@@ -48,6 +49,11 @@ public final class Doom implements AutoCloseable {
     }
 
     Doom(DoomConfig config, Consumer<String> log, long idleMillis) {
+        this(config, log, idleMillis, Path.of("nexus-relay-doom-saves"));
+    }
+
+    Doom(DoomConfig config, Consumer<String> log, long idleMillis, Path saves) {
+        this.saves = saves;
         this.config = config;
         this.log = log;
         this.idleMillis = idleMillis;
@@ -55,8 +61,13 @@ public final class Doom implements AutoCloseable {
         timer.scheduleWithFixedDelay(this::reap, every, every, TimeUnit.MILLISECONDS);
     }
 
-    public synchronized CompletableFuture<Reply> handle(long computer, String target) {
-        if (target.equals("/doom/open")) return open(computer);
+    /** pedido do mod: o id e o do computador no servidor, e os jogos salvos ficam guardados */
+    public CompletableFuture<Reply> handle(long computer, String target) {
+        return handle(computer, target, true);
+    }
+
+    private synchronized CompletableFuture<Reply> handle(long computer, String target, boolean known) {
+        if (target.equals("/doom/open")) return open(computer, known);
         var m = TARGET.matcher(target);
         if (!m.matches()) return done(target.matches("(?s)/doom/(f|k|close)\\b.*") ? 400 : 404, "pedido inv\u00e1lido");
         var g = games.get(m.group(2));
@@ -82,7 +93,25 @@ public final class Doom implements AutoCloseable {
         });
     }
 
-    private CompletableFuture<Reply> open(long computer) {
+    // a pasta dos jogos salvos deste computador; null: nesta partida eles nao ficam
+    private String saves(long computer) {
+        var wad = Path.of(config.wad()).getFileName().toString().replaceFirst("\\.[^.]*$", "");
+        var all = saves.resolve(wad);
+        var mine = all.resolve(Long.toString(computer));
+        if (Files.isDirectory(mine)) return mine.toAbsolutePath().toString();
+        try {
+            Files.createDirectories(all);
+            try (var kept = Files.list(all)) {
+                if (kept.count() >= SAVERS) throw new IOException("j\u00e1 h\u00e1 " + SAVERS + " computadores com jogo salvo em " + all);
+            }
+            return Files.createDirectory(mine).toAbsolutePath().toString();
+        } catch (IOException e) {
+            log.accept("nexus-relay: computador " + computer + " sem jogo salvo: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private CompletableFuture<Reply> open(long computer, boolean known) {
         var problem = problem();
         if (problem != null) return done(config.enabled() ? 502 : 403, problem);
         closeComputer(computer);
@@ -93,9 +122,12 @@ public final class Doom implements AutoCloseable {
         var bytes = new byte[16];
         random.nextBytes(bytes);
         g.key = HexFormat.of().formatHex(bytes);
-        g.child = new Child(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Xmx" + config.memory() + "m", "-Xss1m", "-XX:+UseSerialGC", "-jar", config.jar(), config.wad()),
-                Long.MAX_VALUE / 2, "Doom");
+        var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Xmx" + config.memory() + "m", "-Xss1m", "-XX:+UseSerialGC"));
+        var store = known ? saves(computer) : null;
+        if (store != null) command.add("-Dnexusdoom.saves=" + store);
+        command.addAll(List.of("-jar", config.jar(), config.wad()));
+        g.child = new Child(command, Long.MAX_VALUE / 2, "Doom");
         games.put(g.key, g);
         log.accept("nexus-relay: computador " + computer + " abriu o Doom");
         g.pending++;
@@ -164,7 +196,7 @@ public final class Doom implements AutoCloseable {
         // id e n sao do transporte (tunnel.lua); o resto e o pedido
         var rest = query.equals("null") ? "" : String.join("&", Arrays.stream(query.split("&"))
                 .filter(p -> !p.startsWith("id=") && !p.startsWith("n=")).toList());
-        var answer = id.find() ? handle(Long.parseLong(id.group(1)), u.getRawPath() + (rest.isEmpty() ? "" : "?" + rest))
+        var answer = id.find() ? handle(Long.parseLong(id.group(1)), u.getRawPath() + (rest.isEmpty() ? "" : "?" + rest), false)
                 : done(400, "falta o id");
         // responde depois, sem prender uma thread do relay enquanto espera
         answer.thenAcceptAsync(r -> {

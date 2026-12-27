@@ -44,14 +44,16 @@ final class WebTest {
                         x.sendResponseHeaders(path.equals("/proibido") ? 403 : 404, -1);
                         return;
                     }
-                    int from = 0, status = 200;
+                    int from = 0, to = d.length - 1, status = 200;
                     if (ranges && range != null) {
                         from = Integer.parseInt(range.substring(6, range.indexOf('-')));
+                        var last = range.substring(range.indexOf('-') + 1);
+                        if (!last.isEmpty()) to = Math.min(to, Integer.parseInt(last));
                         status = 206;
-                        x.getResponseHeaders().set("Content-Range", "bytes " + from + "-" + (d.length - 1) + "/" + d.length);
+                        x.getResponseHeaders().set("Content-Range", "bytes " + from + "-" + to + "/" + d.length);
                     }
-                    x.sendResponseHeaders(status, d.length - from);
-                    x.getResponseBody().write(d, from, d.length - from);
+                    x.sendResponseHeaders(status, to + 1 - from);
+                    x.getResponseBody().write(d, from, to + 1 - from);
                 } catch (IOException e) {
                     // o leitor fechou no meio: faz parte
                 }
@@ -99,6 +101,8 @@ final class WebTest {
             site.files.put("/clip.mp4", Files.readAllBytes(fix.resolve("clip.mp4")));
             mp4(site);
             hls(site);
+            live(site);
+            dash(site);
             refused(site);
         }
     }
@@ -182,8 +186,14 @@ final class WebTest {
         expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4");
         check(site.log.stream().anyMatch(s -> s.startsWith("/clip.mp4") && s.contains("ref=http://pagina.test/")), "referer " + site.log);
         expect(play(relay, site.url("/clip.mp4"), 1), 2, 20, "mp4 a partir de 1 s");
+        int whole = Web.piece;
+        Web.piece = 5000;
+        site.log.clear();
+        expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4 em pedacos");
+        check(site.log.stream().anyMatch(s -> s.contains("bytes=0-4999")) && site.log.stream().anyMatch(s -> s.contains("bytes=5000-9999")), "pedacos " + site.log);
         site.ranges = false;
         expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4 sem Range");
+        Web.piece = whole;
         site.ranges = true;
     }
 
@@ -249,6 +259,174 @@ final class WebTest {
         expect(play(relay, site.url("/disc.m3u8"), 0), 4, 80, "hls com descontinuidade");
     }
 
+    /** a lista muda enquanto toca: cada lista vem depois de um instante */
+    static void publish(Site site, String path, long every, String... versions) {
+        site.put(path, versions[0]);
+        var t = new Thread(() -> {
+            for (int i = 1; i < versions.length; i++) {
+                try {
+                    Thread.sleep(every);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                site.put(path, versions[i]);
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
+    static String live(int sequence, String... more) {
+        var lines = new ArrayList<>(List.of("#EXT-X-TARGETDURATION:1", "#EXT-X-MEDIA-SEQUENCE:" + sequence));
+        lines.addAll(List.of(more));
+        return list(lines.toArray(String[]::new));
+    }
+
+    /** abre uma transmissao e le ate o fim: quadros tocados */
+    static int watch(Relay relay, String url) {
+        var open = relay.handle("/open?u=" + URLEncoder.encode(url, StandardCharsets.UTF_8) + "&s=" + W + "x" + H + "&t=500");
+        check(open.status() == 200, url + ": " + text(open));
+        var head = text(open).split("\n")[0].split(" ");
+        check(head.length == 4 && head[1].equals("0") && head[3].equals("vivo"), "nao marcou ao vivo: " + text(open));
+        int frames = 0;
+        for (int k = 0; k < 20; k++) {
+            var r = relay.handle("/c/" + head[0] + "/" + k);
+            if (r.status() == 410) break;
+            check(r.status() == 200, url + " pedaco " + k + ": " + text(r));
+            frames += Integer.parseInt(new String(r.body(), 0, 8, StandardCharsets.UTF_8).split(" ")[0]);
+        }
+        relay.handle("/close/" + head[0]);
+        return frames;
+    }
+
+    static void live(Site site) throws Exception {
+        var relay = new Relay(net());
+        var seg = "#EXTINF:2.0,";
+        var cut = "#EXT-X-DISCONTINUITY";
+        var end = "#EXT-X-ENDLIST";
+        // seis segmentos na lista: entra na borda (os tres ultimos), sem baixar os anteriores; "t" nao vale
+        var six = new String[] {seg, "ts0.ts?0", cut, seg, "ts0.ts?1", cut, seg, "ts0.ts?2", cut, seg, "ts0.ts?3", cut,
+                seg, "ts0.ts?4", cut, seg, "ts0.ts?5"};
+        var done = Arrays.copyOf(six, six.length + 1);
+        done[six.length] = end;
+        publish(site, "/borda.m3u8", 2500, live(10, six), live(10, done));
+        site.log.clear();
+        var got = watch(relay, site.url("/borda.m3u8"));
+        check(Math.abs(got - 120) <= 3, "borda: " + got + " quadros");
+        // a sondagem le um ou dois; a reproducao, so os tres da borda (os seis seriam 7 ou mais)
+        check(site.log.stream().filter(s -> s.startsWith("/ts0.ts")).count() <= 5, "baixou o passado: " + site.log);
+
+        // segmentos novos aparecem enquanto toca; a lista anda (o segmento 0 some)
+        publish(site, "/anda.m3u8", 2000, live(0, seg, "ts0.ts", seg, "ts1.ts"),
+                live(1, seg, "ts1.ts", cut, seg, "ts0.ts?a"),
+                live(2, seg, "ts0.ts?a", seg, "ts1.ts?a", end));
+        got = watch(relay, site.url("/anda.m3u8"));
+        check(Math.abs(got - 160) <= 4, "lista que anda: " + got + " quadros");
+
+        // ficou para tras (pausa longa, site rapido): continua do que ainda existe
+        publish(site, "/atraso.m3u8", 2500, live(5, seg, "ts0.ts", cut, seg, "ts0.ts", cut, seg, "ts0.ts"),
+                live(90, cut, seg, "ts1.ts", end));
+        got = watch(relay, site.url("/atraso.m3u8"));
+        check(Math.abs(got - 160) <= 4, "atrasado: " + got + " quadros");
+
+        // a transmissao parou sem avisar: termina em vez de prender a sessao
+        Web.stallMillis = 1500;
+        try {
+            site.put("/parou.m3u8", live(0, seg, "ts0.ts"));
+            long t = System.currentTimeMillis();
+            got = watch(relay, site.url("/parou.m3u8"));
+            check(Math.abs(got - 40) <= 3 && System.currentTimeMillis() - t < 20_000, "parada: " + got + " quadros");
+        } finally {
+            Web.stallMillis = 20_000;
+        }
+    }
+
+    static String mpd(String attributes, String... sets) {
+        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- comment -->\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" " + attributes
+                + "><Period>" + String.join("", sets) + "</Period></MPD>";
+    }
+
+    static String set(String type, String inside) {
+        return "<AdaptationSet mimeType=\"" + type + "/mp4\">" + inside + "</AdaptationSet>";
+    }
+
+    static void dash(Site site) throws Exception {
+        var relay = new Relay(net());
+        var four = "type=\"static\" mediaPresentationDuration=\"PT4.0S\"";
+        var template = "<SegmentTemplate initialization=\"init.mp4\" media=\"f$Number$.m4s\" startNumber=\"0\" timescale=\"1000\" duration=\"2000\"/>";
+        site.put("/t.mpd", mpd(four, set("video", template + "<Representation id=\"v\" bandwidth=\"1\"/>")));
+        expect(play(relay, site.url("/t.mpd"), 0), 4, 80, "dash template");
+        site.log.clear();
+        expect(play(relay, site.url("/t.mpd"), 2), 4, 40, "dash from 2 s");
+
+        // nested BaseURL, $RepresentationID$, $Time$ with a timeline; picks the smallest that fills the screen; audio in another set
+        for (var f : List.of("init.mp4", "f0.m4s", "f1.m4s")) site.files.put("/d/e/p-" + f, site.files.get("/" + f));
+        site.files.put("/d/e/p-0.seg", site.files.get("/f0.m4s"));
+        site.files.put("/d/e/p-2000.seg", site.files.get("/f1.m4s"));
+        var timeline = "<SegmentTemplate initialization=\"$RepresentationID$-init.mp4\" media=\"$RepresentationID$-$Time$.seg\" timescale=\"1000\">"
+                + "<SegmentTimeline><S t=\"0\" d=\"2000\" r=\"1\"/></SegmentTimeline></SegmentTemplate>";
+        site.put("/base.mpd", "<MPD type=\"static\" mediaPresentationDuration=\"PT0H0M4S\"><BaseURL>d/</BaseURL><Period><BaseURL>e/</BaseURL>"
+                + set("video", timeline + "<Representation id=\"big\" height=\"1080\" bandwidth=\"9\"/><Representation id=\"av1\" height=\"240\""
+                        + " codecs=\"av01.0\" bandwidth=\"1\"/><Representation id=\"p\" height=\"360\" bandwidth=\"2\"/>")
+                + set("audio", timeline + "<Representation id=\"p\" bandwidth=\"1\"/>") + "</Period></MPD>");
+        site.log.clear();
+        expect(play(relay, site.url("/base.mpd"), 0), 4, 80, "dash BaseURL and timeline");
+        check(site.log.stream().noneMatch(s -> s.contains("big") || s.contains("av1")), "wrong pick: " + site.log);
+
+        // SegmentList, then a zero-padded number in a template
+        site.put("/l.mpd", mpd(four, set("video", "<Representation id=\"v\"><SegmentList duration=\"2\"><Initialization sourceURL=\"init.mp4\"/>"
+                + "<SegmentURL media=\"f0.m4s\"/><SegmentURL media=\"f1.m4s\"/></SegmentList></Representation>")));
+        expect(play(relay, site.url("/l.mpd"), 0), 4, 80, "dash list");
+        site.files.put("/n00.m4s", site.files.get("/f0.m4s"));
+        site.files.put("/n01.m4s", site.files.get("/f1.m4s"));
+        site.put("/n.mpd", mpd(four, set("video", "<Representation id=\"v\">" + template.replace("f$Number$", "n$Number%02d$") + "</Representation>")));
+        expect(play(relay, site.url("/n.mpd"), 0), 4, 80, "dash padded number");
+
+        // a single file with byte ranges
+        var all = new java.io.ByteArrayOutputStream();
+        var at = new ArrayList<Integer>();
+        for (var f : List.of("init.mp4", "f0.m4s", "f1.m4s")) {
+            at.add(all.size());
+            all.writeBytes(site.files.get("/" + f));
+        }
+        at.add(all.size());
+        site.files.put("/all.mp4", all.toByteArray());
+        java.util.function.IntFunction<String> range = i -> at.get(i) + "-" + (at.get(i + 1) - 1);
+        site.put("/r.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>all.mp4</BaseURL><SegmentList duration=\"2\">"
+                + "<Initialization range=\"" + range.apply(0) + "\"/><SegmentURL mediaRange=\"" + range.apply(1) + "\"/><SegmentURL mediaRange=\""
+                + range.apply(2) + "\"/></SegmentList></Representation>")));
+        expect(play(relay, site.url("/r.mpd"), 0), 4, 80, "dash ranges");
+
+        // BaseURL only: one whole file, read like any MP4 (with Range)
+        site.put("/u.mpd", mpd("mediaPresentationDuration=\"PT2S\"", set("video", "<Representation id=\"v\"><BaseURL>clip.mp4</BaseURL></Representation>"),
+                set("audio", "<Representation id=\"a\"><BaseURL>clip.mp4</BaseURL></Representation>")));
+        expect(play(relay, site.url("/u.mpd"), 0), 2, 40, "dash single file");
+
+        var plain = set("video", template + "<Representation id=\"v\"/>");
+        site.put("/drm.mpd", mpd(four, set("video", "<ContentProtection schemeIdUri=\"urn:mpeg:dash:mp4protection:2011\"/>" + template
+                + "<Representation id=\"v\"/>")));
+        check(said(relay, site.url("/drm.mpd")).contains("DRM"), "ContentProtection");
+        site.put("/vivo.mpd", mpd("type=\"dynamic\"", plain));
+        check(said(relay, site.url("/vivo.mpd")).contains("ao vivo"), "live dash");
+        site.put("/dois.mpd", mpd(four, plain).replace("</Period>", "</Period><Period></Period>"));
+        check(said(relay, site.url("/dois.mpd")).contains("per\u00edodos"), "several periods");
+        site.put("/fora.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>http://interno.test/x.mp4</BaseURL></Representation>")));
+        check(said(relay, site.url("/fora.mpd")).contains("privado"), "private BaseURL");
+        site.put("/file.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>file:///etc/passwd</BaseURL></Representation>")));
+        check(said(relay, site.url("/file.mpd")).contains("n\u00e3o aceito"), "BaseURL file");
+        // hostile XML: DTDs are not read (no external entities, no expansion bombs)
+        site.put("/xxe.mpd", "<?xml version=\"1.0\"?><!DOCTYPE MPD [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><MPD><Period>&x;</Period></MPD>");
+        check(said(relay, site.url("/xxe.mpd")).contains("sem sentido"), "DTD");
+        site.put("/muitos.mpd", mpd(four, set("video", "<Representation id=\"v\"><SegmentTemplate media=\"$Time$\"><SegmentTimeline>"
+                + "<S d=\"1\" r=\"999999999\"/></SegmentTimeline></SegmentTemplate></Representation>")));
+        check(said(relay, site.url("/muitos.mpd")).contains("longo"), "too many segments");
+        for (var bad : new String[] {"<MPD>", "<MPD/>", mpd(four, set("audio", "<Representation id=\"a\"/>")),
+                mpd("mediaPresentationDuration=\"xx\"", plain)}) {
+            site.put("/mau.mpd", bad);
+            said(relay, site.url("/mau.mpd"));
+        }
+    }
+
     static String said(Relay relay, String url) {
         var r = relay.handle("/open?u=" + URLEncoder.encode(url, StandardCharsets.UTF_8) + "&s=32x10");
         check(r.status() == 502, url + " deveria falhar: " + r.status() + " " + text(r));
@@ -264,8 +442,6 @@ final class WebTest {
         site.put("/wv.m3u8", list("#EXT-X-KEY:METHOD=AES-128,URI=\"data:x\",KEYFORMAT=\"urn:uuid:edef8ba9\"", seg, "ts0.ts", end));
         check(said(relay, site.url("/wv.m3u8")).contains("DRM"), "KEYFORMAT");
         check(said(relay, site.url("/cenc.mp4")).contains("DRM"), "mp4 cifrado: " + said(relay, site.url("/cenc.mp4")));
-        site.put("/vivo.m3u8", list(seg, "ts0.ts"));
-        check(said(relay, site.url("/vivo.m3u8")).contains("ao vivo"), "ao vivo");
         site.put("/seg.m3u8", list(seg, "http://interno.test/x.ts", end));
         check(said(relay, site.url("/seg.m3u8")).contains("privado"), "segmento privado");
         site.put("/chave.m3u8", list("#EXT-X-KEY:METHOD=AES-128,URI=\"http://meta.test/k\"", seg, "ts0.ts", end));

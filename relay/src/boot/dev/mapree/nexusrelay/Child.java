@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 /**
  * O processo de conversao: nasce no primeiro pedido e sai quando fica parado ou
  * quando a entrada fecha (o que tambem acontece se o servidor morrer).
- * Pedido: "id caminho\n". Resposta: "id status tamanho\n" + bytes.
+ * Pedido: "id caminho\n", ou "id caminho tamanho\n" + bytes do corpo. Resposta: "id status tamanho\n" + bytes.
  */
 public final class Child implements AutoCloseable {
     private final List<String> command;
@@ -17,7 +17,7 @@ public final class Child implements AutoCloseable {
     private final long idleMillis;
     private final Map<Long, CompletableFuture<Reply>> waiting = new HashMap<>();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> daemon(r, "nexus-relay-idle"));
-    private Process process;
+    private volatile Process process; // lido sem trava: escrever num processo travado segura a trava
     private long seq, lastUse;
 
     public Child(Path jar, Path cache) {
@@ -39,7 +39,12 @@ public final class Child implements AutoCloseable {
         timer.scheduleWithFixedDelay(this::reap, every, every, TimeUnit.MILLISECONDS);
     }
 
-    public synchronized CompletableFuture<Reply> request(String path) {
+    public CompletableFuture<Reply> request(String path) {
+        return request(path, null);
+    }
+
+    /** com corpo (a placa): a linha leva o tamanho e os bytes vem em seguida */
+    public synchronized CompletableFuture<Reply> request(String path, byte[] body) {
         var f = new CompletableFuture<Reply>();
         try {
             if (process == null || !process.isAlive()) start();
@@ -47,7 +52,8 @@ public final class Child implements AutoCloseable {
             waiting.put(id, f);
             lastUse = System.currentTimeMillis();
             var out = process.getOutputStream();
-            out.write((id + " " + path + "\n").getBytes(StandardCharsets.UTF_8));
+            out.write((id + " " + path + (body == null ? "" : " " + body.length) + "\n").getBytes(StandardCharsets.UTF_8));
+            if (body != null) out.write(body);
             out.flush();
         } catch (IOException e) {
             f.complete(Reply.text(502, "O " + name + " n\u00e3o iniciou: " + e.getMessage()));
@@ -55,8 +61,9 @@ public final class Child implements AutoCloseable {
         return f;
     }
 
-    synchronized boolean running() {
-        return process != null && process.isAlive();
+    boolean running() {
+        var p = process;
+        return p != null && p.isAlive();
     }
 
     private void start() throws IOException {
@@ -117,6 +124,12 @@ public final class Child implements AutoCloseable {
         } catch (IOException | InterruptedException e) {
             p.destroyForcibly();
         }
+    }
+
+    /** travou: nada de esperar a saida limpa */
+    void kill() {
+        var p = process;
+        if (p != null) p.destroyForcibly();
     }
 
     @Override

@@ -4,7 +4,7 @@ colors=setmetatable({black=32768,white=1},{__index=function() return 1 end})
 keys=setmetatable({},{__index=function(t,k) return k end})
 Q={} local function q(...) Q[#Q+1]={...} end
 local clk=os.clock
-os.queueEvent=q os.epoch=function() return clk()*1000 end os.startTimer=function() q("timer",#Q+9000) return Q[#Q][2] end os.cancelTimer=function() end
+local event=dofile("test/event.lua") os.queueEvent=function(...) q(event(...)) end os.epoch=function() return clk()*1000 end os.startTimer=function() q("timer",#Q+9000) return Q[#Q][2] end os.cancelTimer=function() end
 os.pullEvent=function(f) while true do local e={coroutine.yield()} if e[1]=="terminate" then error("Terminated",0) end if not f or e[1]==f then return unpack(e) end end end
 sleep=function() end
 local function mk(w,h) local t={rows={},pal={},cx=1,cy=1} t.getSize=function() return t.w,t.h end t.w,t.h=w,h
@@ -51,8 +51,10 @@ peripheral={getNames=function() local r={} for k in pairs(MONS) do r[#r+1]=k end
   wrap=function(n) if n=="spk" then return spk end return MONS[n] end}
 package.preload["cc.audio.dfpwm"]=function() return {make_decoder=function() return function(s) assert(#s<=6000) local t={} for i=1,#s*8 do t[i]=0 end return t end end} end
 REQ,HELD={},{}
-local function fetch(u,mod)
-  local p=io.popen("curl -s -m 60 -o sv.tmp -w '%{http_code}' '"..u.."'") local code=tonumber(p:read("*a")) p:close()
+local function fetch(u,mod,body)
+  local data=""
+  if body then local f=real("sv.body","wb") f:write(body) f:close() data=" --data-binary @sv.body -H 'Content-Type: application/octet-stream'" end
+  local p=io.popen("curl -s -m 60 -o sv.tmp -w '%{http_code}'"..data.." '"..u.."'") local code=tonumber(p:read("*a")) p:close() os.remove("sv.body")
   if not code or code==0 then return q("http_failure",u,"Could not connect") end
   local f=io.open("sv.tmp","rb") local b=f and f:read("*a") or "" if f then f:close() end os.remove("sv.tmp")
   local r={readAll=function() return b end,close=function() end,getResponseCode=function() return code end,getResponseHeaders=function() return {["Content-Type"]=b:sub(1,9)=="<!doctype" and "text/html" or "text/plain"} end}
@@ -61,7 +63,7 @@ end
 local webget,webreq=http.get,http.request
 local function local_(u) return u:find("http://127.0.0.1",1,true)==1 end
 http.request=function(o) if not local_(o.url) then return webreq(o) end
-  REQ[#REQ+1]=o.url if HOLD and o.url:find("/c/") then HELD[#HELD+1]=o else fetch(o.url,o.mod) end return true end
+  REQ[#REQ+1]=o.url if HOLD and o.url:find("/c/") then HELD[#HELD+1]=o else fetch(o.url,o.mod,o.body) end return true end
 function release() HOLD=false for _,o in ipairs(HELD) do fetch(o.url,o.mod) end HELD={} end
 -- o global do mod, atendido pelo servico HTTP do teste
 function mock_mod(base) local n=0 nexus_relay={request=function(path) n=n+1 http.request({url=base..path,mod=n}) return n end} end

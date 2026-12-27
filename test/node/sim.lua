@@ -2,7 +2,7 @@
 local ok, bit = pcall(require, "bit")
 if ok and not bit32 then
   bit32 = {}
-  for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift"} do bit32[k] = function(...) return bit[k](...) % 4294967296 end end
+  for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift", "ror"} do bit32[k == "ror" and "rrotate" or k] = function(...) return bit[k](...) % 4294967296 end end
 end
 table.unpack = table.unpack or unpack
 if jit then jit.off() end
@@ -99,8 +99,9 @@ local function makefs(files)
 end
 
 -- W = M.world(); W.computer(id, {files=, modem=}) ; W.run(limite_ms)
+local event = dofile("test/event.lua")
 function M.world()
-  local W = {now = 1000000, internet = {}, computers = {}}
+  local W = {now = 1000000, internet = {}, computers = {}, hosts = {}}
   local timers, tid = {}, 0
   function W.computer(id, o)
     o = o or {}
@@ -112,7 +113,7 @@ function M.world()
     local function push(...) C.queue[#C.queue + 1] = {...} end
     C.push = push
     local os_ = {
-      queueEvent = push,
+      queueEvent = function(...) push(event(...)) end,
       startTimer = function(s) tid = tid + 1 timers[tid] = {at = W.now + math.max(s, 0.05) * 1000, c = C} return tid end,
       cancelTimer = function(t) timers[t] = nil end,
       epoch = function() return W.now end,
@@ -133,6 +134,9 @@ function M.world()
       hasType = function(_, t) return t == "modem" end,
     }
     env.rednet = {
+      host = function(protocol) W.hosts[protocol] = id end,
+      unhost = function(protocol) if W.hosts[protocol] == id then W.hosts[protocol] = nil end end,
+      lookup = function(protocol) assert(next(C.open), "modem fechado") return W.hosts[protocol] end,
       open = function(side) assert(C.modem, "No such modem: " .. side) C.open[side] = true end,
       isOpen = function() return next(C.open) ~= nil end,
       send = function(to, msg, proto)
@@ -145,6 +149,9 @@ function M.world()
         return true
       end,
     }
+    env.rednet.broadcast = function(msg, proto)
+      for to in pairs(W.computers) do if to ~= id then env.rednet.send(to, msg, proto) end end
+    end
     local color = 1
     env.term = {setTextColor = function(c) color = c end, getTextColor = function() return color end,
       isColor = function() return true end, getSize = function() return 51, 19 end, getCursorPos = function() return 1, 1 end, setCursorPos = function() end}
@@ -275,6 +282,36 @@ function M.world()
     end
   end
   return W
+end
+
+-- o global nexus_dns do relay, de mentira: o mesmo contrato do DnsApi.java; reg e o registro do servidor
+function M.dns(reg, id)
+  local function mine(name, forget)
+    local e = reg[name]
+    if not e then return nil, "ENOTFOUND", "o nome nao existe" end
+    if e.id ~= id then return nil, "EACCES", "o nome e de outro computador" end
+    if forget then reg[name] = nil else e.up = false end
+    return true
+  end
+  return {
+    register = function(name, port)
+      if reg[name] and reg[name].id ~= id then return nil, "EEXIST", "o nome ja e de outro computador" end
+      reg[name] = {name = name, id = id, port = port, up = true}
+      return true
+    end,
+    unregister = function(name) return mine(name, true) end,
+    down = function(name) return mine(name) end,
+    lookup = function(name)
+      local e = reg[name]
+      if not e then return nil, "ENOTFOUND", "o nome nao existe" end
+      return copy(e)
+    end,
+    list = function()
+      local out = {}
+      for _, e in pairs(reg) do out[#out + 1] = copy(e) end
+      return out
+    end,
+  }
 end
 
 -- fim de teste: conta e imprime

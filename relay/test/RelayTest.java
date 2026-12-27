@@ -14,9 +14,11 @@ public final class RelayTest {
         encoder(fix);
         media(fix);
         requests();
+        lists();
         session(fix);
         child(jar);
         standalone(jar);
+        UploadTest.all(fix, jar);
         WebTest.all(fix);
         E2E.run(fix);
         System.out.println("OK");
@@ -55,6 +57,16 @@ public final class RelayTest {
             p.destroy();
             p.waitFor();
         }
+    }
+
+    /** canal e playlist: so formas conhecidas viram endereco, sempre no youtube.com */
+    static void lists() {
+        String[][] good = {{"c", "channel/UCBR8-60-B28hp2BmDPdntcQ", "channel/UCBR8-60-B28hp2BmDPdntcQ"}, {"c", "@canal.x", "@canal.x"},
+                {"c", "@jo\u00e3o", "@jo%C3%A3o"}, {"c", "user/nome", "user/nome"}, {"p", "PL123456789012", "playlist?list=PL123456789012"}};
+        for (var g : good) check(("https://www.youtube.com/" + g[2]).equals(YouTube.listUrl(Map.of(g[0], g[1]))), "lista " + g[1]);
+        for (var bad : new String[] {"", "watch", "channel/x/../y", "@a/b", "@a?b=1", "c/a#b", "//evil.test", "@a@evil.test"})
+            check(YouTube.listUrl(Map.of("c", bad)) == null, "canal recusado " + bad);
+        check(YouTube.listUrl(Map.of("p", "PL1&x=2")) == null && YouTube.listUrl(Map.of()) == null, "playlist recusada");
     }
 
     static void check(boolean ok, String what) {

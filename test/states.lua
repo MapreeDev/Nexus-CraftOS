@@ -88,11 +88,16 @@ do
   p = E.parse({html = "<style>a:hover{color:#f00}b:hover{display:block}</style><p><a href=/x>x</a> <b>y</b></p>", entities = function(s) return s end, load = function() return {} end})
   pg = E.render(p, {cols = 40, rows = 18})
   local function get(n, tag) for _, c in ipairs(n.children) do if c.tag == tag then return c end local r = c.tag and get(c, tag) if r then return r end end end
-  local frags = pg.fr
+  local function box(f, tag) if f.b.n and f.b.n.tag == tag then return f.b end for _, k in ipairs(f.kids) do local r = box(k.f, tag) if r then return r end end for _, r in ipairs(f.runs) do if r.b.n and r.b.n.tag == tag then return r.b end end end
+  local function words(f, out) for _, r in ipairs(f.runs) do out[r.t] = r.b end for _, k in ipairs(f.kids) do words(k.f, out) end return out end
+  E.state(p, {pg}, {hover = get(p.root, "a")}) E.state(p, {pg}, {}) -- a primeira troca grava o que aproveitar
+  local before = words(pg.fr, {})
   eq(#E.state(p, {pg}, {hover = get(p.root, "a")}), 1, "cor muda")
-  eq(pg.fr, frags, "cor: sem remontar")
+  eq(words(pg.fr, {}).y, before.y, "cor: o vizinho nao e refeito")
+  eq(words(pg.fr, {}).x ~= before.x, true, "cor: o link e refeito")
+  local h = pg.h
   E.state(p, {pg}, {hover = get(p.root, "b")})
-  eq(pg.fr ~= frags, true, "display: remonta")
+  eq(pg.h > h, true, "display: remonta")
   p = E.parse({html = "<style>p:target{display:none}</style><p id=a>x</p>", entities = function(s) return s end, load = function() return {} end})
   p.fragment = "a"
   E.render(p, {cols = 40, rows = 18})

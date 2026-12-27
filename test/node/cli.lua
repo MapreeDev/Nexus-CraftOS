@@ -76,4 +76,23 @@ C.node("-e", "let n = 0; for (let i = 0; i < 300000; i++) n += 1; console.log(n)
 W.run(30000)
 S.eq(C.text(), "300000\n", "laco terminou")
 S.eq(yields > 0, true, "cedeu no meio")
+-- disco cheio: toda gravacao vira um erro ENOSPC que o programa trata, e nada derruba o Node
+local W = S.world()
+C = W.computer(1, {files = {["/velho.txt"] = "velho"}})
+local open = C.env.fs.open
+C.env.fs.open = function(p, mode)
+  local f, why = open(p, mode)
+  if f and not mode:find("r") then f.write = function() error("Out of space", 0) end f.close = function() error("Out of space", 0) end end
+  return f, why
+end
+C.env.fs.makeDir = function() error("/d: Out of space", 0) end
+C.env.fs.copy = function() error("Out of space", 0) end
+C.node("-e", [[const fs = require('fs');
+for (const f of [() => fs.writeFileSync('/a', 'x'), () => fs.appendFileSync('/velho.txt', 'x'), () => fs.mkdirSync('/d'),
+  () => fs.mkdirSync('/d/e', {recursive: true}), () => fs.copyFileSync('/velho.txt', '/c')]) {
+  try { f(); console.log('gravou') } catch (e) { console.log(e.code) }
+}
+fs.writeFile('/a', 'x', e => console.log('callback', e.code));]])
+local ok, err = pcall(W.run)
+S.eq(C.text(), "ENOSPC\nENOSPC\nENOSPC\nENOSPC\nENOSPC\ncallback ENOSPC\n", "disco cheio " .. tostring(err))
 S.done("CLI")

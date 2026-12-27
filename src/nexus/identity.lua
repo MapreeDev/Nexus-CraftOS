@@ -2,10 +2,10 @@
 -- A página nunca escolhe o servidor: vale o computador do endereço aberto. A pessoa aprova uma vez
 -- por site, num aviso que só o navegador desenha, só na tela do computador e só aceita clique
 -- (teclado e monitor não: um Enter distraído ou um toque de quem passa não valem).
-local DIR, views = ...
+local DIR, views, net = ...
 local SOON = 500 -- ms: clique que já vinha a caminho quando o aviso apareceu não vale
 local M = {}
-local allowed, queue = {}, {} -- allowed["pc uuid"], até fechar o navegador
+local allowed, queue, unverified = {}, {}, {} -- allowed["pc uuid"], até fechar o navegador
 local open, players
 
 local function redraw() for _, v in ipairs(views()) do pcall(M.body, v) end end -- body chama M.draw
@@ -21,9 +21,11 @@ function M.draw(v)
   end
   v.t.setCursorBlink(false)
   line(0, "")
-  line(1, "Entrar em pc" .. open.server .. " como " .. open.name .. "?")
-  line(2, "O site vai saber quem voc\234 \233.")
-  line(3, "")
+  local one = "Entrar em " .. (open.host and open.host .. " (" .. open.pc .. ")" or open.pc) .. " como " .. open.name .. "?"
+  local long = #one > v.w -- nome comprido: o numero do computador e a pessoa nunca sao cortados
+  line(1, long and "Entrar em " .. open.pc .. " como " .. open.name .. "?" or one)
+  line(2, long and open.host or "O site vai saber quem voc\234 \233.")
+  line(3, long and "O site vai saber quem voc\234 \233." or "")
   local pad = line(4, "[ Sim ]      [ N\227o ]")
   open.row, open.yes, open.no = top + 4, pad + 1, pad + 14
   line(5, "")
@@ -45,6 +47,8 @@ function M.cancel() if open then os.queueEvent("nexus_answer", false) end end
 
 -- done(bilhete) ou done(nil, motivo)
 function M.request(page, server, challenge, done)
+  -- "nx1" e o desafio das chaves de conexao (net.lua): pagina nenhuma pede um
+  if challenge:find("^nx1") then return done(nil, "desafio reservado") end
   if page.asking then return done(nil, "j\225 h\225 um pedido esperando") end
   page.asking = true
   queue[#queue + 1] = {page = page, server = server, challenge = challenge, done = done}
@@ -65,7 +69,9 @@ local function issue(q, current)
   if not allowed[k] then
     q.page.refused = q.page.refused or {}
     if q.page.refused[k] then return nil, "recusado" end
-    open = {server = q.server, name = who.name, at = os.epoch("utc")}
+    -- pelo nome: os dois, porque o que se aprova e o computador
+    local host = q.page.url:lower():match("^%a+://([^/:?#]+)")
+    open = {host = host:sub(-6) == ".local" and host or nil, pc = "pc" .. q.server, server = q.server, name = who.name, at = os.epoch("utc")}
     redraw()
     local _, yes = os.pullEvent("nexus_answer")
     open = nil
@@ -77,9 +83,14 @@ local function issue(q, current)
   local ticket
   ticket, why = players.ticket(q.server, q.challenge)
   if not ticket then return nil, why end
+  -- aprovado: dali em diante as conexoes com esse computador sao conferidas (net.verify)
+  if not unverified[k] and not net.verify(q.server, players) then unverified[k] = true end
   -- a tela pode ter mudado de mão enquanto isso: o bilhete seria de quem não aprovou
   local now = only()
-  if not (now and now.uuid == who.uuid) then return nil, "a pessoa na tela mudou" end
+  if not (now and now.uuid == who.uuid) then
+    net.forget(q.server)
+    return nil, "a pessoa na tela mudou"
+  end
   return ticket
 end
 -- corrotina própria: players.lua e o aviso esperam eventos sem roubar os dos scripts

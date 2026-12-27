@@ -2,6 +2,7 @@
 // Servidor do Zap. Protocolo: JSON no WebSocket, campo t. Nada do que o cliente manda diz quem ele e.
 
 const MAXFILE = 32768; // por copia do historico; sao duas
+const MAXLOG = 8192; // anexo com o que veio depois da ultima copia
 const MAXFRAME = 4096, MAXTEXT = 500, MAXUSERS = 64, MAXGROUPS = 20, MAXSOCKETS = 24, MAXTOKENS = 3;
 const CODE_MS = 120000, RING_MS = 30000, ABC = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const PAGES = { '/': ['client.html', 'text/html'], '/client.js': ['client.js', 'text/javascript'] };
@@ -15,7 +16,9 @@ const count = n => Number.isInteger(n) && n >= 0;
 
 function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.now, random = Math.random,
   log = console.log, setTimeout: after = setTimeout, clearTimeout: stop = clearTimeout }) {
-  // ===== disco: duas copias alternadas; um desligamento no meio so estraga a que estava sendo escrita =====
+  // ===== disco: duas copias alternadas; um desligamento no meio so estraga a que estava sendo escrita.
+  // Mensagem nova e marca de lido vao para um anexo: as copias so sao regravadas quando ele enche =====
+  const journal = path.join(dir, 'zap.log');
   const slot = n => path.join(dir, n % 2 ? 'zap-b.json' : 'zap-a.json');
   let db = { n: 0, seq: 0, gn: 0, users: {}, groups: {}, msgs: [] };
   fs.mkdirSync(dir, { recursive: true });
@@ -25,12 +28,32 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
       if (d.n > db.n) db = d;
     } catch (e) { /* copia ausente ou cortada */ }
   }
+  const members = key => has(db.groups, key) ? db.groups[key].members : key.split('|');
+  // uma linha do anexo: mensagem, {u, got} ou {u, k, read}
+  function replay(e) {
+    if (e.seq) {
+      if (e.seq <= db.seq || !members(e.key).every(u => has(db.users, u))) return;
+      db.msgs.push(e);
+      db.seq = e.seq;
+      db.users[e.from].read[e.key] = e.seq;
+    } else if (has(db.users, e.u)) {
+      const u = db.users[e.u];
+      if (e.k) u.read[e.k] = Math.max(u.read[e.k] || 0, e.read);
+      else u.got = Math.max(u.got, e.got);
+    }
+  }
+  let logged = 0;
+  try {
+    const text = String(fs.readFileSync(journal));
+    logged = text.length;
+    for (const line of text.split('\n')) {
+      try { replay(JSON.parse(line)); } catch (e) { /* linha vazia ou cortada */ }
+    }
+  } catch (e) { /* sem anexo */ }
 
   // so ASCII: caracteres = bytes, e o teto vale de verdade
   const encode = v => JSON.stringify(v).replace(/[\u0080-\uffff]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
-  let later = null;
   function save() {
-    if (later !== null) { stop(later); later = null; }
     db.n++;
     let s = encode(db);
     while (s.length > MAXFILE && db.msgs.length) {
@@ -41,14 +64,29 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     }
     try {
       fs.writeFileSync(slot(db.n), s);
-      return true;
     } catch (e) {
       db.n--;
       log('Zap: nao gravei o historico: ' + e.message);
       return false;
     }
+    try {
+      fs.writeFileSync(journal, '');
+      logged = 0;
+    } catch (e) { /* repetir o anexo nao duplica nada */ }
+    return true;
   }
-  const soon = () => { if (later === null) later = after(() => { later = null; save(); }, 2000); };
+  // so o fim do anexo e gravado; cheio (ou sem conseguir), regrava uma copia inteira
+  function record(entry) {
+    const line = '\n' + encode(entry); // a quebra antes: uma linha cortada nao leva a seguinte
+    if (logged + line.length > MAXLOG) return save();
+    try {
+      fs.appendFileSync(journal, line);
+      logged += line.length;
+      return true;
+    } catch (e) {
+      return save();
+    }
+  }
 
   // ===== quem e quem =====
   const sockets = new Set();
@@ -95,7 +133,6 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
   log('Zap: para entrar, abra a tela deste computador e digite o codigo no seu Zap.');
 
   // ===== conversas: chave "uuid|uuid" ou "gN"; para o cliente, o outro uuid ou "gN" =====
-  const members = key => has(db.groups, key) ? db.groups[key].members : key.split('|');
   const idFor = (key, me) => has(db.groups, key) ? key : members(key).find(u => u !== me);
   function keyOf(me, id) {
     if (typeof id !== 'string') return null;
@@ -118,7 +155,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     const me = s.uuid, mine = db.msgs.filter(m => members(m.key).includes(me));
     const keys = new Set(mine.map(m => m.key).concat(Object.keys(db.groups).filter(g => db.groups[g].members.includes(me))));
     to(s, {
-      t: 'ready', me: { id: me, name: db.users[me].name }, token, people: people(me),
+      t: 'ready', me: { id: me, name: db.users[me].name }, token, verified: !!s.player, people: people(me),
       convs: Array.from(keys, k => view(k, me)), msgs: mine.filter(m => m.seq > last).map(m => wire(m, me)),
     });
   }
@@ -134,13 +171,14 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     while (s.length < 24) s += ABC[Math.floor(random() * ABC.length)];
     return s;
   };
-  // uuid e nome vem sempre do jogo (codigo na tela do servidor ou bilhete)
+  // uuid e nome vem sempre do jogo (codigo na tela do servidor, bilhete ou conexao verificada)
   function login(s, who, last) {
     const u = user(who.uuid);
     if (!u) return fail(s, 'full');
     u.name = who.name;
-    const token = secret();
-    u.tok = u.tok.concat(token).slice(-MAXTOKENS);
+    // conexao verificada pela rede entra sozinha: sem segredo para copiarem, e os antigos caem
+    const token = s.player ? undefined : secret();
+    u.tok = s.player ? [] : u.tok.concat(token).slice(-MAXTOKENS);
     save();
     enter(s, who.uuid, token, last);
   }
@@ -170,6 +208,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
   const COSTLY = { send: 1, group: 1, call: 1 };
   const anonymous = {
     hello(s, m) {
+      if (s.player) return login(s, s.player, m.after);
       const found = typeof m.token === 'string' && Object.keys(db.users).find(u => db.users[u].tok.includes(m.token));
       if (found) return enter(s, found, m.token, m.after);
       s.challenge = secret();
@@ -205,13 +244,15 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
       if (!cid || !text) return fail(s, 'bad', cid);
       let msg = db.msgs.find(x => x.from === s.uuid && x.cid === cid);
       if (!msg) {
+        const people_ = Object.keys(db.users).length;
         const key = keyOf(s.uuid, m.to);
         if (!key || !members(key).every(u => user(u))) return fail(s, 'to', cid);
         msg = { seq: ++db.seq, key, from: s.uuid, text, at: now(), cid };
         db.msgs.push(msg);
         const me = db.users[s.uuid], before = me.read[key];
         me.read[key] = msg.seq;
-        if (!save()) {
+        // gente nova na lista so existe na copia inteira
+        if (!(Object.keys(db.users).length > people_ ? save() : record(msg))) {
           db.msgs.pop();
           db.seq--;
           me.read[key] = before;
@@ -228,14 +269,14 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
       const keys = new Set(db.msgs.filter(x => x.seq > u.got && x.seq <= m.seq && members(x.key).includes(s.uuid)).map(x => x.key));
       u.got = m.seq;
       keys.forEach(k => tell(k, s.uuid));
-      soon();
+      record({ u: s.uuid, got: m.seq });
     },
     read(s, m) {
       const u = db.users[s.uuid], key = keyOf(s.uuid, m.conv);
       if (!key || !count(m.seq) || m.seq > db.seq || m.seq <= (u.read[key] || 0)) return;
       u.read[key] = m.seq;
       tell(key);
-      soon();
+      record({ u: s.uuid, k: key, read: m.seq });
     },
     group(s, m) {
       const name = clean(m.name, 24);
@@ -320,6 +361,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     }
     sockets.add(s);
     s.from = req.socket.remoteAddress; // "pcN", como o rednet declarou
+    s.player = req.socket.player; // quem e, quando a rede do jogo conferiu
     s.on('error', () => s.terminate());
     s.on('message', data => {
       try { receive(s, data); } catch (e) { log('Zap: ' + (e.stack || e)); }
@@ -338,8 +380,21 @@ if (require.main === module) {
   const path = require('path');
   const { server } = createApp({
     http: require('http'), WebSocketServer: require('ws').WebSocketServer, fs: require('fs'), path,
-    players: require('craftos').players, dir: path.join(__dirname, 'dados'),
+    players: require('craftos').players, dir: process.argv[3] || path.join(__dirname, 'dados'),
   });
   const port = Number(process.argv[2]) || 80;
-  server.listen(port, () => console.log('Zap em http://localhost:' + port + ' (de outro computador: http://pcID:' + port + ')'));
+  server.listen(port, () => {
+    const { os, rednet, dns } = require('craftos');
+    console.log('Zap em http://localhost:' + port + ' (de outro computador: http://pc' + os.getComputerID() + ':' + port + ')');
+    // o nome zap.local e um conforto: se for de outro (ou o Nexus nao tiver DNS), o Zap segue por pcN
+    dns.register('zap', port).then(
+      name => console.log('Zap tambem em http://' + name),
+      e => console.log('Zap: sem o nome zap.local (' + e.message + '); use http://pc' + os.getComputerID() + ':' + port));
+    if (port !== 80) return;
+    // o navegador mostra o Zap na pagina inicial enquanto o servidor se anuncia
+    try {
+      rednet.host('nexus-zap', 'pc' + os.getComputerID());
+      process.on('exit', () => rednet.unhost('nexus-zap'));
+    } catch (e) { console.log('Zap: sem anuncio na rede: ' + e.message); }
+  });
 }

@@ -18,8 +18,10 @@ while tries < 5 do
   local f, err = loadfile("/nexus/web.lua", nil, _ENV)
   if not f then printError(err) return end
   local ok, e = pcall(f, table.unpack(args))
-  if e == "Terminated" or ok and e ~= "update" then return end
-  if ok then -- botao "Atualizar" da pagina inicial
+  if e == "Terminated" or ok and e ~= "update" and e ~= "reopen" then return end
+  if e == "reopen" then -- ja atualizado: so abrir de novo
+    args = {}
+  elseif ok then -- botao "Atualizar" da pagina inicial
     args = {}
     local done, why = pcall(update)
     if why == "Terminated" then return end

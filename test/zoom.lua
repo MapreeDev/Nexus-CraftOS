@@ -31,7 +31,7 @@ for _, t in ipairs{{1, 4}, {1.5, 6}, {2, 8}} do
   eq(page(H .. "<div style='height:48px;background:red'></div>", t[1]).h, t[2], "caixa de 48px a " .. t[1])
 end
 -- titulos com blocos crescem; o texto comum segue com uma letra por celula
-eq(page(H .. "<h2 style='font-size:24px'>Ola</h2>", 1).h, 1, "h2 a 100%")
+eq(page(H .. "<h2 style='font-size:24px'>Ola</h2>", 1).h, 2, "24px heading at 100% uses blocks")
 eq(page(H .. "<h2 style='font-size:24px'>Ola</h2>", 1.5).h, 2, "h2 a 150% em blocos")
 eq(page(H .. "<h1 style='font-size:32px'>Ola</h1>", 1.5).h, 3, "h1 a 150% com 3 linhas")
 _, s = page(H .. "<p style='font-size:16px'>texto comum</p>", 2) eq(s.text[1]:sub(1, 11), "texto comum", "16px a 200%")

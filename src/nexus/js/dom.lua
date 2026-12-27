@@ -630,7 +630,18 @@ local EL_GET = {
   checked = function(n) if n.on == nil then return n.attrs.checked ~= nil end return n.on end,
   selectedIndex = function(n) return (selected(n)) - 1 end,
   options = function(n) return list(options(n)) end,
-  elements = function(n) return list(query(n, "input,select,textarea,button", true)) end,
+  elements = function(n)
+    local all = query(n, "input,select,textarea,button", true)
+    local a = list(all)
+    for _, c in ipairs(all) do
+      for _, key in ipairs{"name", "id"} do
+        local name = c.attrs[key]
+        if name and name ~= "length" and rawget(a, name) == nil then rawset(a, name, wrap(c)) end
+      end
+    end
+    rawset(a, "namedItem", fn("namedItem", 1, function(_, name) return rawget(a, str(name)) or NULL end))
+    return a
+  end,
   form = function(n) while n and n.tag ~= "form" do n = n.parent end return opt(n) end,
   type = function(n) return n.attrs.type or (n.tag == "input" and "text") or (n.tag == "button" and "submit") or "" end,
   -- <template>: o conteudo so e lido quando o script pede
@@ -685,7 +696,7 @@ local DOC_GET = {
   body = function() return opt(walk(root, function(c) return c.tag == "body" end)) end,
   head = function() return opt(walk(root, function(c) return c.tag == "head" end)) end,
   title = function() return D.title or o.title or "" end,
-  cookie = function() local out = {} for k, v in pairs(D.cookies) do if type(k) == "string" then out[#out + 1] = k .. "=" .. v end end return table.concat(out, "; ") end,
+  cookie = function() return o.jar and o.jar.script(D.url or o.url) or "" end,
   readyState = function() return D.ready or "loading" end,
   defaultView = function() return R.global end,
   location = function() return R.G(R.global, "location") end,
@@ -694,7 +705,6 @@ local DOC_GET = {
   currentScript = function() if D.current then return opt(D.current) end return R.NULL end,
   nodeType = function() return 9 end,
 }
-D.cookies = o.cookies or {}
 -- <base href> diz a partir de onde vale um endereco relativo
 local plain = o.resolve
 local function baseHref(n)
@@ -708,9 +718,15 @@ o.resolve = function(u)
   local b = baseHref(o.root)
   return plain(u, b and plain(b) or nil)
 end
-D.cookies[1] = D.cookies[1] or {}
 
+-- canvas.width/height, which libraries read before they ever ask for a context
+local CANVAS = {width = 300, height = 150}
 local function setter(n, k, v)
+  if n.tag == "canvas" and CANVAS[k] then
+    local size = tostring(math.max(0, math.floor(tonumber(str(v)) or 0)))
+    if n.attrs[k] ~= size then setAttr(n, k, size) end
+    return true
+  end
   if n.text or n.comment then
     if k == "textContent" or k == "data" or k == "nodeValue" then
       if n.comment then n.comment = str(v) else n.text = str(v) end
@@ -754,6 +770,7 @@ function wrap(n)
     if type(k) ~= "string" then return end
     local e = D.ext and D.ext[k] if e then local v = e(n, doc) if v ~= nil then return v end end -- webapi.lua
     if M[k] then return M[k] end
+    if n.tag == "canvas" and CANVAS[k] then return tonumber((n.attrs[k] or ""):match("^%d+")) or CANVAS[k] end
     if doc and DOC_GET[k] then return DOC_GET[k]() end
     if NODE_GET[k] then return NODE_GET[k](n) end
     if n.text or n.comment then return end
@@ -767,11 +784,16 @@ function wrap(n)
     if URLS[k] then local v = n.attrs[URLS[k]] return v and (o.resolve(v) or v) or "" end
     if BOOL[k] then return n.attrs[BOOL[k]] ~= nil end
     if k:sub(1, 2) == "on" then return NULL end
+    -- form.email: os campos pelo nome
+    if n.tag == "form" then
+      local c = walk(n, function(c) return c ~= n and c.attrs and (c.attrs.name == k or c.attrs.id == k) and (c.tag == "input" or c.tag == "select" or c.tag == "textarea" or c.tag == "button") end)
+      if c then return wrap(c) end
+    end
   end, function(k, v)
     if type(k) ~= "string" then return end
     if doc then
       if k == "title" then D.title = str(v) changed() return true end
-      if k == "cookie" then local a, b = str(v):match("^%s*([^=;]+)=([^;]*)") if a then D.cookies[a] = b end return true end
+      if k == "cookie" then if o.jar then o.jar.write(D.url or o.url, str(v)) end return true end
       return
     end
     return setter(n, k, v)
@@ -921,20 +943,7 @@ end))
 local FORBIDDEN = {}
 for w in ("accept-charset accept-encoding access-control-request-headers access-control-request-method connection content-length cookie cookie2 " ..
   "date dnt expect host keep-alive origin referer set-cookie te trailer transfer-encoding upgrade via"):gmatch("%S+") do FORBIDDEN[w] = true end
-local function origin(u) return (u or ""):lower():match("^https?://[^/?#]+") end
--- cookies: D.cookies o que document.cookie ve, D.cookies[1] os HttpOnly. O CC junta varios Set-Cookie com virgula
-local function keep(value)
-  for line in value:gsub(",%s*([^=;,%s]+=)", "\n%1"):gmatch("[^\n]+") do
-    local name, v = line:match("^%s*([^=;]+)=([^;]*)")
-    if name then
-      local at = line:lower()
-      D.cookies[name], D.cookies[1][name] = nil, nil
-      if not (at:find("max%-age=0") or at:find("max%-age=%-") or at:find("expires=[^;]*1970")) then
-        (at:find(";%s*httponly") and D.cookies[1] or D.cookies)[name] = v
-      end
-    end
-  end
-end
+-- cookies, redirecionamentos e CORS sao de quem faz o pedido (o.http)
 global("__http", fn("http", 6, function(_, u, method_, body, headers, cb, credentials)
   local url = o.resolve(str(u)) or str(u)
   local h, typed = {}, false
@@ -944,37 +953,41 @@ global("__http", fn("http", 6, function(_, u, method_, body, headers, cb, creden
       if not (FORBIDDEN[n] or n:find("^sec%-") or n:find("^proxy%-")) then h[k], typed = str(R.G(headers, k)), typed or n == "content-type" end
     end
   end
-  body = (body ~= nil and body ~= NULL) and str(body) or nil
+  -- os textos do motor nao sao UTF-8; o servidor espera UTF-8
+  body = (body ~= nil and body ~= NULL) and R.bytes.utf8(str(body)) or nil
   -- sem isto o CC manda todo corpo como formulario
   if body and not typed then h["Content-Type"] = "text/plain;charset=UTF-8" end
-  -- so o pote da origem da pagina existe: cookie nunca vai para outra
-  local own = credentials ~= "omit" and origin(url) == origin(D.url or o.url)
-  if own then
-    local c = {}
-    for _, jar in ipairs{D.cookies, D.cookies[1]} do for k, v in pairs(jar) do if type(k) == "string" then c[#c + 1] = k .. "=" .. v end end end
-    if c[1] then h.Cookie = table.concat(c, "; ") end
-  end
   o.http(url, str(method_):upper(), body, h, function(status, text_, type_, final, got)
     local seen = {}
-    for k, v in pairs(got or {}) do
-      if k:lower() ~= "set-cookie" then seen[k:lower()] = tostring(v) elseif own then keep(tostring(v)) end
-    end
+    for k, v in pairs(got or {}) do seen[k:lower()] = tostring(v) end
     local ok, e = pcall(R.call, cb, nil, status, text_ or "", type_ or "", final or "", obj(seen))
     if not ok then report(e) end
     R.jobs()
-  end)
+  end, credentials == "omit" and "omit" or credentials == "include" and "include" or "same-origin")
 end))
 local store = o.storage or {}
+local STORAGE_MAX = 262144 -- por origem, na memoria (no disco o teto e menor: sitedata)
 local function storage(kind)
   store[kind] = store[kind] or {}
   local t = store[kind]
+  local function stored() if kind == "local" and o.stored then o.stored() end end
+  local function set(k, v)
+    k, v = str(k), str(v)
+    local used = #k + #v
+    for key, x in pairs(t) do if key ~= k then used = used + #key + #x end end
+    if used > STORAGE_MAX then
+      R.THROW(R.NEW(R.G(R.global, "DOMException"), "o armazenamento deste site esta cheio", "QuotaExceededError"))
+    end
+    t[k] = v
+    stored()
+  end
   local methods = {
     getItem = fn("getItem", 1, function(_, k) return t[str(k)] or NULL end),
-    setItem = fn("setItem", 2, function(_, k, v) t[str(k)] = str(v) end),
-    removeItem = fn("removeItem", 1, function(_, k) t[str(k)] = nil end),
-    clear = fn("clear", 0, function() for k in pairs(t) do t[k] = nil end end),
+    setItem = fn("setItem", 2, function(_, k, v) set(k, v) end),
+    removeItem = fn("removeItem", 1, function(_, k) t[str(k)] = nil stored() end),
+    clear = fn("clear", 0, function() for k in pairs(t) do t[k] = nil end stored() end),
   }
-  return host(function(k) return methods[k] or t[k] end, function(k, v) t[k] = str(v) return true end)
+  return host(function(k) return methods[k] or t[k] end, function(k, v) set(k, v) return true end)
 end
 global("localStorage", storage("local"))
 global("sessionStorage", storage("session"))
@@ -1014,9 +1027,10 @@ XHR.prototype.abort = function(){ this.dead = true };
 XHR.prototype.emit = function(t){ var e = {type: t, target: this}; if (this["on" + t]) this["on" + t](e); var self = this; (this.l[t] || []).forEach(function(f){ f.call(self, e) }) };
 XHR.prototype.send = function(body){ var x = this;
   if (body instanceof g.URLSearchParams) x.h["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
+  else if (g.FormData && body instanceof g.FormData) { var m = body.__encode(); body = m[0]; x.h["Content-Type"] = m[1] }
   http(x.u, x.m, body, x.h, function(status, text, type, final, got){
   if (x.dead) return;
-  x.got = got; x.status = status; x.type = type; x.responseText = text; x.readyState = 4;
+  x.got = got; x.status = status; x.responseURL = final; x.type = type; x.responseText = text; x.readyState = 4;
   x.response = x.responseType === "json" ? JSON.parse(text) : text;
   x.emit("readystatechange"); x.emit(status ? "load" : "error"); x.emit("loadend") }, x.withCredentials ? "include" : "same-origin") };
 g.XMLHttpRequest = XHR;
@@ -1216,57 +1230,6 @@ g.DOMParser = function(){ this.parseFromString = function(s){
     createElement: function(t){ return doc.createElement(t) }} } };
 g.CSS = {supports: function(a, b){ return b !== undefined || /:/.test(a) }, escape: function(s){ return String(s).replace(/[^\w-]/g, "\\$&") }};
 
-// Intl minimo: pt-BR e en-US
-var MONTHS = {pt: ["janeiro","fevereiro","mar\xe7o","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"],
-  en: ["January","February","March","April","May","June","July","August","September","October","November","December"]};
-var DAYS = {pt: ["domingo","segunda-feira","ter\xe7a-feira","quarta-feira","quinta-feira","sexta-feira","s\xe1bado"],
-  en: ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]};
-function lang(l){ return String(Array.isArray(l) ? l[0] : l || "pt").startsWith("en") ? "en" : "pt" }
-function pad(n){ return (n < 10 ? "0" : "") + n }
-function NumberFormat(locale, o){
-  if (!(this instanceof NumberFormat)) return new NumberFormat(locale, o);
-  o = o || {}; var en = lang(locale) === "en", money = o.style === "currency", percent = o.style === "percent";
-  var min = o.minimumFractionDigits !== undefined ? o.minimumFractionDigits : money ? 2 : 0;
-  var max = Math.max(min, o.maximumFractionDigits !== undefined ? o.maximumFractionDigits : money ? 2 : percent ? 0 : 3);
-  this.format = function(n){
-    n = Number(n); if (percent) n *= 100;
-    var p = Math.abs(n).toFixed(max).split("."), f = p[1] || "";
-    while (f.length > min && f.endsWith("0")) f = f.slice(0, -1);
-    var i = o.useGrouping === false ? p[0] : p[0].replace(/\B(?=(\d{3})+$)/g, en ? "," : ".");
-    var s = i + (f ? (en ? "." : ",") + f : "");
-    if (money) { var sym = {BRL: "R$", USD: en ? "$" : "US$", EUR: "\x80", GBP: "\xa3"}[o.currency] || o.currency; s = sym + (en ? "" : "\xa0") + s }
-    return (n < 0 && /[1-9]/.test(s) ? "-" : "") + s + (percent ? "%" : "") };
-  this.resolvedOptions = function(){ return {locale: en ? "en-US" : "pt-BR"} };
-}
-function DateTimeFormat(locale, o){
-  if (!(this instanceof DateTimeFormat)) return new DateTimeFormat(locale, o);
-  o = o || {}; var l = lang(locale), en = l === "en";
-  var st = o.dateStyle, time = o.hour || o.minute || o.timeStyle;
-  var day = o.day, month = o.month || (st === "long" || st === "full" ? "long" : st === "medium" ? "short" : undefined), year = o.year, week = o.weekday || (st === "full" ? "long" : undefined);
-  if (st) { day = "numeric"; year = "numeric"; month = month || "2-digit" }
-  if (!day && !month && !year && !week && !time) { day = month = year = "numeric" }
-  this.format = function(d){
-    d = d === undefined ? new Date() : new Date(d);
-    var utc = o.timeZone === "UTC", get = function(k){ return d[(utc ? "getUTC" : "get") + k]() };
-    var out = [];
-    if (day || month || year) {
-      var m = get("Month"), dd = get("Date"), y = get("FullYear");
-      if (month === "long" || month === "short") {
-        var name = MONTHS[l][m]; if (month === "short") name = name.slice(0, 3) + (en ? "" : ".");
-        out.push(en ? name + (day ? " " + dd : "") + (year ? (day ? ", " : " ") + y : "") : (day ? dd + " de " : "") + name + (year ? " de " + y : ""));
-      } else {
-        var dm = [day && pad(dd), month && pad(m + 1)]; if (en) dm.reverse();
-        out.push(dm.concat(year ? [y] : []).filter(Boolean).join("/")) }
-    }
-    if (week) { var w = DAYS[l][get("Day")]; out.unshift(week === "long" ? w : w.slice(0, 3)) }
-    var s = out.join(", ");
-    if (time) { var h = get("Hours"), mi = pad(get("Minutes")), sec = o.second ? ":" + pad(get("Seconds")) : "";
-      var t = en ? ((h + 11) % 12 + 1) + ":" + mi + sec + (h < 12 ? " AM" : " PM") : pad(h) + ":" + mi + sec;
-      s = s ? s + (en ? ", " : " ") + t : t }
-    return s };
-  this.resolvedOptions = function(){ return {locale: en ? "en-US" : "pt-BR", timeZone: o.timeZone || "America/Sao_Paulo"} };
-}
-g.Intl = {NumberFormat: NumberFormat, DateTimeFormat: DateTimeFormat};
 } }).run(window);
 ]==]
 for i, src in ipairs{PRELUDE, WEBAPI} do

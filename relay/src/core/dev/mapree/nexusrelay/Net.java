@@ -95,14 +95,19 @@ final class Net {
 
     /** GET a partir do byte "from"; devolve a resposta final, ja sem redirecionamentos */
     Response get(String url, String page, long from) throws IOException {
+        return get(url, page, from, -1);
+    }
+
+    /** o mesmo, so ate o byte "to" (inclusive); -1 pede ate o fim */
+    Response get(String url, String page, long from, long to) throws IOException {
         var uri = parse(url);
         for (int i = 0; i <= REDIRECTS; i++) {
-            var r = send(uri, referer(page, uri), from);
-            var to = r.headers().get("location");
-            if (r.status() < 300 || r.status() >= 400 || to == null) return r;
+            var r = send(uri, referer(page, uri), from, to);
+            var next = r.headers().get("location");
+            if (r.status() < 300 || r.status() >= 400 || next == null) return r;
             r.close();
             try {
-                uri = parse(uri.resolve(parseReference(to)).toString());
+                uri = parse(uri.resolve(parseReference(next)).toString());
             } catch (IllegalArgumentException e) {
                 throw new IOException("Endere\u00e7o n\u00e3o aceito no redirecionamento");
             }
@@ -114,7 +119,7 @@ final class Net {
         return s.strip().replace(" ", "%20");
     }
 
-    private Response send(URI uri, String referer, long from) throws IOException {
+    private Response send(URI uri, String referer, long from, long to) throws IOException {
         boolean tls = uri.getScheme().equalsIgnoreCase("https");
         var host = uri.getHost().replaceAll("^\\[|]$", "");
         int port = uri.getPort() >= 0 ? uri.getPort() : tls ? 443 : 80;
@@ -144,8 +149,8 @@ final class Net {
             var request = new StringBuilder("GET ").append(path);
             if (uri.getRawQuery() != null) request.append('?').append(uri.getRawQuery());
             request.append(" HTTP/1.1\r\nHost: ").append(uri.getRawAuthority())
-                    .append("\r\nUser-Agent: Mozilla/5.0 (compatible; NexusRelay/1.0)\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n");
-            if (from > 0) request.append("Range: bytes=").append(from).append("-\r\n");
+                    .append("\r\nUser-Agent: Mozilla/5.0 (compatible; CCTextBrowser/1.0)\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n");
+            if (from > 0 || to >= 0) request.append("Range: bytes=").append(from).append('-').append(to < 0 ? "" : to).append("\r\n");
             if (referer != null) request.append("Referer: ").append(referer).append("\r\n");
             socket.getOutputStream().write(request.append("\r\n").toString().getBytes(StandardCharsets.UTF_8));
             var in = new BufferedInputStream(socket.getInputStream(), 1 << 16);

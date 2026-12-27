@@ -140,9 +140,9 @@ class Server extends EventEmitter {
     this._port = null;
     this._tunnel = null;
     this.publicUrl = undefined;
-    this._onRequest = (method, url, headers, body, from, reply) => {
+    this._onRequest = (method, url, headers, body, from, reply, player) => {
       const req = new IncomingMessage(headers, body);
-      Object.assign(req, { method, url, socket: { remoteAddress: from } });
+      Object.assign(req, { method, url, socket: { remoteAddress: from, player } });
       req.connection = req.socket;
       this.emit('request', req, new ServerResponse(req, reply));
     };
@@ -177,8 +177,21 @@ class Server extends EventEmitter {
     this._port = port;
     this.listening = true;
     if (done) this.once('listening', done);
-    process.nextTick(() => this.emit('listening'));
+    const ready = () => process.nextTick(() => this.emit('listening'));
+    if (options.name === undefined) ready();
+    else this._register(String(options.name), ready);
     return this;
+  }
+  // listen({ name }): o nome.local e parte do listen; se nao der, o servidor nao fica ouvindo
+  _register(name, ready) {
+    native.dns('register', name, this._port, (code, why) => {
+      if (!this.listening) return code || native.dns('down', this._port);
+      if (!code) return ready();
+      this.listening = false;
+      native.unlisten(this._port);
+      if (this._tunnel) this._tunnel.close();
+      this.emit('error', Object.assign(new Error('listen ' + code + ': ' + why), { code, syscall: 'listen' }));
+    });
   }
   address() {
     return this.listening ? { address: 'pc' + native.id(), family: 'IPv4', port: this._port } : null;

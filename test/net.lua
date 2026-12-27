@@ -1,7 +1,8 @@
 -- net.lua direto, sem navegador: o que um computador hostil ou um programa errado consegue mandar
 local Q, sent, socketsAsked = {}, {}, {}
 local now, tid = 1000, 0
-os.queueEvent = function(...) Q[#Q + 1] = {...} end
+local event = dofile("test/event.lua")
+os.queueEvent = function(...) Q[#Q + 1] = {event(...)} end
 os.startTimer = function() tid = tid + 1 return tid end
 os.cancelTimer = function() end
 os.epoch = function() return now end

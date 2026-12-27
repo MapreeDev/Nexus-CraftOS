@@ -1,4 +1,4 @@
--- files: explorador de arquivos (so leitura) e o que toca direto do disco, sem relay
+-- files: explorador de arquivos (so leitura) e o que toca do disco (MP4 e WebM passam pelo relay)
 local W = ...
 local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 local F = {}
@@ -8,6 +8,8 @@ local KINDS = {png = "imagem", jpg = "imagem", jpeg = "imagem", webp = "imagem",
   dfpwm = "\225udio", html = "p\225gina", htm = "p\225gina", txt = "texto", md = "texto", lua = "texto", json = "texto", cfg = "texto",
   log = "texto", mp4 = "MP4", webm = "MP4", mov = "MP4", mkv = "MP4", m4v = "MP4"}
 local PLAYS = {dfpwm = true, bimg = true, nfp = true}
+local LARGEST = 8 * 1048576 -- o teto do relay para um video do disco
+local LARGEST = 8 * 1048576 -- o teto do relay para um video do disco
 
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 -- o nome do arquivo sao bytes: cada um vira %XX no endereco
@@ -62,7 +64,9 @@ local function view(path)
     return frame(n, back(path) .. '<img src="' .. src .. '">'), {[src] = read(path)}
   end
   if KINDS[e] == "MP4" then
-    return frame(n, back(path) .. "<p>O CraftOS n\227o decodifica MP4, e mandar o arquivo do disco ao relay n\227o \233 suportado: publique-o na rede e abra o endere\231o (<i>play https://...</i>).")
+    -- so chega aqui se F.open nao pode mandar ao relay
+    return frame(n, back(path) .. "<p>" .. (fs.getSize(path) > LARGEST and "Grande demais para tocar: o m\225ximo \233 8 MB."
+      or "Para tocar v\237deo falta o nexus-relay.jar, que converte o que o CraftOS n\227o decodifica."))
   end
   local s = read(path)
   if e == "html" or e == "htm" then return W.decode(s), nil, false end
@@ -94,13 +98,103 @@ local function palette(...)
   for i = 1, 16 do out[i] = string.char(floor(p[i] / 65536) % 256, floor(p[i] / 256) % 256, p[i] % 256) end
   return table.concat(out)
 end
+-- o .bimg pode ter vindo de outro jogador: e lido como dado (o formato do textutils.serialize), sem load,
+-- porque textutils.unserialize executa o texto. Tetos de tamanho, de valores e de aninhamento
+local MAXDATA, MAXVALUES, MAXDEPTH = 1048576, 100000, 16
+local ESCAPES = {a = "\a", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", v = "\v", ["\\"] = "\\",
+  ['"'] = '"', ["'"] = "'", ["\n"] = "\n"}
+local function data(s)
+  assert(#s <= MAXDATA, "grande demais")
+  local pos, count = 1, 0
+  local function take(pattern)
+    local a, b, c = s:find("^" .. pattern, pos)
+    if not a then return nil end
+    pos = b + 1
+    return c or s:sub(a, b)
+  end
+  local function skip()
+    repeat take("%s*") until not take("%-%-[^\n]*")
+  end
+  local function quoted(q)
+    local out = {}
+    while true do
+      local a = assert(s:find(q == '"' and '[\\"]' or "[\\']", pos), "texto sem fim")
+      out[#out + 1] = s:sub(pos, a - 1)
+      pos = a + 1
+      if s:sub(a, a) == q then return table.concat(out) end
+      local code = take("%d%d?%d?")
+      if code then out[#out + 1] = string.char(tonumber(code))
+      elseif take("x") then out[#out + 1] = string.char(tonumber(assert(take("%x%x")), 16))
+      elseif take("z") then take("%s*")
+      else
+        out[#out + 1] = assert(ESCAPES[s:sub(pos, pos)], "escape")
+        pos = pos + 1
+      end
+    end
+  end
+  local value
+  local function fields(depth)
+    local t, n = {}, 0
+    while true do
+      skip()
+      if take("}") then return t end
+      local key
+      if s:find("^%[[^%[=]", pos) then
+        pos = pos + 1
+        key = value(depth)
+        skip() assert(take("%]"))
+        skip() assert(take("="))
+      else key = take("([%a_][%w_]*)%s*=") end
+      local v = value(depth)
+      if key == nil then n = n + 1 key = n end
+      assert(type(key) == "string" or type(key) == "number", "chave")
+      t[key] = v
+      skip()
+      if not take("[,;]") then assert(take("}"), "faltou }") return t end
+    end
+  end
+  function value(depth)
+    skip()
+    count = count + 1
+    assert(count <= MAXVALUES, "valores demais")
+    if take("{") then
+      assert(depth < MAXDEPTH, "aninhado demais")
+      return fields(depth + 1)
+    end
+    local q = take("[\"']")
+    if q then return quoted(q) end
+    local eq = take("%[(=*)%[")
+    if eq then
+      take("\n")
+      local a, b = s:find("]" .. eq .. "]", pos, true)
+      local out = s:sub(pos, assert(a, "texto sem fim") - 1)
+      pos = b + 1
+      return out
+    end
+    local minus = take("%-")
+    local num = take("0[xX]%x+") or take("%d+%.?%d*[eE][%+%-]?%d+") or take("%d+%.?%d*") or take("%.%d+")
+    if num then return (minus and -1 or 1) * assert(tonumber(num)) end
+    local word = not minus and take("[%a_]+")
+    if word == "true" then return true end
+    if word == "false" then return false end
+    assert(word == "nil", "nao e um dado")
+  end
+  local out = value(0)
+  skip()
+  assert(pos > #s, "sobrou texto")
+  return out
+end
+local function seconds(v)
+  assert(type(v) == "number" and v >= 0 and v <= 3600, "duracao")
+  return v
+end
 local function bimg(s)
-  local t = textutils.unserialize(s)
+  local t = data(s)
   assert(type(t) == "table" and type(t[1]) == "table", "bimg sem quadros")
   local out = {}
   for i, f in ipairs(t) do
     for _, l in ipairs(f) do assert(type(l) == "table" and type(l[1]) == "string" and type(l[2]) == "string" and type(l[3]) == "string") end
-    out[i] = {lines = f, pal = palette(t.palette or {}, f.palette or {}), secs = #t > 1 and (f.duration or t.secondsPerFrame or 0.05) or 1}
+    out[i] = {lines = f, pal = palette(t.palette or {}, f.palette or {}), secs = #t > 1 and seconds(f.duration or t.secondsPerFrame or 0.05) or 1}
   end
   return out
 end
@@ -193,10 +287,21 @@ local function source(path)
   }
 end
 
+-- video que o CraftOS nao decodifica: vai ao relay, se houver um
+local function movie(path)
+  if fs.getSize(path) > LARGEST then return end
+  local tv = assert(loadfile("/nexus/tv.lua", nil, _ENV))()
+  local relay = tv.find()
+  if relay then return tv.upload(relay, read(path), name(path)) end
+end
 -- toque num item: endereco para abrir, ou nil e a fonte para o player
 function F.open(encoded)
   local path = W.urldecode(encoded)
   if fs.isDir(path) then return path == "" and ROOT or ROOT .. "/" .. enc(path) end
+  if KINDS[ext(path)] == "MP4" and fs.exists(path) then
+    local ok, s = pcall(movie, path)
+    if ok and s then return nil, s end
+  end
   if PLAYS[ext(path)] and fs.exists(path) then
     local ok, s = pcall(source, path)
     if ok then return nil, s end

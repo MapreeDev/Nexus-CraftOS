@@ -33,10 +33,17 @@ f = M.scan([[<iframe src="https://ads.test/b" width="1" height="1"></iframe><ifr
 <iframe src="/player?id=2" allowfullscreen></iframe><iframe data-src="https://v.test/embed/3"></iframe>]], PAGE)
 eq(table.concat(f.frames, " "), "https://site.test/player?id=2 https://v.test/embed/3", "so iframes com cara de player")
 
+-- DASH: the relay plays it, so .mpd addresses and dash sources count
+eq(W.isMedia("https://a.com/v/manifest.mpd?k=1"), true, "mpd is media")
+f = M.scan([[<video><source src="m.mpd" type="application/dash+xml"></video>]], PAGE)
+eq(f.media[1] and f.media[1].url, "https://site.test/ver/m.mpd", "dash source")
+f = M.scan([[<video><source src="a.webm" type="video/webm"><source src="stream?id=1" type="application/dash+xml"></video>]], PAGE)
+eq(f.media[1] and f.media[1].url, "https://site.test/ver/stream?id=1", "dash before webm")
+
 -- siga o iframe ate dois niveis, com o Referer de cada pagina
-local web, asked = {}, {}
+local web, asked, posted = {}, {}, nil
 W.get = function(u, post, referer)
-  asked[#asked + 1] = u .. " <- " .. tostring(referer)
+  asked[#asked + 1], posted = u .. " <- " .. tostring(referer), post or posted
   if not web[u] then return "nada", "text/html", 404, u end
   return web[u], "text/html", 200, u
 end
@@ -55,6 +62,22 @@ eq(none, nil, "tres niveis e demais")
 eq(type(why) == "string" and why:find("script") ~= nil, true, "motivo: " .. tostring(why))
 none, why = M.resolve({frame = "https://fora.test/embed"}, PAGE, yt)
 eq(why and why:find("404") ~= nil, true, "motivo do erro do site: " .. tostring(why))
+-- ha sites que amarram o endereco do video a quem o pediu: o relay se apresenta igual ao navegador
+local function agent(path) local h = assert(io.open(path)) local s = h:read("*a") h:close() return s:match("Mozilla/5%.0 %(compatible; [^)]+%)") end
+eq(agent("relay/src/core/dev/mapree/nexusrelay/Net.java"), agent("src/nexus/webnet.lua"), "mesma identificacao no navegador e no relay")
+-- player do Blogger: a pagina so traz script; o endereco vem do mesmo pedido que o player faz
+local RPC = "https://www.blogger.com/_/BloggerVideoPlayerUi/data/batchexecute?rpcids=WcwnYd&rt=c"
+web[RPC] = [==[)]}'
+
+99
+[["wrb.fr","WcwnYd","[1,null,[[\"https://rr2.googlevideo.com/videoplayback?expire\\u003d17,\\u0026itag\\u003d18\",[18]],[\"https://rr2.googlevideo.com/videoplayback?itag\\u003d22\",[22]]]]",null]]
+]==]
+r = M.resolve({frame = "https://www.blogger.com/video.g?token=AD6v_-x"}, PAGE, yt)
+eq(r and r.url, "https://rr2.googlevideo.com/videoplayback?expire=17,&itag=18", "blogger")
+eq(posted, "f.req=" .. W.urlencode('[[["WcwnYd","[\\"AD6v_-x\\",\\"\\",0]",null,"generic"]]]'), "pedido do blogger")
+web[RPC] = "[[\"wrb.fr\",\"WcwnYd\",null]]"
+none, why = M.resolve({frame = "https://www.blogger.com/video.g?token=x"}, PAGE, yt)
+eq(why and why:find("Blogger") ~= nil, true, "motivo do blogger: " .. tostring(why))
 eq(M.resolve({frame = "https://www.youtube.com/embed/abcdefghijk"}, PAGE, yt).id, "abcdefghijk", "youtube pelo caminho de sempre")
 eq(M.resolve({url = "https://cdn.test/a.mp4"}, PAGE, yt).ref, PAGE, "video da propria pagina")
 
@@ -79,5 +102,33 @@ p:update(el("html", {}, el("video", {})))
 eq(p:first() and p:first().url, "https://cdn.test/og.mp4", "player sem src usa o que a pagina declara")
 p:update(el("html", {}))
 eq(p:first() and p:first().url, "https://cdn.test/og.mp4", "sem elemento: botao solto")
+
+-- addresses the page itself asked for (fetch/XHR)
+local pg = {}
+eq(M.saw(pg, "https://cdn.test/ad.mp4", PAGE), true, "new address")
+eq(M.saw(pg, "https://cdn.test/ad.mp4", PAGE), nil, "same address again")
+M.saw(pg, "https://cdn.test/live/master.m3u8?t=1", PAGE)
+M.saw(pg, "https://cdn.test/live/v1.m3u8", PAGE)
+pg.media:update(el("html", {}))
+eq(pg.media:first() and pg.media:first().url, "https://cdn.test/live/master.m3u8?t=1", "loose button: the first playlist wins over mp4")
+pg.media:update(el("html", {}, el("video", {src = "blob:https://site.test/1"})))
+eq(pg.media:first() and pg.media:first().url, "https://cdn.test/live/master.m3u8?t=1", "video fed by the script")
+pg.media:update(el("html", {}, el("video", {src = "own.mp4"})))
+eq(pg.media:first().url, "https://site.test/ver/own.mp4", "the element's own src comes first")
+for i = 1, 20 do M.saw(pg, "https://cdn.test/" .. i .. ".mp4", PAGE) end
+eq(#pg.media.seen, 8, "bounded")
+
+-- players built by script
+web["https://p4.test/player"] = [[<div id=p></div><script>jwplayer("p").setup({file:"https:\/\/cdn.test\/hls\/a.m3u8?k=1"})</script>]]
+local r4 = M.resolve({frame = "https://p4.test/player"}, PAGE, yt)
+eq(r4 and r4.url, "https://cdn.test/hls/a.m3u8?k=1", "address written in the player's script")
+eq(r4 and r4.ref, "https://p4.test/player", "its referer")
+web["https://p4.test/player"] = [[<script>var src = '/v/b.mpd'; start(src)</script>]]
+r4 = M.resolve({frame = "https://p4.test/player"}, PAGE, yt)
+eq(r4 and r4.url, "https://p4.test/v/b.mpd", "relative address in a script")
+web["https://p4.test/player"] = [[<script src="/app.js"></script><p>".mp4" "video/mp4"]]
+r4 = M.resolve({frame = "https://p4.test/player"}, PAGE, yt)
+eq(r4 and r4.open, "https://p4.test/player", "nothing written: open the player page so its scripts run")
+eq(r4 and r4.ref, PAGE, "with the embedding page as referer")
 
 print(fails == 0 and "MEDIA OK" or ("MEDIA " .. fails .. " falhas"))

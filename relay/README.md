@@ -21,17 +21,27 @@ local id = nexus_relay.request("/ok")
 local _, n, status, body = os.pullEvent("nexus_relay_response")
 ```
 
-Pedidos: `/ok`, `/home`, `/search?q=`, `/open?v=ID&s=LxA,...&t=s` (YouTube), `/open?u=URL&r=PAGINA&s=...&t=s` (vídeo de um site), `/c/<sid>/<n>`, `/close/<sid>`. No máximo 8 pedidos em andamento por computador e 4 vídeos ao mesmo tempo no servidor.
+Pedidos: `/ok`, `/home`, `/search?q=`, `/open?v=ID&s=LxA,...&t=s` (YouTube), `/open?u=URL&r=PAGINA&s=...&t=s` (vídeo de um site), `/c/<sid>/<n>`, `/close/<sid>`; vídeo do disco: `/up?size=N`, `/up/<id>?at=POSIÇÃO` (o pedaço vai como segundo argumento; por HTTP, no corpo de um POST) e `/open?f=<id>&s=...`. No máximo 8 pedidos em andamento por computador e 4 vídeos ao mesmo tempo no servidor.
 
 ## Vídeos de outros sites
 
 Arquivo (MP4 H.264+AAC, WebM, TS...) ou HLS (`.m3u8`: lista mestre, segmentos TS e fMP4, som separado, AES-128 com chave por URL). Lê em fluxo: só o que falta para tocar, a partir do ponto pedido.
 
+HLS ao vivo (lista sem `#EXT-X-ENDLIST`): entra nos três últimos segmentos, relê a lista e acompanha a borda; o player mostra "ao vivo", sem tempo nem avanço, e voltar de uma pausa vai para a borda. Termina no `ENDLIST`, depois de 20 s (ou 3 segmentos) sem novidade, ou em 6 horas.
+
+DASH (`.mpd`): one period, with `SegmentTemplate` (`$Number$` or `$Time$`, with or without `SegmentTimeline`), `SegmentList` or one file per `BaseURL`, audio in a separate set. Not supported: DRM (`ContentProtection`), live (`type="dynamic"`), several periods. The manifest is parsed with DTDs disabled and capped at 2 MB and 5000 segments.
+
+The browser also offers "Tocar vídeo" for media addresses the page requests by itself (fetch/XHR) and for addresses written in an iframe player's scripts. When nothing is written down, the player page is opened (with the embedding page as referer) so its scripts run. DRM, captchas, logins and site blocks are not worked around.
+
 Quem escolhe o endereço é o jogador, então toda a rede passa pelo `Net.java` (o FFmpeg não abre conexão nem arquivo): só `http`/`https`; o nome é resolvido uma vez, todos os IPs têm de ser públicos (nada de loopback, rede privada, link-local, metadados de nuvem, IPv6 equivalente) e a conexão vai para o IP conferido; cada redirecionamento, segmento, chave e trecho inicial passa pela mesma regra. Tetos: 5 redirecionamentos, 30 s para abrir, 2 GB, 6 horas, 1080p, lista de 2 MB.
 
-Não toca: DRM (SAMPLE-AES, Widevine, FairPlay, MP4 cifrado), transmissão ao vivo, o que exige login, captcha ou verificação de robô, e player que monta o vídeo por script (MSE). Nada disso é contornado.
+Não toca: DRM (SAMPLE-AES, Widevine, FairPlay, MP4 cifrado), o que exige login, captcha ou verificação de robô, e player que monta o vídeo por script (MSE). Nada disso é contornado.
 
 A conversão roda num processo Java filho, criado no primeiro pedido: `-Xmx320m`, prioridade baixa, sai após 5 minutos parado e junto com o servidor (a entrada dele fecha).
+
+## Vídeo do disco do computador
+
+No explorador de arquivos, tocar num MP4, WebM, MOV, MKV ou M4V manda o arquivo ao relay em pedaços de 64 KB e toca como qualquer outro. Até 8 MB por arquivo; o relay guarda na memória no máximo 4 envios e 16 MB ao todo (o usado há mais tempo sai para o novo entrar) por até 5 minutos parado, e o computador manda de novo se precisar. Só arquivo que o FFmpeg reconhece como vídeo: listas (`.m3u8`, concat) enviadas assim são recusadas, sem abrir nada na rede nem no disco do servidor.
 
 ## Túnel: servidor do jogo aberto para fora
 
@@ -88,15 +98,28 @@ WAD: o relay não baixa nada. Use o [Freedoom](https://github.com/freedoom/freed
 | Enter, Y, N | confirmar |
 | Backspace | menu (o CC: Tweaked não entrega o Esc: ele fecha a tela do computador) |
 | Tab | mapa |
+| M | desligar e religar a música |
 | Q segurado, ou Ctrl+T | sair |
 
 Com o Ctrl apertado, prefira as setas: segurar Ctrl+S desliga o computador e Ctrl+R reinicia (é do CC: Tweaked). No monitor, o toque vale por área, numa grade de 3x3: Esc, frente, Enter; virar, atirar, virar; usar, trás, próxima arma.
 
-A imagem sai em 4:3 (num monitor de 164x52, 104x52 letras), com 15 cores da cena mais o preto, até 20 quadros por segundo. Tem os efeitos sonoros, sem música. Jogo salvo dura só a partida. A partida fecha quando o programa sai, o computador é desligado ou fica 15 s sem pedir quadro; uma por computador, e um computador não vê nem controla a de outro (sem o mod, o id é o que o computador declara).
+A imagem sai em 4:3 (num monitor de 164x52, 104x52 letras), com 15 cores da cena mais o preto, até 20 quadros por segundo. Em telas com menos de 30 linhas (a do computador, 51x19), onde o placar e os menus da imagem não se leem, o placar vira uma linha de texto (vida, armadura, munição) no lugar da barra, e o menu aparece escrito por cima da imagem (aí são 14 cores da cena, o branco e o preto). Tem os efeitos sonoros e a música (MIDI ou MUS do WAD, tocada com os instrumentos `GENMIDI` dele por um sintetizador FM próprio em Java, aproximação da placa AdLib); o volume de cada um também muda no menu do jogo. A partida fecha quando o programa sai, o computador é desligado ou fica 15 s sem pedir quadro; uma por computador, e um computador não vê nem controla a de outro (sem o mod, o id é o que o computador declara).
 
-Medido com Freedoom 0.13.0 na E1M1, monitor 164x52 e computador ao mesmo tempo: 26% de um núcleo, cerca de 240 MB de memória do processo (`doom.memory=64` também funciona), 21 quadros por segundo girando, 20 a 50 ms da tecla ao quadro na mesma máquina.
+**Jogo salvo** (só com o mod): fica na pasta `nexus-relay-doom-saves/NOME_DO_WAD/ID_DO_COMPUTADOR/`, onde o Java foi iniciado, e volta depois de fechar e de reiniciar o servidor. O id é o que o servidor do jogo informa; pelo HTTP, sem o mod, o id é só o que o computador declara, então nada é guardado nem lido. São os 6 espaços do menu, até 1 MiB cada, gravados inteiros ou nada, para no máximo 128 computadores (depois disso o log avisa e o jogo daquele computador dura só a partida). O nome vem preenchido com o mapa (o teclado mapeado não escreve): no menu, Salvar, escolha o espaço e aperte Enter duas vezes. Ids recomeçam num mundo novo: apague a pasta se trocar de mundo.
+
+Medido com Freedoom 0.13.0 na E1M1, monitor 164x52 e computador ao mesmo tempo, com música: cerca de 30% de um núcleo (a síntese sozinha, menos de 1%), cerca de 240 MB de memória do processo (`doom.memory=64` também funciona), 21 quadros por segundo girando, 20 a 50 ms da tecla ao quadro na mesma máquina.
 
 **Por que um jar à parte:** um erro ou estouro de memória do jogo não derruba o servidor, e o mod não cresce para quem não usa. O motor é o [doomgeneric](https://github.com/ozkl/doomgeneric) (código do Doom, GPL) compilado para WebAssembly e rodado pelo [Chicory](https://github.com/dylibso/chicory) (Java puro, Apache-2.0): sem código nativo e sem AWT. O código dele não está neste repositório: `doom/build.sh` baixa as versões fixadas em `doom/deps.txt` (conferindo o SHA-256), junta a adaptação de `doom/c` e `doom/java` (GPL-3.0-or-later, `doom/LICENSE`) e gera `doom/build/nexus-doom.jar` e `nexus-doom-sources.jar`, os dois publicados na release. Precisa de Linux x86_64 (o compilador wasi-sdk, cerca de 200 MB); o jar gerado roda em qualquer plataforma.
+
+## DNS da rede do jogo (só no mod)
+
+Global `nexus_dns`, um registro para o servidor inteiro (o Nexus usa em `nome.local`):
+
+- `register(nome, porta)`, `unregister(nome)`, `down(nome)` (fora do ar, mantendo a posse), `lookup(nome)`, `list()`.
+- Recusa: `nil, código, motivo` (`EINVAL`, `EEXIST`, `EACCES`, `ENOSPC`, `ENOTFOUND`).
+- O dono é o id do computador que chamou, dado pelo jogo. Computador desligado fica fora do ar.
+- Guardado em `nexus-relay-dns.txt`, na pasta do servidor (não no mundo: apague ao trocar de mundo, porque os ids recomeçam).
+- Limites: 8 nomes por computador, 512 no total; nome fora do ar há 30 dias é solto.
 
 ## Jogadores (só no mod)
 

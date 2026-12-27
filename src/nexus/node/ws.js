@@ -77,7 +77,7 @@ class WebSocketServer extends EventEmitter {
     this._server = server;
     const attach = () => {
       if (this._closed) return;
-      native.upgrade(server.address().port, (conn, path, headers, from) => this._accept(conn, path, headers, from));
+      native.upgrade(server.address().port, (conn, path, headers, from, player) => this._accept(conn, path, headers, from, player));
       this.emit('listening');
     };
     server.on('listening', attach);
@@ -85,7 +85,7 @@ class WebSocketServer extends EventEmitter {
     if (this._own) server.listen(this.options.port, cb);
     else if (cb) this.once('listening', cb);
   }
-  _accept(conn, path, headers, from) {
+  _accept(conn, path, headers, from, player) {
     if (this.options.path && path.split('?')[0] !== this.options.path) return false;
     const ws = new Peer();
     ws._conn = conn;
@@ -106,7 +106,7 @@ class WebSocketServer extends EventEmitter {
     });
     this.clients.add(ws);
     const req = new http.IncomingMessage(headers, null);
-    Object.assign(req, { method: 'GET', url: path, socket: { remoteAddress: from } });
+    Object.assign(req, { method: 'GET', url: path, socket: { remoteAddress: from, player } });
     process.nextTick(() => this.emit('connection', ws, req));
     return true;
   }

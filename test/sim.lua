@@ -4,7 +4,7 @@ if not bit32 then
   local ok, b = pcall(require, "bit")
   if ok then
     bit32 = {}
-    for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift"} do bit32[k] = function(...) return b[k](...) % 4294967296 end end
+    for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift", "ror"} do bit32[k == "ror" and "rrotate" or k] = function(...) return b[k](...) % 4294967296 end end
   end
 end
 unpack=table.unpack or unpack table.unpack=unpack
@@ -12,7 +12,7 @@ colors=setmetatable({black=32768,white=1},{__index=function() return 1 end})
 keys=setmetatable({},{__index=function(t,k) return k end})
 Q={} local function q(...) Q[#Q+1]={...} end
 local clk=os.clock
-os.queueEvent=q os.epoch=function() return clk()*1000 end os.startTimer=function() q("timer",#Q+9000) return Q[#Q][2] end os.cancelTimer=function() end
+local event=dofile("test/event.lua") os.queueEvent=function(...) q(event(...)) end os.epoch=function() return clk()*1000 end os.startTimer=function() q("timer",#Q+9000) return Q[#Q][2] end os.cancelTimer=function() end
 os.pullEvent=function(f) while true do local e={coroutine.yield()} if e[1]=="terminate" then error("Terminated",0) end if not f or e[1]==f then return unpack(e) end end end
 sleep=function() end
 local function mk(w,h) local t={rows={},pal={},cx=1,cy=1} t.getSize=function() return t.w,t.h end t.w,t.h=w,h

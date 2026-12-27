@@ -21,7 +21,10 @@ local pages = {
   ["https://site.test/frame"] = [[<title>Frame</title><p>aqui<iframe src="/player" allowfullscreen width=320 height=96></iframe>]],
   ["https://site.test/player"] = [[<video><source src="/hls/a.m3u8" type="application/vnd.apple.mpegurl"></video>]],
   ["https://site.test/nada"] = [[<title>Nada</title><p>aqui<iframe src="/vazio" allowfullscreen width=320 height=96></iframe>]],
-  ["https://site.test/vazio"] = [[<script>montar()</script>]],
+  ["https://site.test/vazio"] = [[<p>nada aqui]],
+  ["https://site.test/pede"] = [[<title>Pede</title><p>lista<script>fetch('/hls/pedida.m3u8')</script>]],
+  ["https://site.test/fora"] = [[<title>Fora</title><p>aqui<iframe src="/montado" allowfullscreen width=320 height=96></iframe>]],
+  ["https://site.test/montado"] = [[<title>Montado</title><p>dentro<script>var x = new XMLHttpRequest(); x.open('GET', '/v/montado.' + 'mpd'); x.send()</script>]],
   ["https://site.test/js"] = [[<title>JS</title><div id=c></div><script>var v = document.createElement('video'); v.width = 320; v.height = 96; v.src = '/js.mp4'; document.getElementById('c').appendChild(v)</script>]],
 }
 local fetched = {}
@@ -40,14 +43,14 @@ http.request = function(o)
 end
 -- o relay (mod): 30 s de video preto com som
 local REL, sizes = {}, {}
-local refuse
+local refuse, live
 nexus_relay = {request = function(path)
   REL[#REL + 1] = path
   local id, body, code = #REL, "ok", 200
   if path:find("^/open") then
     sizes = {}
     for w, h in path:match("&s=([%dx,]+)"):gmatch("(%d+)x(%d+)") do sizes[#sizes + 1] = w * h * 3 end
-    body = "abc 30 2\nFilme"
+    body = live and "abc 0 2 vivo\nCanal" or "abc 30 2\nFilme"
     if refuse then code, body = 502, refuse end
   elseif path:find("^/c/") then
     local head, parts = {40, 20, 40, 12000}, {string.rep("\0", 12000)}
@@ -155,6 +158,21 @@ browse(function()
   typed("https://site.test/nada")
   touch("Tocar v\237deo")
   see("monta por script", "motivo em uma linha")
+  -- the address the page asked for by itself
+  typed("https://site.test/pede")
+  touch("Tocar v\237deo")
+  see("Filme")
+  eq(last("/open?"):match("^/open%?u=([^&]*)"), "https%3A%2F%2Fsite.test%2Fhls%2Fpedida.m3u8", "requested playlist")
+  send({"key", "backspace"})
+  -- player mounted by script inside an iframe: the browser opens it and runs it
+  typed("https://site.test/fora")
+  touch("Tocar v\237deo")
+  see("dentro", "player page opened")
+  touch("Tocar v\237deo")
+  see("Filme")
+  eq(last("/open?"):match("^/open%?u=([^&]*)"), "https%3A%2F%2Fsite.test%2Fv%2Fmontado.mpd", "request inside the player")
+  eq(last("/open?"):match("&r=([^&]*)"), "https%3A%2F%2Fsite.test%2Fmontado", "referer is the player")
+  send({"key", "backspace"})
   -- recusa do relay: aparece no player e fica na barra ao voltar
   refuse = "Este v\237deo tem DRM"
   typed("https://site.test/topo")
@@ -179,6 +197,12 @@ browse(function()
   typed("play gatos")
   see("ok")
   eq(last("/search"), "/search?q=gatos", "play com texto vira busca no YouTube")
+  for from, to in pairs{["channel/UCBR8-60-B28hp2BmDPdntcQ"] = "/list?c=channel/UCBR8-60-B28hp2BmDPdntcQ", ["@canal.x/videos?a=1"] = "/list?c=@canal.x",
+    ["c/nome"] = "/list?c=c/nome", ["user/nome/featured"] = "/list?c=user/nome", ["playlist?list=PL123456789012"] = "/list?p=PL123456789012"} do
+    typed("https://www.youtube.com/" .. from)
+    see("ok")
+    eq(last("/list"), to, from)
+  end
 end)
 
 browse(function()
@@ -207,6 +231,28 @@ browse(function()
   send({"mouse_click", 1, 2, 1})
   touch("LISTA")
   eq(find(PC, "musica"), nil, "nao listou o disco: " .. dump())
+end)
+
+-- transmissao ao vivo: sem tempo nem avanco; pausar e voltar vai para a borda
+browse(function()
+  live = true
+  typed("play site.test/canal.m3u8")
+  see("Canal", "player ao vivo")
+  see("ao vivo", "marcado")
+  local low = PC.rows[PC.h][1]
+  eq(low:find("<<", 1, true) or low:find("%d:%d%d"), nil, "sem avanco nem relogio: " .. low)
+  local function opens() local n = 0 for _, p in ipairs(REL) do if p:find("^/open") then n = n + 1 end end return n end
+  local n = opens()
+  send({"key", "right"}, {"key", "left"})
+  send({"mouse_click", 1, 7, PC.h}) -- onde ficava o avanco: agora pausa
+  eq(opens(), n, "avancou na transmissao")
+  see("pausado")
+  send({"key", "space"})
+  for _ = 1, 3 do send({"nada"}) end
+  eq(opens(), n + 1, "voltar da pausa reabre na borda")
+  eq(last("/open?"):match("&t=(%d+)"), "0", "sem posicao")
+  send({"key", "backspace"})
+  live = nil
 end)
 print = show
 print(fails == 0 and "PLAYER OK" or ("PLAYER " .. fails .. " falhas"))
