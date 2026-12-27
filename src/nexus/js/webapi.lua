@@ -295,6 +295,35 @@ return {performance: p}
 ]==])
 
 -- ===== erros e imagem =====
+-- AudioContext so com o que toca notas; quem faz o som e o hospedeiro (__tone e __audible, de sound.lua)
+lazy({"AudioContext", "webkitAudioContext"}, [==[
+var born = Date.now();
+class AudioContext {
+  constructor(){ this.destination = {}; this._closed = false }
+  get currentTime(){ return (Date.now() - born) / 1000 }
+  get state(){ return this._closed ? 'closed' : g.__audible() ? 'running' : 'suspended' }
+  resume(){ return Promise.resolve() }
+  close(){ this._closed = true; return Promise.resolve() }
+  createOscillator(){
+    var ctx = this, to = null, timer;
+    var frequency = {value: 440, setValueAtTime: function(v){ this.value = v; return this }};
+    return {type: 'sine', frequency: frequency,
+      connect: function(d){ to = d; return d }, disconnect: function(){ to = null },
+      start: function(when){
+        var osc = this, wait = (when || 0) - ctx.currentTime;
+        function play(){ if (to === ctx.destination && !ctx._closed) g.__tone(+frequency.value, String(osc.type)) }
+        if (wait > 0) timer = setTimeout(play, wait * 1000); else play() },
+      stop: function(when){ if (!(when > ctx.currentTime)) clearTimeout(timer) }};
+  }
+}
+return {AudioContext: AudioContext, webkitAudioContext: AudioContext}
+]==])
+lazy({"nexus"}, [==[
+var ask = g.__ticket;
+return !ask ? {} : {nexus: {ticket: function(challenge){
+  return new Promise(function(ok, fail){
+    ask(challenge, function(why, ticket){ if (why === null) ok(ticket); else fail(new Error(why)) }) }) }}}
+]==])
 lazy({"DOMException", "reportError", "Image"}, [==[
 var codes = {IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5, NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12, InvalidModificationError: 13, NamespaceError: 14, InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18, NetworkError: 19, AbortError: 20, URLMismatchError: 21, QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25};
 class DOMException extends Error {

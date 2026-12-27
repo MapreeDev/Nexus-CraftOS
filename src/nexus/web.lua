@@ -6,6 +6,7 @@ local http = net.wrap(http)
 local W = assert(loadfile(DIR .. "/webnet.lua", nil, _ENV))(http)
 local E = assert(loadfile(DIR .. "/engine/init.lua", nil, _ENV))(DIR .. "/engine")
 local tv = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()
+local sound = assert(loadfile(DIR .. "/sound.lua", nil, _ENV))()
 local native = term.current()
 local floor, max, min = math.floor, math.max, math.min
 
@@ -98,6 +99,7 @@ end
 
 -- ===== estado =====
 local views = {}                       -- telas: {t=, w=, h=, touch=nome}
+local identity = assert(loadfile(DIR .. "/identity.lua", nil, _ENV))(DIR, function() return views end)
 local url, status = "local/home", ""
 local key = url                        -- chave da pagina atual em "saved"
 local parsed                           -- pagina lida (serve para redesenhar em outro tamanho)
@@ -202,6 +204,7 @@ local function body(v)
   if not pg then
     for y = 2, v.h - 1 do line(v, y, "", v.light or "0", v.dark or "f") end
     F.draw(v)
+    identity.draw(v)
     return
   end
   local side = max(0, floor((v.w - pg.w) / 2))
@@ -221,6 +224,7 @@ local function body(v)
   end
   F.draw(v)
   if pg.media then pg.media:draw(v, pg, nav.boxes(pg)) end
+  identity.draw(v)
 end
 local function onAll(fn) for _, v in ipairs(views) do pcall(fn, v) end end
 local function drawAll() if video then return end onAll(function(v) v.t.setCursorBlink(false) v.strip = nil if not v.page then setPalette(v) end body(v) chrome(v) end) end
@@ -797,6 +801,20 @@ local function boot(s)
   s.D = D
   D.flatten = E.S.flatten
   guard(function() assert(loadfile(DIR .. "/js/webapi.lua", nil, _ENV))()(R, D) end)
+  R.hidden(R.global, "__audible", R.FN(function() return sound.active(s) end, "__audible", 0))
+  -- window.nexus.ticket so existe em pagina da rede do jogo, e o servidor do bilhete e o do endereco
+  local server = net.parse(s.url)
+  if server then
+    R.hidden(R.global, "__ticket", R.FN(function(_, challenge, done)
+      local function finish(ticket, why)
+        s.tasks[#s.tasks + 1] = function() R.call(done, nil, why or R.NULL, ticket) R.jobs() end
+        os.queueEvent("web_js")
+      end
+      if type(challenge) ~= "string" or #challenge > 64 then return finish(nil, "desafio invalido") end
+      identity.request(s, server, challenge, finish)
+    end, "__ticket", 2))
+  end
+  R.hidden(R.global, "__tone", R.FN(function(_, f, kind) sound.play(s, R.TN(f), R.TOS(kind)) end, "__tone", 2))
   s.sockets = {}
   guard(function()
     assert(loadfile(DIR .. "/websocket.lua", nil, _ENV))()(R, function(u, protocols, on)
@@ -1038,6 +1056,7 @@ function go(u, keep, cached, post, k)
   -- o resultado de um POST tem chave propria: voltar e recarregar nunca reenviam
   url, key = u, k or post and u .. "\1" .. gen or u
   hover, active = nil, nil
+  identity.cancel()
   for _, c in ipairs(js and js.sockets or {}) do c:close(1001) end
   js = nil -- scripts, timers e pedidos da pagina anterior morrem aqui
   start({url = u, key = key, cached = cached, post = post})
@@ -1352,7 +1371,11 @@ local function ui()
     local e = {os.pullEvent()}
     local k, main = e[1], views[#views]
     if (k == "key" or k == "key_up") and (e[2] == keys.leftCtrl or e[2] == keys.rightCtrl) then ctrl = k == "key" end
-    if versionReply(e) or k == "timer" and nav.timer(e[2]) then -- aviso de versao nova; link segurado pelo script
+    local asked = identity.event(e) -- o aviso de identidade usa a entrada antes da pagina
+    -- gesto na pagina (nao nas barras do navegador): libera o som dela
+    if not asked and js and (k == "char" or k == "key" or (k == "mouse_click" or k == "monitor_touch") and e[4] > 1) then sound.gesture(js) end
+    if asked then
+    elseif versionReply(e) or k == "timer" and nav.timer(e[2]) then -- aviso de versao nova; link segurado pelo script
     elseif ctrl and k == "key" and ZKEY[e[2]] then zoom(views[1], ZKEY[e[2]])
     elseif F.event(e) then -- o campo com foco ou a barra usou
     elseif k == "char" or k == "paste" then F.open(e[2])
@@ -1402,7 +1425,8 @@ drawAll()
 local arg1 = table.concat({...}, " ")
 url = arg1 ~= "" and address(arg1) or "local/home"
 go(url, true)
-local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run)
+local function asker() identity.run(function() return js end, body) end
+local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker)
 for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end

@@ -10,9 +10,9 @@ craftos.once = function (name, f) {
 
 // jogadores (players.lua, so com o nexus-relay rodando como mod)
 const players = new EventEmitter();
-for (const name of ['list', 'using', 'near']) {
-  players[name] = arg => new Promise((resolve, reject) => {
-    native.players(name, arg, (why, value) => why ? reject(Object.assign(new Error(why), { code: 'ENOPLAYERS' })) : resolve(value));
+for (const name of ['list', 'using', 'near', 'ticket', 'redeem']) {
+  players[name] = (a, b) => new Promise((resolve, reject) => {
+    native.players(name, a, b, (why, value) => why ? reject(Object.assign(new Error(why), { code: 'ENOPLAYERS' })) : resolve(value));
   });
 }
 // o primeiro ouvinte carrega o players.lua, que e quem faz os avisos chegarem

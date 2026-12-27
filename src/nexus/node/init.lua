@@ -516,13 +516,13 @@ native = obj{
     bridge = make(target)
     bridge.target = target
   end),
-  players = fn(function(name, arg, cb)
+  players = fn(function(name, a, b, cb)
     hold(1)
     spawn(function()
       local ok, value, why = pcall(function()
         players = players or assert(loadfile(DIR .. "/players.lua", nil, env))()
         if not name then return true end
-        return players[name](tonumber(arg))
+        return players[name](a, b) -- players.lua confere os tipos
       end)
       hold(-1)
       if not cb then return end
@@ -581,6 +581,7 @@ native = obj{
       local link = obj{
         send = fn(function(data, binary) return conn:send(R.T(binary) and bytes(data) or R.TOS(data), R.T(binary)) end),
         close = fn(function(c, reason) conn:close(tonumber(c), type(reason) == "string" and reason or nil) end),
+        terminate = fn(function() conn:terminate() end),
         on = fn(function(h) handlers = h end),
       }
       conn.on = {

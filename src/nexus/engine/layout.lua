@@ -693,7 +693,7 @@ end
 local function band(fc, y, h, x1, x2)
   local nxt
   for _, f in ipairs(fc) do
-    if f.y < y + h and f.y + f.h > y then
+    if f.y < y + h and f.y + f.h > y + 1e-6 then -- a folga evita repetir o mesmo flutuante por arredondamento
       if f.left then x1 = max(x1, f.x + f.w) else x2 = min(x2, f.x) end
       if not nxt or f.y + f.h < nxt then nxt = f.y + f.h end
     end

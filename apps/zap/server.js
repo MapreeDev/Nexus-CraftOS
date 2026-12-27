@@ -128,6 +128,23 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     ready(s, token, count(last) ? last : 0);
   }
 
+  // um token para a pagina voltar sem provar de novo quem e
+  const secret = () => {
+    let s = '';
+    while (s.length < 24) s += ABC[Math.floor(random() * ABC.length)];
+    return s;
+  };
+  // uuid e nome vem sempre do jogo (codigo na tela do servidor ou bilhete)
+  function login(s, who, last) {
+    const u = user(who.uuid);
+    if (!u) return fail(s, 'full');
+    u.name = who.name;
+    const token = secret();
+    u.tok = u.tok.concat(token).slice(-MAXTOKENS);
+    save();
+    enter(s, who.uuid, token, last);
+  }
+
   // ===== chamada: so toque e texto ao vivo, nada vai para o disco =====
   const calls = new Set();
   const callOf = uuid => Array.from(calls).find(c => c.a === uuid || c.b === uuid);
@@ -154,7 +171,21 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
   const anonymous = {
     hello(s, m) {
       const found = typeof m.token === 'string' && Object.keys(db.users).find(u => db.users[u].tok.includes(m.token));
-      if (found) enter(s, found, m.token, m.after); else to(s, { t: 'auth' });
+      if (found) return enter(s, found, m.token, m.after);
+      s.challenge = secret();
+      to(s, { t: 'auth', challenge: s.challenge });
+    },
+    // bilhete do jogo (players.ticket): prova quem estava com a tela do computador `from` aberta
+    ticket(s, m) {
+      const challenge = s.challenge;
+      s.challenge = null;
+      if (!challenge || typeof m.ticket !== 'string' || m.ticket.length > 64) return fail(s, 'ticket');
+      players.redeem(m.ticket).then(who => {
+        if (!sockets.has(s) || s.uuid) return;
+        // o rednet deixa mentir o remetente: ao menos tem de bater com o computador do bilhete
+        if (who.challenge !== challenge || 'pc' + who.from !== s.from) return fail(s, 'ticket');
+        login(s, who, m.after);
+      }).catch(() => fail(s, 'ticket'));
     },
     link(s, m) {
       const p = pending;
@@ -164,14 +195,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
         return fail(s, 'badcode');
       }
       pending = null;
-      const u = user(p.uuid);
-      if (!u) return fail(s, 'full');
-      u.name = p.name;
-      let token = '';
-      while (token.length < 24) token += ABC[Math.floor(random() * ABC.length)];
-      u.tok = u.tok.concat(token).slice(-MAXTOKENS);
-      save();
-      enter(s, p.uuid, token, m.after);
+      login(s, p, m.after);
     },
   };
   const commands = {
@@ -287,7 +311,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     res.writeHead(200, { 'Content-Type': page[1] + '; charset=utf-8' });
     res.end(fs.readFileSync(path.join(__dirname, page[0])));
   });
-  new WebSocketServer({ server, maxPayload: 8192 }).on('connection', s => {
+  new WebSocketServer({ server, maxPayload: 8192 }).on('connection', (s, req) => {
     if (sockets.size >= MAXSOCKETS) {
       const idle = Array.from(sockets).find(x => !x.uuid);
       if (!idle) return s.close();
@@ -295,6 +319,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
       idle.close();
     }
     sockets.add(s);
+    s.from = req.socket.remoteAddress; // "pcN", como o rednet declarou
     s.on('error', () => s.terminate());
     s.on('message', data => {
       try { receive(s, data); } catch (e) { log('Zap: ' + (e.stack || e)); }

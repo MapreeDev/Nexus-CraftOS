@@ -5,7 +5,7 @@
   var outbox = [], flying = false, serial = 0, run = Math.random().toString(36).slice(2, 8);
   var view = 'auth', open = null, picks = {}, typingAt = -1e9, typingTimer, call = null, ringTimer;
   var ERRORS = { badcode: 'código errado ou vencido: reabra a tela do servidor', full: 'servidor lotado',
-    disk: 'o servidor não conseguiu gravar', to: 'destinatário inválido', bad: 'mensagem recusada' };
+    disk: 'o servidor não conseguiu gravar', ticket: 'não deu para confirmar quem você é: use o código', to: 'destinatário inválido', bad: 'mensagem recusada' };
 
   // todo texto de fora entra por textContent: nada vira HTML
   function el(tag, cls, text) {
@@ -113,10 +113,21 @@
   }
 
   // ===== chamada =====
+  var audio;
+  function beep(frequency, wait) {
+    var o = audio.createOscillator(), at = audio.currentTime + wait;
+    o.frequency.value = frequency;
+    o.connect(audio.destination);
+    o.start(at);
+    o.stop(at + 0.2);
+  }
   function ring() {
-    var note = window.nexus && window.nexus.note;
-    // speaker: so toca se o navegador oferecer window.nexus.note
-    if (note) window.nexus.note('bell', 3, 12);
+    // o navegador so deixa sair som depois de um toque na pagina; a tela pisca de qualquer jeito
+    if (window.AudioContext) {
+      audio = audio || new AudioContext();
+      beep(740, 0);
+      beep(587, 0.25);
+    }
     $('who').className = $('who').className === 'bar' ? 'bar flash' : 'bar';
   }
   function startCall(who, state) {
@@ -146,7 +157,12 @@
 
   var on = {
     // vinculo novo (talvez de outra pessoa): nada do anterior sobrevive
-    auth: function () {
+    auth: function (m) {
+      // com o bilhete do jogo o navegador pergunta e entra; sem ele, fica o código
+      var socket = ws;
+      if (window.nexus && m.challenge) window.nexus.ticket(m.challenge).then(function (ticket) {
+        if (ws === socket && !me) send({ t: 'ticket', ticket: ticket, after: 0 });
+      }).catch(function () {});
       token = me = open = null; ready = flying = false;
       convs = {}; msgs = []; outbox = []; people = []; last = 0;
       fill($('convs'), []); drawChat();

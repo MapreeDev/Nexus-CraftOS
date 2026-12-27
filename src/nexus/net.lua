@@ -155,6 +155,13 @@ function Conn:close(code, reason)
   push(self, {t = "c", code = self.mine.code, reason = self.mine.reason})
 end
 
+-- derruba sem aperto de maos: o outro lado recebe um reset
+function Conn:terminate()
+  if self.done then return end
+  control(self.peer, "r", self.id, self.side, {code = "ECONNRESET"})
+  abort(self, 1006)
+end
+
 local function newConn(peer, id, side, on)
   local c = setmetatable({peer = peer, id = id, side = side, on = on, state = "connecting", key = peer .. ":" .. id .. ":" .. side,
     queue = {}, queued = 0, head = 1, tail = 0, unacked = {}, seq = 0, got = 0, ahead = {}, parts = {}, size = 0,

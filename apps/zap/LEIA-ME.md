@@ -6,21 +6,23 @@ Mensageiro para os jogadores do servidor: conversa direta e em grupo, não lidas
 
 No computador do servidor (com o mod `nexus-relay` no jogo): `node /zap/server.js [porta]` (padrão 80). Nos outros, abra `http://pcID:porta` no Nexus.
 
-Para entrar, a página pede um código. Vá até o computador do servidor, abra a tela dele e leia o código que aparece. Ele vale 2 minutos, uma vez, e só sai quando há uma única pessoa com a tela aberta.
+## Entrar
+
+- **Com bilhete** (mod com `players.ticket`/`redeem`): o navegador pergunta "Entrar em pc1 como Fulano?" e, aprovado, pronto. Só a tela do computador aceita, por clique.
+- **Com código** (sem bilhete ou recusado): abra a tela do computador do servidor e digite na página o código que aparece. Vale 2 minutos, uma vez, e só sai com uma única pessoa na tela.
 
 ## O que a identidade garante, e o que não
 
-Garante: o servidor nunca acredita no cliente. O nome vem de `players.using()` no próprio computador do servidor, onde o jogo confere quem está ali.
+Garante: o servidor nunca acredita no cliente. O nome vem do jogo, pelo bilhete (preso ao computador de quem entra, ao computador do servidor e a um desafio de uso único) ou por `players.using()` no próprio computador do servidor. A página não escolhe o servidor do bilhete.
 
 Não garante:
 - O vínculo fica na página (até fechar o navegador). Quem usar aquele computador com ela aberta fala em seu nome.
+- O bilhete prova que você estava com a tela daquele computador, não que o programa dele é honesto.
 - Quem você convencer (dando o código) entra como você.
-- O rednet não é cifrado e o número do remetente pode ser forjado: um computador mal-intencionado na rede pode ler mensagens e o token.
+- O rednet não é cifrado e o número do remetente pode ser forjado: um computador mal-intencionado na rede pode ler mensagens e o token, ou se passar por um "pcN" depois de você ter aprovado o site.
 - Quem abre o computador do servidor pode ler o histórico em `dados/`. Deixe-o protegido.
 - Um computador insistente pode queimar códigos (5 erros) e atrapalhar quem tenta entrar.
 - Código e token saem de `Math.random`, que não é gerador criptográfico.
-
-Para dispensar a ida ao servidor, o contrato de jogadores precisaria de um bilhete conferido pelo mod: `players.ticket(idDoServidor, desafio)` no computador do cliente (só para quem está com a tela aberta, com o id tirado do endereço da página pelo navegador, nunca escolhido pela página) e `players.redeem(bilhete)` no servidor, devolvendo jogador e desafio, uso único. Isso não cifra o rednet.
 
 ## Limites
 
@@ -29,5 +31,5 @@ Para dispensar a ida ao servidor, o contrato de jogadores precisaria de um bilhe
 
 ## O que o navegador e o Node precisam ter
 
-- Navegador: `window.WebSocket`. O toque no speaker usa `window.nexus.note(instrumento, volume, tom)`; sem ele a chamada só pisca na tela.
-- Node: `http`, `ws` (`WebSocketServer({server, maxPayload})`), `fs`, `path`, `events` e `require('craftos').players`.
+- Navegador: `window.WebSocket` e `AudioContext` (o toque sai no speaker, depois de um toque na página; a tela pisca de qualquer jeito).
+- Node: `http`, `ws`, `fs`, `path`, `events` e `require('craftos').players` (com `redeem` para o bilhete).
