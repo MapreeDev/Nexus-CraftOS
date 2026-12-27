@@ -199,10 +199,10 @@ local function play(o)
     local st = err and "erro" or ended and "fim" or paused and "pausado" or not t0 and "carregando" or ""
     if st == "" and volume ~= 1 then st = "vol " .. floor(volume * 100 + 0.5) end
     local low = (paused or ended) and " >  " or " || "
-    low = low .. " <<  >>  -  +  " .. clock(base + now()) .. "/" .. clock(dur) .. " " .. st
+    low = low .. " <<  >>  " .. clock(base + now()) .. "/" .. clock(dur) .. " " .. st
     for _, v in ipairs(views) do
-      local a, z = (" <  " .. title):sub(1, v.w), low:sub(1, v.w)
-      a, z = a .. (" "):rep(v.w - #a), z .. (" "):rep(v.w - #z)
+      local a, z = (" <  " .. title):sub(1, v.w - 5), low:sub(1, v.w)
+      a, z = a .. (" "):rep(v.w - 5 - #a) .. " - + ", z .. (" "):rep(v.w - #z)
       if bars[v] ~= a .. z then
         bars[v] = a .. z
         for y, s in pairs({[1] = a, [v.h] = z}) do
@@ -292,9 +292,11 @@ local function play(o)
   end
   local function louder(d) volume = max(0, min(3, volume + d)) end
   local function touch(v, x, y)
-    if y == 1 then return x <= 3 end
+    if y == 1 then
+      if x >= v.w - 4 then louder(x <= v.w - 2 and -0.25 or 0.25) end
+      return x <= 3
+    end
     if y == v.h and x > 4 and x <= 12 then seek(x <= 8 and -10 or 10)
-    elseif y == v.h and x > 12 and x <= 18 then louder(x <= 15 and -0.25 or 0.25)
     else toggle() end
   end
 

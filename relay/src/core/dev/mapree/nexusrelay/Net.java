@@ -228,6 +228,7 @@ final class Net {
                 } catch (NumberFormatException e) {
                     throw new IOException("Resposta do site sem sentido");
                 }
+                if (left < 0) throw new IOException("Resposta do site sem sentido");
                 if (left == 0) {
                     end = true;
                     return -1;

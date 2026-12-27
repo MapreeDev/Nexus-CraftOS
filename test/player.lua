@@ -136,7 +136,7 @@ browse(function()
   send({"key", "up"})
   for _ = 1, 3 do send({"timer", -1}) end
   local x, y = find(PC, " +")
-  eq(y, PC.h, "botao de volume na barra")
+  eq(y, 1, "botao de volume na barra de cima, sem apertar a de baixo")
   send({"mouse_click", 1, x + 1, y})
   eq(find(PC, "vol 150") ~= nil, true, "volume na barra\n" .. dump())
   send({"key", "down"})

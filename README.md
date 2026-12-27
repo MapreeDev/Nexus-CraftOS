@@ -41,7 +41,7 @@ Baixe o jar na [página de releases](https://github.com/MapreeDev/Nexus-CraftOS/
 
 Para ter som, encoste um speaker no computador. O YouTube pode recusar vídeos; os filmes livres da página inicial não dependem dele. Detalhes, medições e licenças em [`relay/README.md`](relay/README.md).
 
-Em outros sites, o player da página vira um botão "Tocar vídeo" (`<video>`, `og:video`, JSON-LD, MP4/WebM/HLS direto e player em iframe): o relay baixa e converte. No player: espaço pausa, setas voltam/avançam 10 s e mudam o volume, Backspace volta à página. Não toca vídeo com DRM, ao vivo, atrás de login ou captcha, nem player que monta o vídeo por script dentro de outra página.
+Em outros sites, o player da página vira um botão "Tocar vídeo" (`<video>`, `og:video`, JSON-LD, MP4/WebM/HLS direto e player em iframe): o relay baixa e converte. No player: espaço pausa, setas voltam/avançam 10 s e mudam o volume (ou `-` `+` no alto), Backspace volta à página. Não toca vídeo com DRM, ao vivo, atrás de login ou captcha, nem player que monta o vídeo por script dentro de outra página.
 
 Em "Arquivos" abrem páginas `.html`, texto, imagens, `.dfpwm` (no speaker), `.bimg` e `.nfp`, direto do disco. MP4 do disco não toca.
 
