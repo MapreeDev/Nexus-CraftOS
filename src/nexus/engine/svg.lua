@@ -345,24 +345,28 @@ local function along(knots, v)
   end
   return a[2] + v - a[1]
 end
--- where each edge goes: a stroke (two edges up to 2.5 points apart) keeps its rounded width
-local function fit(edges, at)
+-- where each edge goes between from and to; a stroke at either end keeps its rounded width
+local function fit(edges, from, to)
   table.sort(edges)
-  local from, to = edges[1], at
-  local knots = {{from, to}}
-  for i = 2, #edges do
-    local v = edges[i]
-    local d = v - knots[#knots][1]
-    if d > 0.5 then
-      local n = d <= 2.5 and knots[#knots][2] + floor(d + 0.501) or at + floor(v - from + 0.501)
-      to = max(n, to + 1)
-      knots[#knots + 1] = {v, to}
-    end
+  local k, n = {edges[1]}, 1
+  for i = 2, #edges do if edges[i] - k[n] > 0.5 then n = n + 1 k[n] = edges[i] end end
+  k[max(n, 2)] = edges[#edges]
+  n = #k
+  local knots, scale = {}, (to - from) / max(k[n] - k[1], 0.01)
+  local function stroke(w) return w <= 2.5 and max(1, floor(w + 0.25)) end
+  for i = 1, n do
+    local at = from + floor((k[i] - k[1]) * scale + 0.501)
+    local w = i == 2 and i < n and stroke(k[2] - k[1])
+    if w then at = from + w end
+    w = i == n - 1 and i > 1 and stroke(k[n] - k[i])
+    if w then at = to - w end
+    if i == n then at = to end
+    knots[i] = {k[i], max(at, i > 1 and knots[i - 1][2] or at)}
   end
   return knots
 end
 -- polys: the subpaths of the drawing, in points across and SS lines per point down
-local function hint(polys, SS)
+local function hint(polys, SS, width)
   local boxes, ys = {}, {}
   for _, p in ipairs(polys) do
     local n = #p
@@ -379,7 +383,8 @@ local function hint(polys, SS)
     boxes[#boxes + 1] = b
   end
   table.sort(boxes, function(a, b) return a[1] < b[1] end)
-  local down = fit(ys, floor(min(unpack(ys)) + 0.5))
+  table.sort(ys)
+  local down = fit(ys, floor(ys[1] + 0.5), floor(ys[#ys] + 0.5))
   -- subpaths that share columns (a letter and its hole) move together
   local i, right = 1, -1e9
   while i <= #boxes do
@@ -388,7 +393,9 @@ local function hint(polys, SS)
     local xs = {}
     for k = i, j do for e = 5, #boxes[k] do xs[#xs + 1] = boxes[k][e] end end
     table.sort(xs)
-    local knots = fit(xs, max(floor(xs[1] + 0.5), right + 1))
+    -- same width wherever the letter falls, without drifting more than one point from its place
+    local from = max(floor(xs[1] + 0.5), right + 1)
+    local knots = fit(xs, from, min(width, from + floor(last - xs[1] + 0.25), floor(last + 0.501) + 1))
     for k = i, j do
       local p = boxes[k].p
       for q = 1, #p - 1, 2 do p[q], p[q + 1] = along(knots, p[q]), along(down, p[q + 1] / SS) * SS end
@@ -814,7 +821,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       end
     end
     if #polys == 0 or #polys > 64 then return false end
-    hint(polys, SS)
+    hint(polys, SS, tw)
     return true
   end
   local hinted = low and not small and wordmark()
