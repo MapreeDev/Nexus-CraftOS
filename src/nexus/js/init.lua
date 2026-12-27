@@ -251,6 +251,8 @@ end
 -- ({n = 0, size = 0}, do hospedeiro). bind liga a unidade a este runtime
 R.cache = {n = 0, size = 0}
 local CACHE_MAX = 2000000
+-- fonte maior que stripFrom: o miolo de funcao com mais de stripBody tokens nao fica na memoria
+R.stripFrom, R.stripBody = 60000, 40
 local function bind(unit)
   local id = unit.id
   R.sources[id], R.chunkNames[id], R.jssrc[id] = unit.src, unit.name, unit.js
@@ -278,23 +280,25 @@ end
 local function compile(src, name, module)
   if src:sub(1, 3) == "\239\187\191" then src = src:sub(4) end
   if src:sub(1, 2) == "#!" then src = "//" .. src end
-  local key = (module and "m " or "s ") .. name .. "\n" .. src
-  local hit = R.cache[key]
+  -- duas chaves: juntar tudo numa so copiava o fonte inteiro
+  local key = (module and "m " or "s ") .. name
+  local hit = R.cache[key] and R.cache[key][src]
   if not hit then
     hit = {}
     -- as funcoes que faltam sao compiladas depois, talvez por outra pagina: o tick e o de quem pede
     local function tick() return R.cache.tick() end
     R.cache.tick = H.TK
-    local parser = R.parser(R.lex(src, tick), tick)
-    local ast = parser.program(module)
+    local parser = R.parser(R.lex(src, tick, #src > R.stripFrom), tick)
     parser.js = src
+    local ast = parser.program(module)
     hit.strict = ast.strict or false
     hit.unit = build(name, parser, module, function(g) return g.program(ast) end, src)
     if R.cache.size + #src > CACHE_MAX then
       for k in pairs(R.cache) do if k ~= "n" and k ~= "tick" then R.cache[k] = nil end end
       R.cache.size = 0
     end
-    R.cache[key], R.cache.size = hit, R.cache.size + #src
+    R.cache[key] = R.cache[key] or {}
+    R.cache[key][src], R.cache.size = hit, R.cache.size + #src
   end
   R.strictName[name] = hit.strict
   return bind(hit.unit)

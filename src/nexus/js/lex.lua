@@ -40,12 +40,17 @@ local REGEX_KW = {["return"] = true, ["typeof"] = true, ["instanceof"] = true, [
   ["throw"] = true, ["case"] = true, ["do"] = true, ["else"] = true, ["yield"] = true, ["await"] = true}
 local SOLO = {}
 for p in ("(){}[];,:"):gmatch(".") do SOLO[p:byte()] = p end
-function R.lex(src, tick)
+-- strip: joga fora o miolo dos corpos de funcao (fica um token "lazy" com os nomes usados e a posicao,
+-- e o parser le o trecho de novo se a funcao rodar); part: esse trecho
+function R.lex(src, tick, strip, part)
   local T, V, L, N, M, C = {}, {}, {}, {}, {}, {}
-  local at, bol = 1, 1 -- inicio do token e da linha
-  local n, i, line, nl = 0, 1, 1, false
+  local at, bol = 1, part and part.bol or 1 -- inicio do token e da linha
+  local n, i, line, nl = 0, part and part.from or 1, part and part.line or 1, false
+  local stop = part and part.to or #src
   local stack, depth = {}, 0 -- aberturas
+  local braces = strip and {} -- posicao no fonte de cada "{" aberta
   local rxok = true -- uma barra aqui comeca regex?
+  local skip, high = nil, 0
   local function fail(msg) R.syntax(msg, line) end
   local function add(t, v)
     n = n + 1
@@ -80,12 +85,49 @@ function R.lex(src, tick)
       end
     end
   end
+  local NOTFN = {["if"] = true, ["for"] = true, ["while"] = true, ["switch"] = true, ["catch"] = true, ["with"] = true}
+  -- a chave em o abre um corpo de funcao? (=>, function, metodo de objeto)
+  local function isbody(o)
+    local b = V[o - 1]
+    if b == "=>" then return "arrow" end
+    if b ~= ")" or not M[o - 1] then return false end
+    local q = M[o - 1]
+    local w, before = V[q - 1], V[q - 2]
+    if w == "function" or (w == "*" and before == "function") then return true end
+    if before == "function" or (before == "*" and V[q - 3] == "function") then return true end
+    return (before == "," or before == "{") and not NOTFN[w] and (T[q - 1] == "name" or T[q - 1] == "num" or T[q - 1] == "str")
+  end
+  -- troca os tokens entre a chave em o e a que acabou de fechar por um so
+  function skip(o)
+    local kind = isbody(o)
+    if not kind then return end
+    local refs = {}
+    for j = o + 1, n - 1 do
+      local t = T[j]
+      if t == "name" then
+        local v = V[j]
+        if not (V[j - 1] == "." or V[j - 1] == "?.") or T[j - 1] ~= "p" then refs[v] = true end
+      elseif t == "lazy" then for k in pairs(V[j].refs) do refs[k] = true end
+      elseif t == "priv" then return end
+    end
+    -- precisam do escopo de fora na primeira passada
+    if refs.super or (kind == "arrow" and (refs.this or refs.arguments)) then return end
+    local from, line1 = braces[o], L[o]
+    local close = {T[n], V[n], L[n], N[n], C[n]}
+    -- as posicoes que sobram sao reescritas pelos proximos tokens (apagar e voltar a encher e quadratico no Cobalt)
+    if n > high then high = n end
+    n = o + 1
+    T[n], V[n], L[n], N[n], C[n] = "lazy", {refs = refs, from = from + 1, to = at - 1, line = line1, bol = from - C[o] + 1}, line1, false, C[o]
+    n = n + 1
+    T[n], V[n], L[n], N[n], C[n] = close[1], close[2], close[3], close[4], close[5]
+    M[o] = n
+  end
   local count = 0
   while true do
     count = count + 1
     if count > 2000 then count = 0 tick() end
     local c = byte(src, i)
-    if not c then break end
+    if not c or i > stop then break end
     at = i
     if c == 32 or c == 9 or c == 13 then i = i + 1
     elseif c == 10 then line, nl, i = line + 1, true, i + 1 bol = i
@@ -193,11 +235,13 @@ function R.lex(src, tick)
       if p == "{" or p == "(" or p == "[" then
         depth = depth + 1
         stack[depth] = n
+        if braces and p == "{" then braces[n] = at end
       elseif p == "}" or p == ")" or p == "]" then
         local o = stack[depth]
         if not o or o == "`" then fail("Unexpected token '" .. p .. "'") end
         depth = depth - 1
         M[o] = n
+        if p == ")" then M[n] = o end
         if p == "]" then rxok = false
         elseif p == ")" then
           local w = V[o - 1]
@@ -205,6 +249,7 @@ function R.lex(src, tick)
         else -- "}" de bloco permite regex; de objeto literal nao
           local b = V[o - 1]
           rxok = o == 1 or b == ")" or b == "{" or b == "}" or b == ";" or b == "=>" or b == "else" or b == "do" or b == "try" or b == "finally"
+          if braces and n - o > R.stripBody and p == "}" then skip(o) end
         end
       elseif p == "++" or p == "--" then
         local t = T[n - 1]
@@ -217,6 +262,7 @@ function R.lex(src, tick)
   nl = true
   add("eof", "<eof>")
   N[n - 1] = true
+  for j = n + 1, high do T[j], V[j], L[j], N[j], C[j] = nil, nil, nil, nil, nil end
   return {T = T, V = V, L = L, N = N, M = M, C = C, n = n}
 end
 end

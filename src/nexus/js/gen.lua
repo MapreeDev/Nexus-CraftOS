@@ -1016,6 +1016,7 @@ local function generator(C)
     local after = init and init .. "[true](this)\n" or ""
     local cf
     if ctor then
+      if ctor.lazy then C.parser.lazy(ctor) end
       scanUses(ctor)
       cf = body(ctor, co)
     elseif derived then
