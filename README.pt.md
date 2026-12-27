@@ -46,16 +46,16 @@ Um computador costuma ter 1 MB. O Nexus ocupa cerca de 360 KB. O resto é baixad
 
 | Parte | Baixa quando | Tamanho (cerca de) |
 |---|---|---|
-| JavaScript | uma página tem scripts | 360 KB |
+| JavaScript | uma página tem scripts | 350 KB |
 | Node | você roda `node` ou `zap` | 95 KB, mais o JavaScript |
-| Zap | você roda `zap` | 37 KB |
-| Placa de vídeo (WebGPU) | uma página usa | 37 KB |
+| Zap | você roda `zap` | 36 KB |
+| Placa de vídeo (WebGPU) | uma página usa | 36 KB |
 | Fotos WebP | uma página tem uma | 33 KB |
-| Doom | você abre o Doom | 13 KB |
-| Player de vídeo | você abre um vídeo | 11 KB |
+| Doom | você abre o Doom | 12 KB |
+| Player de vídeo | você abre um vídeo | 10 KB |
 | Explorador de arquivos | você abre "Arquivos" | 10 KB |
 | Verificação da rede do jogo | você aprova um site da rede do jogo | 3 KB |
-| Textos em português | você escolhe português | 3 KB |
+| Textos em português | você escolhe português | 15 KB |
 
 Se faltar rede ou espaço, a tela avisa e nada fica pela metade.
 

@@ -1,32 +1,32 @@
 # NexusNet
 
-Pasta `/shared` igual em todos os computadores da base, sincronizada por modem. Um computador é o LAB; os outros o encontram sozinhos.
+One `/shared` folder, the same on every computer of the base, synced by modem. One computer is the LAB; the others find it by themselves.
 
-## Instalar
+## Install
 
-Encoste um modem em cada computador (Ender Modem não tem limite de distância). No navegador, abra o Nexus e toque em **NexusNet**:
+Attach a modem to each computer (an Ender Modem has no distance limit). In the browser, open Nexus and choose **NexusNet**:
 
-- em um computador, **Este PC é o LAB**;
-- nos outros, **Criar o shared neste PC**.
+- on one computer, choose **This PC is the LAB**;
+- on the others, **Create /shared here**.
 
-O PC reinicia e a partir daí liga, sincroniza e se atualiza sozinho. Sem o navegador, o mesmo pelo terminal (`lab` ou `pc`):
+The PC restarts. From then on it starts, syncs and updates by itself. Without the browser, do the same in the terminal (`lab` or `pc`):
 
 ```
 wget run https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/nexusnet/install.lua lab
 ```
 
-O `startup.lua` que já existia continua rodando, como `/startup-antigo.lua` (original em `/startup.bak`). Só pode haver um LAB; para trocar, transforme o atual em PC comum e escolha outro.
+Your existing `startup.lua` keeps running, as `/startup-antigo.lua` (original in `/startup.bak`). There can be only one LAB. To change it, turn the current one into a normal PC and pick another.
 
-## Usar
+## Use
 
-- Tudo em `/shared` aparece nos outros PCs em poucos segundos. Apagar também vale para todos.
-- Se dois PCs editam o mesmo arquivo, uma das versões fica ao lado, com final `.conflito`.
-- `/server/nexusnet sync` mostra na hora o que falhou; o histórico fica em `/nexusnet.log`.
-- Pastas vazias não são sincronizadas.
-- Em programas: `local net = require("/server/nexusnet").connect()`, com `net:set`, `net:get`, `net:send` e `net:receive`.
+- Everything in `/shared` appears on the other PCs in a few seconds. Deleting also applies to all.
+- If two PCs edit the same file, one of the versions stays beside it, with the ending `.conflito`.
+- `/server/nexusnet sync` shows at once what failed; the history is in `/nexusnet.log`.
+- Empty folders are not synced.
+- In programs: `local net = require("/server/nexusnet").connect()`, with `net:set`, `net:get`, `net:send` and `net:receive`.
 
-Não há senha: qualquer computador ao alcance do modem pode ler e alterar o `/shared`. Para usar rede própria e senha, rode `/server/nexusnet config` em todos e reinicie. A senha trafega sem criptografia: evita engano, não invasão.
+There is no password: any computer in modem range can read and change `/shared`. For your own network and password, run `/server/nexusnet config` on every computer and restart. The password travels unencrypted: it prevents mistakes, not break-ins.
 
-## Publicar uma versão
+## Publish a version
 
-Aumente `VERSION` em `nexusnet.lua`, rode `test/run.sh` e faça o push na `main`. O LAB verifica a cada 5 minutos e avisa os outros; cada PC baixa o programa do GitHub, nunca do LAB. Uma versão incompleta ou que não abre é recusada, e a anterior continua.
+Raise `VERSION` in `nexusnet.lua`, run `test/run.sh` and push to `main`. The LAB checks every 5 minutes and tells the others. Each PC downloads the program from GitHub, never from the LAB. A version that is incomplete or does not load is refused, and the previous one stays.

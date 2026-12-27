@@ -11,7 +11,7 @@ When it starts, Zap registers the name `zap.local`. If the name already belongs 
 ## Sign in
 
 - **With a ticket** (mod with `players.ticket`/`redeem`): the browser asks "Sign in to pc1 as Name?" and, once approved, you are in. Only the screen of that computer accepts it, by a click.
-- **Verified connection**: after approval, the page reconnects, and the server knows who you are through the game's own [network](../../README.md#rede-do-jogo-o-que-é-verificado), with no secret stored; the old tokens stop working.
+- **Verified connection**: after approval, the page reconnects, and the server knows who you are through the game's own [network](../../README.md#game-network-what-is-verified), with no secret stored; the old tokens stop working.
 - **With a code** (no ticket, or refused): open the screen of the server computer and type the code it shows into the page. The code is valid for 2 minutes, works once, and only comes out when a single person is at the screen.
 
 ## What the identity guarantees, and what it does not

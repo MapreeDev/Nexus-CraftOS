@@ -1,11 +1,11 @@
-nexus-doom.jar, GPL-3.0-or-later (LICENSE). Fontes: nexus-doom-sources.jar, na mesma release.
+nexus-doom.jar, GPL-3.0-or-later (LICENSE). Sources: nexus-doom-sources.jar, in the same release.
 
-- Doom: codigo liberado pela id Software e mantido em Chocolate Doom (Simon Howard e outros),
-  GPL-2.0-or-later, pela versao doomgeneric (https://github.com/ozkl/doomgeneric). So entram os
-  arquivos com o aviso "ou qualquer versao posterior"; distribuidos aqui sob a GPL-3.0.
-  Modificado pelo Nexus: build.sh altera o m_menu.c (nome preenchido no jogo salvo).
+- Doom: code released by id Software and maintained in Chocolate Doom (Simon Howard and others),
+  GPL-2.0-or-later, through doomgeneric (https://github.com/ozkl/doomgeneric). Only files with the
+  "any later version" notice go in; distributed here under GPL-3.0.
+  Modified by Nexus: build.sh changes m_menu.c (name already filled in for a saved game).
 - Chicory (https://github.com/dylibso/chicory), Apache-2.0.
 - ASM (https://asm.ow2.io), BSD-3-Clause, (c) 2000-2011 INRIA, France Telecom.
-- wasi-libc e compiler-rt, ligados ao WebAssembly: Apache-2.0 WITH LLVM-exception, MIT e BSD.
+- wasi-libc and compiler-rt, linked into the WebAssembly: Apache-2.0 WITH LLVM-exception, MIT and BSD.
 
-Nenhum dado de jogo (WAD) vem junto.
+No game data (WAD) is included.

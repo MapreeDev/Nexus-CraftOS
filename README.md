@@ -46,16 +46,16 @@ A computer usually has 1 MB. Nexus takes about 360 KB. The rest is downloaded th
 
 | Part | Downloaded when | Size (about) |
 |---|---|---|
-| JavaScript | a page has scripts | 360 KB |
+| JavaScript | a page has scripts | 350 KB |
 | Node | you run `node` or `zap` | 95 KB, plus JavaScript |
-| Zap | you run `zap` | 37 KB |
-| Graphics card (WebGPU) | a page uses it | 37 KB |
+| Zap | you run `zap` | 36 KB |
+| Graphics card (WebGPU) | a page uses it | 36 KB |
 | WebP pictures | a page has one | 33 KB |
-| Doom | you open Doom | 13 KB |
-| Video player | you open a video | 11 KB |
+| Doom | you open Doom | 12 KB |
+| Video player | you open a video | 10 KB |
 | File explorer | you open "Files" | 10 KB |
 | Game network check | you approve a site in the game network | 3 KB |
-| Portuguese texts | you choose Portuguese | 3 KB |
+| Portuguese texts | you choose Portuguese | 15 KB |
 
 If there is no network or no space, the screen says so and nothing is left half installed.
 
