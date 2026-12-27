@@ -1,4 +1,4 @@
-name: testes
+name: tests
 
 on:
   push:
@@ -24,5 +24,5 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - run: sudo apt-get update && sudo apt-get install -y luajit # a ponta a ponta do túnel
+      - run: sudo apt-get update && sudo apt-get install -y luajit # the end-to-end test of the tunnel
       - run: sh relay/test.sh

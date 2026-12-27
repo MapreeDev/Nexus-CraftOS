@@ -150,7 +150,7 @@ CC: Tweaked has no public API for "who has this screen open", so the mod reads i
 
 ## Graphics card (optional)
 
-Pages that use WebGPU need a second process, `nexus-gpu.jar`. Without it they are told there is no adapter and keep working. **It is not in the releases: build it** with `gpu/build.sh` ([gpu/README.md](gpu/README.md)).
+Pages that use WebGPU need a second process, `nexus-gpu.jar`. Without it they are told there is no adapter and keep working. Get it from the [releases page](https://github.com/MapreeDev/Nexus-CraftOS/releases/latest) (Linux x86-64, Java 22 or newer); details in [gpu/README.md](gpu/README.md).
 
 It needs Linux x86_64, **Java 22 or newer**, glibc 2.28 or newer and a Vulkan driver.
 

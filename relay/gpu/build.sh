@@ -22,7 +22,7 @@ core=../src/core/dev/mapree/nexusrelay
 javac --release 22 -encoding UTF-8 -proc:none -nowarn -d build/out/jar java/dev/mapree/nexusrelay/*.java \
   ../src/gpu/dev/mapree/nexusrelay/*.java $core/Encoder.java $core/Screen.java ../src/boot/dev/mapree/nexusrelay/Reply.java ../src/boot/dev/mapree/nexusrelay/Child.java \
   ../src/boot/dev/mapree/nexusrelay/Gpu.java ../src/boot/dev/mapree/nexusrelay/GpuConfig.java ../src/boot/dev/mapree/nexusrelay/Boot.java
-cp ../LICENSE build/out/jar/META-INF/
+cp ../LICENSE NOTICE build/out/jar/META-INF/
 printf 'Implementation-Version: %s\nEnable-Native-Access: ALL-UNNAMED\n' "$version" > build/out/manifest
 jar --create --file build/nexus-gpu.jar --main-class dev.mapree.nexusrelay.GpuMain --manifest build/out/manifest -C build/out/jar .
 ls -l build/nexus-gpu.jar

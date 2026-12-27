@@ -121,6 +121,6 @@ The installer downloads from `main`, so **merging to `main` publishes the Lua co
 1. Raise the number in `src/nexus/version.lua` (the file is just `return N`). Installed browsers compare it with `main` and show the update button.
 2. Regenerate `src/files.txt` and run the tests.
 3. Commit and push.
-4. For the jars, push a `v*` tag (for example `v1.0.0`). CI runs `relay/test.sh`, builds `nexus-relay.jar` and `nexus-doom.jar` with that version and publishes the GitHub release with SHA-256 files. `nexus-gpu.jar` is not part of the release.
+4. For the jars, push a `v*` tag (for example `v1.0.0`). CI runs `relay/test.sh`, builds `nexus-relay.jar`, `nexus-doom.jar` and `nexus-gpu.jar` with that version and publishes the GitHub release with SHA-256 files.
 
 GitHub may take a few minutes to serve new files. NexusNet has its own `VERSION` in `nexusnet/nexusnet.lua` ([nexusnet/README.md](nexusnet/README.md)).
