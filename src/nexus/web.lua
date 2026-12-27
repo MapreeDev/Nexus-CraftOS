@@ -1252,6 +1252,7 @@ function go(u, keep, cached, post, k)
   for _, c in ipairs(js and js.sockets or {}) do c:close(1001) end
   if js and js.gpu then js.gpu.stop() end
   js = nil -- scripts, timers and requests of the previous page end here
+  assert(loadfile(DIR .. "/get.lua", nil, _ENV))().release() -- and its parts may leave a full disk
   start({url = u, key = key, cached = cached, post = post, from = nav.from})
   nav.from = nil
   if u == "local/home" then pcall(http.request, {url = VERSION_URL, timeout = 5}) end
