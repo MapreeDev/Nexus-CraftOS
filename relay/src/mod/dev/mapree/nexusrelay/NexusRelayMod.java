@@ -17,6 +17,7 @@ public final class NexusRelayMod {
         ComputerCraftAPI.registerAPIFactory(computer -> new TunnelApi(computer::getID, computer::queueEvent, tunnels));
         Runtime.getRuntime().addShutdownHook(new Thread(tunnels::close));
         boolean players = PlayersApi.enabled(TunnelConfig.FILE);
-        ComputerCraftAPI.registerAPIFactory(computer -> new PlayersApi(computer, computer::queueEvent, players));
+        var tickets = new Tickets(System::currentTimeMillis);
+        ComputerCraftAPI.registerAPIFactory(computer -> new PlayersApi(computer, computer::queueEvent, players, tickets));
     }
 }

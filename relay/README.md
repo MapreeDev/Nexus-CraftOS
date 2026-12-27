@@ -65,6 +65,21 @@ Eventos no computador que carregou o módulo: `nexus_player_join`, `nexus_player
 
 Quem responde é o servidor, então um programa não se faz passar por outro jogador. Dois cuidados: se `using()` trouxer mais de um nome, não há como saber qual deles digitou; e eventos podem ser forjados pelo próprio programa do computador (`os.queueEvent`), então confira com `using()`. Vários computadores juntos conseguem estimar a posição de alguém pelas distâncias de `near()`. Toque em monitor não diz quem tocou.
 
+### Bilhete de identidade
+
+Para um programa servidor em outro computador saber quem é o jogador sem senha e sem confiar no cliente:
+
+1. O servidor manda ao cliente um **desafio** novo (até 64 caracteres).
+2. No cliente, `players.ticket(idServidor, desafio)` devolve um bilhete, só se exatamente um jogador estiver com a tela aberta.
+3. O cliente entrega o bilhete ao servidor, que chama `players.redeem(bilhete)` e recebe `{uuid, name, from, challenge}`.
+4. O servidor confere `challenge`, atribui a ação a `uuid`/`from` e responde para `from`.
+
+`uuid` e `from` vêm do servidor do jogo. O remetente do `rednet` não serve para conferir nada: quem envia declara o número que quiser e qualquer um escuta o canal, inclusive um bilhete em trânsito. Para o bilhete valer só para uma mensagem, o cliente pode usar como `desafio` um resumo (até 64 caracteres) dela, que o servidor recalcula.
+
+O bilhete tem 128 bits aleatórios, vale 60 s e uma única vez, só no computador `idServidor`; há no máximo 4 pendentes por computador cliente e 256 no total, só na memória.
+
+**O que ele não prova.** Ele diz que o jogador estava com a tela do computador `from` aberta. O programa que roda ali pode pedir bilhete em nome de quem abrir a tela e usá-lo por conta própria: quem usa o computador de outra pessoa confia nele. Um app que precise de mais deve mostrar o `from` e pedir confirmação.
+
 **Vem ligado.** Para desligar: `players.enabled=false` em `config/nexus-relay.properties` e reiniciar.
 
 Não há API pública do CC: Tweaked para saber quem está com a tela aberta: o mod lê o interior dele e do Minecraft por reflexão (`PlayersApi.java`, testado contra o CC: Tweaked 1.120.0 só com classes de mentira). Se uma versão nova mudar isso, as chamadas devolvem `nil` e o motivo, nunca outro jogador.
