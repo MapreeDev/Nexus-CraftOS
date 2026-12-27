@@ -1266,7 +1266,7 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
         if c.c == i and c.cs == 1 then
           local a, z = minmax(c.k)
           local m = (num(c.k.s.m2, 0) or 0) + (num(c.k.s.m4, 0) or 0)
-          if c.k.s.clip then a = 0 end
+          if c.k.s.clip or c.k.s.minw == 0 then a = 0 end
           mn, mx = max(mn, a + m), max(mx, z + m)
         end
       end

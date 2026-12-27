@@ -129,3 +129,7 @@ eq(first([[<div style='display:grid;grid-template-columns:min-content min-conten
 eq(first([[<div style='display:grid;grid-template-columns:max-content auto;width:320px'><span>ab</span><span>cd</span></div>]]):sub(1,4),"abcd","max-content nao estica")
 eq(first([[<div style='display:grid;grid-template-columns:min-content auto;width:320px'><span>ab cd</span><span>e</span></div>]]):sub(1,3),"abe","min-content fica na menor palavra") end
 print(fails==0 and "GRADE OK" or fails.." falhas")
+-- item de grade com min-width:0 nao alarga a coluna automatica (react.dev em tela estreita)
+do local _, q = page([[<style>body{margin:0}pre{margin:0}</style><div style='display:grid;grid-template-columns:auto'><main style='min-width:0'><p style='margin:0'>um dois tres quatro</p><pre style='overflow:auto'>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</pre></main></div>]], 12)
+eq(q.text[2]:sub(1,6),"quatro","min-width:0 deixa quebrar") end
+print(fails==0 and "MINW OK" or fails.." falhas")
