@@ -52,3 +52,61 @@ Limites conhecidos, anteriores a este trabalho:
 - no Cobalt `-0` vira `0` (o teste aceita);
 - `Proxy` de array com índice numérico que devolve falso chama a armadilha `get` duas vezes;
 - erro de sintaxe dentro de função adiada só aparece na primeira chamada (agora vale a partir de 20 tokens).
+
+## Second round
+
+### Large scripts: function bodies are not kept
+
+Above 60 KB of source (`R.stripFrom`), when the lexer closes a function body longer than 40 tokens it
+replaces the whole body with one `lazy` token (names used, position, line); the parser lexes that slice
+again only if the function runs (V8 `PreParser`, except that not even the tokens are kept).
+`test/js/strip.lua` runs the same programs with and without it.
+
+| file (Cobalt) | compile time before/after | retained memory before/after |
+|---|---|---|
+| github `core` 461 KB | 1.0 / 1.0 s | 16.4 / 7.5 MB |
+| github `code-view` 381 KB | 0.53 / 0.56 s | 14.3 / 2.8 MB |
+| instagram 4 MB | 2.2 / 2.0 s | 123 / 22 MB |
+
+The longest pause between two yields while compiling stayed at 0.2 s, so the 7 s limit is not what binds.
+Trap: the tree is walked with `pairs`, so no table field of a node may point at the tokens (they sit in a
+closure; with a table, 1 s became 40 s).
+
+### The 400 KB per script / 1 MB per page caps (`web.lua`)
+
+| page | caps tried | time to ready | live memory | on screen |
+|---|---|---|---|---|
+| github.com (repository) | 500 K / 4 M (module graph: 37 files, 3.0 MB) | 2.2 -> 7.5 s | 30 -> 148 MB | same; `customElements.upgrade` and selector errors remain |
+| neotrip.ai/pt/travelers | 700 K / 2 M | 1.6 -> 2.6 s | 36 -> 54 MB (peak +55 MB) | same |
+| instagram.com | 5 M / 7 M | 1.5 -> 5.9 s | 26 -> 54 MB | still blank, no error logged |
+
+None of the three looks better, so the caps stay. What github did show was missing
+`<script type="importmap">` and `Promise.withResolvers` (both added) and `customElements.upgrade` (DOM).
+
+### Evaluated and not done
+
+- **Tree pass** (dead code, constants, inlining, polyfills): 7.4 MB of the three sites contain no
+  `if(!1)`, one `process.env.NODE_ENV` and 11 `typeof process`. The minifier already did it. A module
+  nobody requires was already not compiled, and now its tokens are not kept either.
+- **On-disk cache of the compiled Lua**: nothing can guarantee the file was not replaced (every program
+  on the computer may write anywhere, and there is no place for a digest out of its reach). It also does
+  not fit: the travelers Lua is 672 KB against ~400 KB free. The gain would be under 1 s per page.
+- **Compiling in the Java relay**: it could run this same compiler (embedded Cobalt) and send the Lua.
+  Only `load` would stay on the computer, 3% of the compile time (travelers: 0.015 of 0.53 s). It needs
+  compiling without deferred functions (or serialising their data), a protocol and the engine version in
+  the key. Worth it only for a page that spends seconds compiling; today the time goes into running.
+- **Faster lexer** (punctuation shortcut, first-character table): within noise.
+- **The 1.5x speed target was not reached.** In the site profiles the engine's share is the lexer (~20%
+  of samples on neotrip) and the generator walk (~8%); the rest is the DOM and CSS.
+
+### Long native loops
+
+A Lua native never yields. An array method over more than 2,000,000 positions throws `RangeError`;
+`sort` and the RegExp engine call `R.pulse` (yields and charges the budget). `test/js/hostile.lua`.
+
+### Compatibility
+
+`Intl` for pt-BR and en-US lives in `intl.lua`, loaded on first use; `test/js/intl.js` and `compat.js`
+are compared with Node's output. `test/js/conf`: 56 -> 64 passing of 93. test262, every sixth file of
+the round's list (2378 cases): 1213 -> 1295 passing (built-ins 820 -> 890, language 393 -> 405).
+Known losses: array-likes with lengths near 2^53 now hit the `RangeError` above.
