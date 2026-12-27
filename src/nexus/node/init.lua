@@ -503,6 +503,10 @@ native = obj{
     need(a, syscall)
     into(b, syscall)
     if a == b then return end
+    if fs.isDir(b) then -- nunca apagar uma arvore por engano, como no Node
+      if not fs.isDir(a) then fail("EISDIR", syscall, b) end
+      if #fs.list(b) > 0 then fail("ENOTEMPTY", syscall, b) end
+    end
     if fs.exists(b) then fs.delete(b) end
     fs[R.T(copy) and "copy" or "move"](a, b)
   end),
