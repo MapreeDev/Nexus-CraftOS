@@ -909,10 +909,8 @@ local function scripter()
           s.dirty = false
           drawn = os.epoch("utc")
           -- um erro fez o script trocar a pagina por um aviso: fica a que o servidor mandou
-          if s.failed and s.size > 200 and letters(s.p.root) < s.size * 0.2 then
-            js = nil
-            start{url = url, key = key, html = s.html, nojs = true}
-          else
+          local broken = s.failed and s.size > 200 and letters(s.p.root) < s.size * 0.2
+          if not broken then
             local ok, err = pcall(function()
               E.rescan(s.p)
               -- player criado por script numa pagina que nao declarava nenhum
@@ -923,6 +921,12 @@ local function scripter()
             end)
             if not ok then jslog("error", err) end
             s.look = true
+            -- o DOM tem texto mas a tela ficou vazia (tudo escondido, ou a pintura caiu)
+            broken = s.failed and s.size > 200 and nav.blank(views[1])
+          end
+          if broken and s == js then
+            js = nil
+            start{url = url, key = key, html = s.html, nojs = true}
           end
         end
       end
@@ -949,6 +953,21 @@ local function scripter()
   end
 end
 
+-- sem script vale o que o site manda em <noscript>: ha quem troque de pagina por um meta refresh
+function nav.refresh(html, base)
+  for ns in html:gmatch("<noscript[^>]*>(.-)</noscript>") do
+    local c = ns:match("http%-equiv=[\"']?[rR]efresh[\"']?[^>]-content=[\"']([^>]-)[\"']%s*/?>")
+    local u = c and W.entities(c):match("^%s*0%s*;%s*[uU][rR][lL]%s*=%s*[\"']?([^\"']+)")
+    u = u and W.resolve(base, u)
+    if u and u ~= base then return u end
+  end
+end
+-- nada escrito nem desenhado na primeira tela
+function nav.blank(v)
+  if not v.page or v.scroll > 0 then return false end
+  for _, t in pairs(v.strip and v.strip.text or {}) do if t:find("[^ ]") then return false end end
+  return true
+end
 local function work(j)
   local told = false
   local function done()
@@ -1008,6 +1027,9 @@ local function work(j)
       elseif kind:find("plain") or kind:find("json") then html = "<pre>" .. b:gsub("&", "&amp;"):gsub("<", "&lt;") .. "</pre>"
       else html = b end
     end
+    local skip = not disk and (j.nojs or not settings.get("nexus.js", true)) and nav.refresh(html, j.url)
+    nav.hops = skip and (nav.hops or 0) + 1 or 0
+    if skip and nav.hops < 3 then return go(skip, true) end -- no maximo duas trocas seguidas
     local p = parse(html, j.url)
     p.title = p.title or j.url
     p.home, p.net, p.files = j.url == "local/home", j.url == "local/nexusnet", own
