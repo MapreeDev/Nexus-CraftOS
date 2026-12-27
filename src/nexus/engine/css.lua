@@ -62,8 +62,17 @@ local blind = false -- matches ignoring states: who could be affected
 -- rule discarded for lack of a name: if it shows up on the page, the sheet must be read again
 local function miss(used, w) used.miss = used.miss or {} used.miss[w] = true end
 local compile
--- attributes that some selector names: 1 = only whether it is there, 2 = its value
-local NAMED = {}
+-- what the selectors read so far ask of an element: classes and ids by name, attributes by test
+local NAMED, SEEN = {class = {}, id = {}, at = {}}, {}
+local function named(kind, name)
+  if not NAMED[kind][name] then NAMED[kind][name], SEEN = true, {} end
+end
+local function asked(a) -- {name, operator, value, ignores case}
+  local l = NAMED.at[a[1]] or {}
+  NAMED.at[a[1]] = l
+  for _, b in ipairs(l) do if b[2] == a[2] and b[3] == a[3] and b[4] == a[4] then return end end
+  l[#l + 1], SEEN = a, {}
+end
 local function ident(s, i)
   local n, out = #s, {}
   local j = i
@@ -152,12 +161,14 @@ function compile(s, used)
         if used and not used.classes[w] then return miss(used, w) end
         cur.cls = cur.cls or {}
         cur.cls[#cur.cls + 1] = w
+        named("class", w)
         spec = spec + 100
       elseif c == "#" then
         local w
         w, i = ident(s, i + 1)
         if used and not used.ids[w] then return miss(used, w) end
         cur.id = w
+        named("id", w)
         spec = spec + 10000
       elseif c == "[" then
         local e = s:find("]", i, true) or n
@@ -168,7 +179,7 @@ function compile(s, used)
         cur.at = cur.at or {}
         name = name:gsub("\\", ""):lower()
         cur.at[#cur.at + 1] = {name, op, ci and v:lower() or v, ci}
-        NAMED[name] = op and 2 or NAMED[name] or 1
+        asked(cur.at[#cur.at])
         spec = spec + 100
         i = e + 1
       elseif c == ":" then
@@ -218,7 +229,7 @@ function compile(s, used)
           if arg and #l == 0 then return nil end
           cur.host = l
           spec = spec + 100 + b
-        elseif w == "link" or w == "any-link" then cur.at = cur.at or {} cur.at[#cur.at + 1] = {"href"} NAMED.href = NAMED.href or 1 spec = spec + 100
+        elseif w == "link" or w == "any-link" then cur.at = cur.at or {} cur.at[#cur.at + 1] = {"href"} asked(cur.at[#cur.at]) spec = spec + 100
         elseif w == "enabled" then
         elseif STATE[w] then
           cur.st = cur.st or {}
@@ -292,6 +303,18 @@ end
 function stated(l)
   for _, sel in ipairs(l) do for _, c in ipairs(sel) do if next(states(c, {})) then return true end end end
 end
+-- does the attribute's value pass the test a?
+local function holds(v, a)
+  local op, w = a[2], a[3]
+  if a[4] then v = v:lower() end
+  if op == "=" then return v == w
+  elseif op == "^=" then return w ~= "" and v:sub(1, #w) == w
+  elseif op == "$=" then return w ~= "" and v:sub(-#w) == w
+  elseif op == "*=" then return w ~= "" and v:find(w, 1, true) ~= nil
+  elseif op == "~=" then return (" " .. v .. " "):find(" " .. w .. " ", 1, true) ~= nil
+  elseif op == "|=" then return v == w or v:sub(1, #w + 1) == w .. "-" end
+  return true
+end
 -- scope (text of the sheets) of the rule being matched: it is what :host looks for
 local scope
 -- set when the answer depended on more than tags, classes, ids and attributes from n up: siblings, content, state
@@ -318,17 +341,8 @@ local function simple(n, c)
   if c.at then
     for j = 1, #c.at do
       local a = c.at[j]
-      local v, op, w = n.attrs[a[1]], a[2], a[3]
-      if v == nil then return false end
-      if a[4] then v = v:lower() end
-      if op then
-        if op == "=" then if v ~= w then return false end
-        elseif op == "^=" then if w == "" or v:sub(1, #w) ~= w then return false end
-        elseif op == "$=" then if w == "" or v:sub(-#w) ~= w then return false end
-        elseif op == "*=" then if w == "" or not v:find(w, 1, true) then return false end
-        elseif op == "~=" then if not (" " .. v .. " "):find(" " .. w .. " ", 1, true) then return false end
-        elseif op == "|=" then if v ~= w and v:sub(1, #w + 1) ~= w .. "-" then return false end end
-      end
+      local v = n.attrs[a[1]]
+      if v == nil or a[2] and not holds(v, a) then return false end
     end
   end
   if c.ps then
@@ -905,17 +919,35 @@ local function contains(n, q)
   return ok
 end
 
--- elements whose tag, class, id and named attributes are the same from the root down get the same number:
--- the rules that look only at those answer the same for all of them
+-- what the selectors can see in the class list, or in the value of an attribute, as a short text
+local function seen(name, v)
+  local memo = SEEN[name]
+  if not memo then memo = {} SEEN[name] = memo end
+  local k = memo[v]
+  if k then return k end
+  k = name
+  if name == "class" then
+    local l = {}
+    for c in v:gmatch("%S+") do if NAMED.class[c] then l[#l + 1] = c end end
+    table.sort(l)
+    k = table.concat(l, " ")
+  end
+  for _, a in ipairs(NAMED.at[name] or {}) do if a[2] then k = k .. (holds(v, a) and "+" or "-") end end
+  memo[v] = k
+  return k
+end
+-- elements that look the same to every selector, from the root down, get the same number:
+-- the rules that look only up from the element answer the same for all of them
 local function kin(bk, n)
   local id = bk.kin[n]
   if id then return id end
   local up, a = n.parent, n.attrs
   local of = bk.kins[up and up.attrs and kin(bk, up) or 0]
-  local key = n.tag .. " " .. (a.class or "") .. "\1" .. (a.id or "")
+  local key = n.tag
+  if a.class then key = key .. "\1" .. seen("class", a.class) end
+  if a.id and NAMED.id[a.id] then key = key .. "\2" .. a.id end
   for name, v in pairs(a) do
-    local how = NAMED[name]
-    if how then key = key .. "\1" .. name .. (how == 2 and "=" .. tostring(v) or "") end
+    if name ~= "class" and NAMED.at[name] then key = key .. "\1" .. seen(name, v) end
   end
   id = of[key]
   if not id then
