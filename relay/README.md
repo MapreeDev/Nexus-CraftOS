@@ -80,5 +80,5 @@ Os filmes livres são da Blender Foundation (CC BY).
 ## Desenvolver
 
 - `./build.sh [versão]`: baixa as dependências de `deps.txt` (conferindo o SHA-256) e gera `build/nexus-relay.jar`. Sem Gradle.
-- `./test.sh`: compila e testa.
+- `./test.sh`: compila e testa; com LuaJIT instalado, roda também o navegador contra um relay e um servidor de mídia locais (`test/e2e.lua`).
 - `luajit test/tv.lua play` (na raiz, com o relay rodando na porta 8791): o player do Nexus contra o relay. O site da Blender responde 429 se os testes forem repetidos em sequência; espere um minuto.

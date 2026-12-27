@@ -20,6 +20,8 @@ Depois digite `nexus`, ou `nexus neotrip.ai`. Quando sai versão nova, a página
 | Voltar, avançar, recarregar | `<` `>` `R` |
 | Rolar | roda do mouse, setas, Page Up/Down, `^` `v` |
 | Buscar vídeo | `yt nome do vídeo` |
+| Abrir o player | botão "Player de vídeo" ou `play endereço` / `play busca` |
+| Arquivos do computador e disquetes | botão "Arquivos" (só leitura) |
 | Escrever num campo | toque nele e digite no teclado do computador; Tab e Shift+Tab trocam de campo, Ctrl+U limpa, Enter envia |
 | Sair | Ctrl+T |
 
@@ -38,6 +40,10 @@ Baixe o jar na [página de releases](https://github.com/MapreeDev/Nexus-CraftOS/
 - **Fora do jogo** (Java 21): `java -Xmx320m -jar nexus-relay.jar [porta] [endereço]` (padrão: 8791 em 127.0.0.1) e, no computador, `set nexus.tv http://endereco-do-servico:8791`. O serviço não tem senha: deixe-o numa rede interna e libere só ele no `computercraft-server.toml`, antes da regra `$private`.
 
 Para ter som, encoste um speaker no computador. O YouTube pode recusar vídeos; os filmes livres da página inicial não dependem dele. Detalhes, medições e licenças em [`relay/README.md`](relay/README.md).
+
+Em outros sites, o player da página vira um botão "Tocar vídeo" (`<video>`, `og:video`, JSON-LD, MP4/WebM/HLS direto e player em iframe): o relay baixa e converte. No player: espaço pausa, setas voltam/avançam 10 s e mudam o volume, Backspace volta à página. Não toca vídeo com DRM, ao vivo, atrás de login ou captcha, nem player que monta o vídeo por script dentro de outra página.
+
+Em "Arquivos" abrem páginas `.html`, texto, imagens, `.dfpwm` (no speaker), `.bimg` e `.nfp`, direto do disco. MP4 do disco não toca.
 
 ## Pasta compartilhada
 
