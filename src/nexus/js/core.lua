@@ -850,7 +850,7 @@ function R.POW(a, b)
 end
 -- ToNumeric, para o ++ e o --
 function R.NUMERIC(v) v = TOPRIM(v, "number") if isbig(v) then return v end return TN(v) end
--- "+x": um BigInt nao vira numero assim
+-- unary plus must reject BigInt instead of converting it
 function R.PLUS(v)
   local n = R.NUMERIC(v)
   if isbig(n) then typeError("Cannot convert a BigInt value to a number") end
@@ -908,9 +908,14 @@ R.toUint, R.toInt = int, function(v) return signed(int(v)) end
 -- caminho direto para inteiros (mascaras e "|0"): no jogo cada chamada a mais pesa
 local function bitop(f, op)
   return function(a, b)
-    if (type(a) == "table" or type(b) == "table") and (isbig(a) or isbig(b)) then return R.big(op, a, b) end
-    if type(a) ~= "number" or a % 1 ~= 0 then a = int(a) else a = a % 4294967296 end
-    if type(b) ~= "number" or b % 1 ~= 0 then b = int(b) else b = b % 4294967296 end
+    if type(a) ~= "number" or a % 1 ~= 0 then
+      if isbig(a) then return R.big(op, a, b) end
+      a = int(a)
+    else a = a % 4294967296 end
+    if type(b) ~= "number" or b % 1 ~= 0 then
+      if isbig(b) then return R.big(op, a, b) end
+      b = int(b)
+    else b = b % 4294967296 end
     local r = f(a, b) % 4294967296
     if r >= 2147483648 then return r - 4294967296 end
     return r
@@ -931,25 +936,22 @@ function R.BNOT(a)
   return r
 end
 function R.SHL(a, b)
-  if (type(a) == "table" or type(b) == "table") and (isbig(a) or isbig(b)) then return R.big("<<", a, b) end
-  if type(a) ~= "number" or a % 1 ~= 0 then a = int(a) end
-  if type(b) ~= "number" or b % 1 ~= 0 then b = int(b) end
+  if type(a) ~= "number" or a % 1 ~= 0 then if isbig(a) then return R.big("<<", a, b) end a = int(a) end
+  if type(b) ~= "number" or b % 1 ~= 0 then if isbig(b) then return R.big("<<", a, b) end b = int(b) end
   local r = lshift(a % 4294967296, b % 32) % 4294967296
   if r >= 2147483648 then return r - 4294967296 end
   return r
 end
 function R.SHR(a, b)
-  if (type(a) == "table" or type(b) == "table") and (isbig(a) or isbig(b)) then return R.big(">>", a, b) end
-  if type(a) ~= "number" or a % 1 ~= 0 then a = int(a) end
-  if type(b) ~= "number" or b % 1 ~= 0 then b = int(b) end
+  if type(a) ~= "number" or a % 1 ~= 0 then if isbig(a) then return R.big(">>", a, b) end a = int(a) end
+  if type(b) ~= "number" or b % 1 ~= 0 then if isbig(b) then return R.big(">>", a, b) end b = int(b) end
   local r = arshift(a % 4294967296, b % 32) % 4294967296
   if r >= 2147483648 then return r - 4294967296 end
   return r
 end
 function R.USHR(a, b)
-  if (type(a) == "table" or type(b) == "table") and (isbig(a) or isbig(b)) then return R.big(">>>", a, b) end
-  if type(a) ~= "number" or a % 1 ~= 0 then a = int(a) end
-  if type(b) ~= "number" or b % 1 ~= 0 then b = int(b) end
+  if type(a) ~= "number" or a % 1 ~= 0 then if isbig(a) then return R.big(">>>", a, b) end a = int(a) end
+  if type(b) ~= "number" or b % 1 ~= 0 then if isbig(b) then return R.big(">>>", a, b) end b = int(b) end
   return rshift(a % 4294967296, b % 32) % 4294967296
 end
 
@@ -1099,7 +1101,7 @@ function R.construct(f, nt, ...)
   if rawget(f, NT) then typeError((rawget(f, NAME) or "function") .. " is not a constructor") end
   local p = nt.prototype
   local o = R.newobj(isobj(p) and p or R.ObjectProto)
-  R.newing, R.newt = o, nt -- para o new.target de funcao comum
+  R.newing, R.newt = o, nt -- read back by R.NTGT (new.target in a plain function)
   local r = f[true](o, ...)
   if isobj(r) then return r end
   return o

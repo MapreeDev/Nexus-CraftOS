@@ -963,9 +963,20 @@ local function parse(s)
     if m < 1 or m > 12 or d < 1 or d > 31 or h > 24 or mi > 59 or sec > 59 then return NAN end
     return join{y + 0, m - 1, d, h, mi, sec, ms} - (localtime and offset() or zone)
   end
-  local mon, d, yr, h, mi, sec = s:match("(%a%a%a) (%d+) (%d+) (%d+):(%d+):(%d+)")
-  if mon then
-    for i = 1, 12 do if MONTHS[i] == mon then return join{yr + 0, i - 1, d + 0, h + 0, mi + 0, sec + 0, 0} - offset() end end
+  -- RFC 1123, Date#toString and "Month d, yyyy"
+  s = s:gsub("%b()", ""):gsub("^%s*%a+,%s*", ""):gsub("^%s*%a%a%a%s+(%a%a%a)", "%1")
+  local d, mon, yr, rest = s:match("^%s*(%d%d?)[ %-](%a+)[ %-](%d%d%d%d)(.*)$")
+  if not d then mon, d, yr, rest = s:match("^%s*(%a+)%.? (%d%d?),? (%d%d%d%d)(.*)$") end
+  if not d then return NAN end
+  local h, mi, t = rest:match("^,?%s*(%d%d?):(%d%d)(.*)$")
+  local sec, after = (t or ""):match("^:(%d%d)(.*)$")
+  rest = (after or t or rest):match("^%s*(.-)%s*$")
+  local zone = rest:gsub("^GMT", ""):gsub("^UTC", "")
+  local sg, zh, zm = zone:match("^([+-])(%d%d):?(%d%d)$")
+  if zone ~= "" and zone ~= "Z" and not sg then return NAN end
+  local shift = rest == "" and offset() or sg and (sg == "-" and -1 or 1) * (zh * 60 + zm) * 60000 or 0
+  for i = 1, 12 do
+    if MONTHS[i] == mon:sub(1, 3) then return join{yr + 0, i - 1, d + 0, (h or 0) + 0, (mi or 0) + 0, (sec or 0) + 0, 0} - shift end
   end
   return NAN
 end
@@ -1706,5 +1717,8 @@ method(DecProto, "decode", 1, function(this, a, o)
   end
   return text(s)
 end)
+end
+for _, n in ipairs{"Array", "Map", "Set", "RegExp", "Promise"} do
+  getter(R.G(global, n), R.symSpecies, function(this) return this end)
 end
 end

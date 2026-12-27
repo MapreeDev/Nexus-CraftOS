@@ -129,7 +129,7 @@ function R.lex(src, tick, strip, part)
     local c = byte(src, i)
     if not c or i > stop then break end
     at = i
-    if c == 32 or c == 9 or c == 13 then i = i + 1
+    if c == 32 or c == 9 or c == 13 or c == 11 or c == 12 then i = i + 1
     elseif c == 10 then line, nl, i = line + 1, true, i + 1 bol = i
     elseif c == 47 and byte(src, i + 1) == 47 then i = find(src, "\n", i, true) or #src + 1
     elseif c == 47 and byte(src, i + 1) == 42 then
@@ -170,7 +170,7 @@ function R.lex(src, tick, strip, part)
         v = tonumber((sub(s, 3):gsub("_", "")), base == "x" and 16 or base == "b" and 2 or 8)
       else
         s = src:match("^[%d_]*%.?[%d_]*", i)
-        s = s .. (src:match("^[eE][+-]?%d+", i + #s) or "")
+        s = s .. (src:match("^[eE][+-]?%d[%d_]*", i + #s) or "")
         v = tonumber((s:gsub("_", "")))
       end
       i = i + #s

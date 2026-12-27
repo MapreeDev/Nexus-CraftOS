@@ -65,7 +65,7 @@ function R.parser(K, tick)
     if (t == "name" or t == "str") and not (V[p] == "BigInt" and V[p + 1] == "(" and V[p + 4] == ":") then p = p + 1 return V[p - 1]
     elseif t == "num" then p = p + 1 return R.numstr(V[p - 1])
     elseif t == "priv" then p = p + 1 return V[p - 1], nil, true
-    elseif V[p] == "BigInt" and V[p + 1] == "(" and T[p + 2] == "str" and V[p + 4] == ":" then p = p + 4 return V[p - 2] -- chave 1n
+    elseif V[p] == "BigInt" and V[p + 1] == "(" and T[p + 2] == "str" and V[p + 4] == ":" then p = p + 4 return V[p - 2] -- key 1n
     elseif V[p] == "?" and V[p + 1] == ":" then p = p + 1 return "?" -- nome fora do Latin-1
     elseif eat("[") then
       local saved = noIn
@@ -726,7 +726,7 @@ function R.parser(K, tick)
         end
         node.source = V[p]
         p = p + 1
-        if is("with") and V[p + 1] == "{" then p = M[p + 1] + 1 end -- atributos (type: "json")
+        if is("with") and V[p + 1] == "{" then p = M[p + 1] + 1 end -- import attributes (type: "json")
         semi()
         return node
       elseif v == "export" then

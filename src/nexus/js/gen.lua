@@ -1572,7 +1572,7 @@ local function generator(C)
     scanUses(fn)
     local f
     -- numa expressao, o nome e dela mesma ainda que fora exista outro igual;
-    -- numa declaracao o nome e a variavel de fora
+    -- in a declaration the name is the outer variable
     if fn.name and not fn.method and not site.declared then
       push()
       declare({fn.name})

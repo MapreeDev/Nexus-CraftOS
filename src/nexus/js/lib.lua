@@ -39,6 +39,7 @@ for _, n in ipairs{"iterator", "asyncIterator", "hasInstance", "toPrimitive", "t
   wk[n] = newsym("Symbol." .. n)
 end
 local symIterator, symTag = wk.iterator, wk.toStringTag
+R.symSpecies = wk.species
 R.symIterator, R.symAsyncIterator, R.symHasInstance, R.symToPrimitive, R.symToStringTag = symIterator, wk.asyncIterator, wk.hasInstance, wk.toPrimitive, symTag
 
 local global = R.global or newobj(ObjectProto)
@@ -1892,17 +1893,19 @@ def(MapCtor, "groupBy", 2, function(_, src, f)
   end)
   return m
 end)
--- uniao e companhia; o outro lado e qualquer coisa com has() e keys()
+-- set algebra: the argument only needs has() and keys()
 do
   local SetProto, SetCtor = mapLike("Set", false)
   local function copy(set) return R.construct(SetCtor, SetCtor, set) end
-  local function keys(other) return R.ITER(call(G(other, "keys"), other)) end
   local function has(set, v) return R.T(call(G(set, "has"), set, v)) end
   local function all(set, other, want)
     for _, v in R.ITER(set) do if has(other, v) ~= want then return false end end
     return true
   end
-  local function method(name, f) def(SetProto, name, 1, f) end
+  local function keys(other) return R.ITER(call(G(other, "keys"), other)) end
+  local function method(name, f)
+    def(SetProto, name, 1, function(this, o) checkfn(G(o, "has")) checkfn(G(o, "keys")) return f(this, o) end)
+  end
   method("union", function(this, o) local r = copy(this) for _, v in keys(o) do call(SetProto.add, r, v) end return r end)
   local function keep(want)
     return function(this, o)

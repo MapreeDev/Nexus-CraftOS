@@ -166,7 +166,7 @@ local OPS = {
     return new(x.neg and odd, r)
   end,
 }
--- bits em complemento de dois, 16 por vez
+-- two's complement, 16 bits at a time
 local function halves(x)
   local a, t = x.neg and minus(x.a, {1}) or x.a, {}
   while #a > 0 do local q, r = short(a, 65536) t[#t + 1] = x.neg and 65535 - r or r a = q end
@@ -192,7 +192,7 @@ local function shift(x, n)
   for _ = 1, floor(math.abs(n) / 20) do p = scale(p, 1048576) end
   if n >= 0 then return new(x.neg, mul(x.a, p)) end
   local q, rem = divide(x.a, p)
-  if x.neg and #rem > 0 then q = add(q, {1}) end -- arredonda para baixo
+  if x.neg and #rem > 0 then q = add(q, {1}) end -- rounds toward -infinity
   return new(x.neg, q)
 end
 OPS["&"] = function(x, y) return bits(x, y, bit32.band) end
