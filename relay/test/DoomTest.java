@@ -356,6 +356,16 @@ final class DoomTest {
             var process = doom.processes().get(0);
             for (int i = 0; i < 200 && process.running(); i++) Thread.sleep(50);
             check(!process.running() && doom.processes().isEmpty(), "partida abandonada ficou");
+            // o global do mod: a resposta vem por evento; desligar o computador encerra a partida dele
+            var events = new java.util.concurrent.LinkedBlockingQueue<Object[]>();
+            var api = ChannelApi.doom(() -> 5, (name, args) -> events.add(new Object[] {name, args[0], args[1]}), doom);
+            check(api.getNames()[0].equals("nexus_doom"), "nome do global");
+            long id = api.send("/doom/open", null);
+            var event = events.poll(20, TimeUnit.SECONDS);
+            check(event != null && event[0].equals("nexus_doom_response") && event[1].equals(id) && event[2].equals(200), "evento do mod");
+            check(doom.processes().size() == 1, "partida do mod");
+            api.shutdown();
+            check(doom.processes().isEmpty(), "desligar o computador");
             check(ask(doom, 4, "/doom/open").status() == 200, "reabrir depois");
             process = doom.processes().get(0);
         }
