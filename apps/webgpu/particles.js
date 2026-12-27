@@ -1,7 +1,7 @@
 // computeBoids from webgpu/webgpu-samples (BSD-3, (c) WebGPU Samples Contributors), without TypeScript or dat.gui;
 // fewer and bigger particles, since the screen is made of letters
 ;(async () => {
-  const g = await inicio()
+  const g = await start()
   if (!g) return
   const { device, canvas, context, format } = g
   const sprite = device.createShaderModule({ code: `

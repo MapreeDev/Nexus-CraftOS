@@ -1,12 +1,15 @@
 # WebGPU demos for Nexus
 
-They need the GPU on in the relay (`gpu.enabled` or `gpu.url`, see `relay/README.md`). They are plain web pages:
-serve the folder with any HTTP server and open it in Nexus (they also open in a browser with WebGPU).
+They need the GPU on in the relay (`gpu.enabled` or `gpu.url`, see `relay/README.md`).
 
-    python3 -m http.server 8080    # in this folder
-    nexus http://YOUR-SERVER:8080/
+In the game, copy this folder to a computer with a modem and serve it with Node:
 
-- `nave.html`: dodge the blocks; arrow keys or A/D (hold), tap one side or the other; space restarts.
-- `triangulo`, `cubo` and `particulas` are the helloTriangle, texturedCube and computeBoids examples from
+    node webgpu/server.js
+
+Then open `gpu.local` in Nexus on any computer of the network. They are plain web pages, so any HTTP server works,
+and they also open in a desktop browser with WebGPU.
+
+- `ship.html`: dodge the blocks; arrow keys or A/D (hold), tap one side or the other; space restarts.
+- `triangle`, `cube` and `particles` are the helloTriangle, texturedCube and computeBoids examples from
   [webgpu/webgpu-samples](https://github.com/webgpu/webgpu-samples) (BSD-3-Clause,
   Copyright 2019 WebGPU Samples Contributors), adapted to plain JavaScript without libraries.

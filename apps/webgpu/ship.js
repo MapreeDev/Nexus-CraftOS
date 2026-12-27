@@ -1,6 +1,6 @@
 // Ship: dodge the blocks. Arrow keys or A/D (hold), tap one side or the other; space restarts.
 ;(async () => {
-  const g = await inicio()
+  const g = await start()
   if (!g) return
   const { device, canvas, context, format, status } = g
   const module = device.createShaderModule({ code: `
@@ -20,7 +20,7 @@ struct V { @builtin(position) p : vec4f, @location(0) color : vec3f }
     fragment: { module, targets: [{ format }] },
     primitive: { cullMode: 'back' },
     depthStencil: { depthWriteEnabled: true, depthCompare: 'less', format: 'depth24plus' } })
-  const vertices = buffer(device, cubo(), GPUBufferUsage.VERTEX)
+  const vertices = buffer(device, cube(), GPUBufferUsage.VERTEX)
   const MAX = 64
   const data = new Float32Array(MAX * 9)
   const instances = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST })

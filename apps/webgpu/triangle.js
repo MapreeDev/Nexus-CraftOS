@@ -1,6 +1,6 @@
 // helloTriangle from webgpu/webgpu-samples (BSD-3, (c) WebGPU Samples Contributors), without TypeScript
 ;(async () => {
-  const g = await inicio()
+  const g = await start()
   if (!g) return
   const { device, context, format } = g
   const module = device.createShaderModule({ code: `

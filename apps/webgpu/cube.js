@@ -1,9 +1,9 @@
 // texturedCube from webgpu/webgpu-samples (BSD-3, (c) WebGPU Samples Contributors), without TypeScript or wgpu-matrix
 ;(async () => {
-  const g = await inicio()
+  const g = await start()
   if (!g) return
   const { device, canvas, context, format } = g
-  const vertices = buffer(device, cubo(), GPUBufferUsage.VERTEX)
+  const vertices = buffer(device, cube(), GPUBufferUsage.VERTEX)
   const module = device.createShaderModule({ code: `
 @binding(0) @group(0) var<uniform> mvp : mat4x4f;
 @binding(1) @group(0) var mySampler : sampler;
@@ -26,7 +26,7 @@ struct V { @builtin(position) p : vec4f, @location(0) uv : vec2f, @location(1) n
     depthStencil: { depthWriteEnabled: true, depthCompare: 'less', format: 'depth24plus' } })
   const depth = device.createTexture({ size: [canvas.width, canvas.height], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT })
   const uniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
-  const image = await createImageBitmap(await (await fetch('cubo.png')).blob())
+  const image = await createImageBitmap(await (await fetch('cube.png')).blob())
   const texture = device.createTexture({ size: [image.width, image.height, 1], format: 'rgba8unorm',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT })
   device.queue.copyExternalImageToTexture({ source: image }, { texture }, [image.width, image.height])

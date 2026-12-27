@@ -1,5 +1,5 @@
 // Shared code for the demos: GPU, canvas and matrices (column by column, as WGSL reads them)
-async function inicio() {
+async function start() {
   const status = document.getElementById('status')
   const adapter = navigator.gpu && await navigator.gpu.requestAdapter()
   if (!adapter) { status.textContent = 'No WebGPU: turn on the GPU in the relay (gpu.enabled or gpu.url).'; return }
@@ -32,7 +32,7 @@ const translation = (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0,
 function rotationX(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]) }
 function rotationY(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]) }
 // cube of side 2: 36 vertices of position (xyz), normal (xyz) and uv
-function cubo() {
+function cube() {
   const out = []
   const faces = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]
   for (const n of faces) {
