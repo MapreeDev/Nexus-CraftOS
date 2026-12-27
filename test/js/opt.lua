@@ -70,4 +70,9 @@ check(calls(R.P("abc", "charCodeAt")[true], "abc", 1) == 1, "charCodeAt passa po
 check(value("['abc'.charCodeAt(), 'abc'.charCodeAt(1.5), 'abc'.charCodeAt('2'), 'abc'.charCodeAt(-1), 'abc'.charCodeAt(9)].join()") == "97,98,99,NaN,NaN", "charCodeAt")
 check(value("String.prototype.charCodeAt.call(123, 0)") == 49, "charCodeAt com this numero")
 
+-- o parametro de uma funcao adiada esconde o nome de fora: a variavel de fora continua local e numerica
+local outer = lua("let e = 1; let t = 2; function f(e, ...t) { var x = e + 1; return e + x + t.length + e + x + e } e + t + f(1)")
+check(not outer:find("B%d%.j_"), "variavel virou campo de tabela por causa de um parametro de mesmo nome")
+check(value("(function () { let e = 10; function f(e, a = e) { var x = e + 1; return e + x + a + e + x + e } return e + f(1) })()") == 18, "parametro com padrao")
+
 print(failed == 0 and "OPT OK" or "OPT falhas: " .. failed)

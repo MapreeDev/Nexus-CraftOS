@@ -121,6 +121,9 @@ function R.parser(K, tick)
     if lazy then
       local refs = {}
       local special = collect(start, close, refs)
+      -- todo uso do nome de um parametro, aqui dentro, e do parametro e nao de uma variavel de fora
+      for _, x in ipairs(fn.params or {}) do if x.t == "Id" then refs[x.name] = nil end end
+      if fn.params and fn.params.rest and fn.params.rest.t == "Id" then refs[fn.params.rest.name] = nil end
       -- arrows com this/arguments e metodos com super precisam do escopo do pai
       if special and fn.arrow then lazy = false
       elseif refs["super"] then lazy = false
