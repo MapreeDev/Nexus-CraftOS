@@ -784,6 +784,25 @@ local function boot(s)
   s.D = D
   D.flatten = E.S.flatten
   guard(function() assert(loadfile(DIR .. "/js/webapi.lua", nil, _ENV))()(R, D) end)
+  s.sockets = {}
+  guard(function()
+    assert(loadfile(DIR .. "/websocket.lua", nil, _ENV))()(R, function(u, protocols, on)
+      local queued = {}
+      for name, f in pairs(on) do
+        -- os avisos rodam como tarefas da pagina, na aba dos scripts
+        queued[name] = function(...)
+          if s ~= js then return end
+          local args = {...}
+          s.tasks[#s.tasks + 1] = function() f(table.unpack(args, 1, 3)) end
+          os.queueEvent("web_js")
+        end
+      end
+      u = W.resolve(s.url, u) or u
+      local conn = net.connect((u:gsub("^http", "ws")), protocols, queued)
+      s.sockets[#s.sockets + 1] = conn
+      return conn
+    end)
+  end)
   -- scripts na ordem; defer, async e module no fim
   local now, late = {}, {}
   local function walk(n)
@@ -992,6 +1011,7 @@ function go(u, keep, cached, post, k)
   -- o resultado de um POST tem chave propria: voltar e recarregar nunca reenviam
   url, key = u, k or post and u .. "\1" .. gen or u
   hover, active = nil, nil
+  for _, c in ipairs(js and js.sockets or {}) do c:close(1001) end
   js = nil -- scripts, timers e pedidos da pagina anterior morrem aqui
   start({url = u, key = key, cached = cached, post = post})
   if u == "local/home" then pcall(http.request, {url = VERSION_URL, timeout = 5}) end

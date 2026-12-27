@@ -201,7 +201,7 @@ end
 
 ---------------------------------------------------------------- modulos
 local BUILTIN = {assert = true, buffer = true, console = true, events = true, fs = true, ["fs/promises"] = true, http = true,
-  https = true, os = true, path = true, process = true, querystring = true, timers = true, url = true, util = true}
+  https = true, os = true, path = true, process = true, querystring = true, timers = true, url = true, util = true, ws = true}
 local cache, builtins = {}, {}
 local native, requireFor, load_
 
@@ -481,6 +481,29 @@ native = obj{
     hold(1)
   end),
   unlisten = fn(function(port) if net.close(port) then hold(-1) end end),
+  -- WebSocket do servidor: accept(conn, path, headers, from) diz se aceita
+  upgrade = fn(function(port, accept)
+    net.upgrade(port, function(conn, req)
+      local handlers, yes
+      local function call(name, ...)
+        guard(R.call, R.G(handlers, name), nil, ...)
+        drain()
+      end
+      local link = obj{
+        send = fn(function(data, binary) return conn:send(R.T(binary) and bytes(data) or R.TOS(data), R.T(binary)) end),
+        close = fn(function(c, reason) conn:close(tonumber(c), type(reason) == "string" and reason or nil) end),
+        on = fn(function(h) handlers = h end),
+      }
+      conn.on = {
+        message = function(data, binary) if handlers then call("message", binary and R.bytes.pour(data) or data, binary) end end,
+        error = function(why) if handlers then call("error", why) end end,
+        close = function(c, reason) hold(-1) if handlers then call("close", c, reason) end end,
+      }
+      guard(function() yes = R.T(R.call(accept, nil, link, req.path, headerObj(req.headers), "pc" .. req.from)) end)
+      if yes then hold(1) end
+      return yes
+    end)
+  end),
   request = fn(function(url, method, headers, body, redirect, timeout, cb)
     local o = {url = url, method = method, headers = headerTable(headers), binary = true,
       redirect = R.T(redirect), timeout = type(timeout) == "number" and timeout > 0 and timeout / 1000 or nil}
@@ -522,6 +545,19 @@ lazy("URL", function() return R.G(builtin("url"), "URL") end)
 lazy("URLSearchParams", function() return R.G(builtin("url"), "URLSearchParams") end)
 lazy("fetch", function() return R.G(builtin("http"), "fetch") end)
 lazy("process", function() return builtin("process") end)
+-- o mesmo WebSocket das paginas; cada conexao segura o programa ate fechar
+lazy("WebSocket", function()
+  return assert(loadfile(DIR .. "/websocket.lua", nil, env))()(R, function(url, protocols, on)
+    local message, error_, open, close = on.message, on.error, on.open, on.close
+    hold(1)
+    return net.connect(url, protocols, {
+      open = function(p) guard(open, p) drain() end,
+      message = function(d, b) guard(message, d, b) drain() end,
+      error = function(why) guard(error_, why) drain() end,
+      close = function(c, r, clean) hold(-1) guard(close, c, r, clean) drain() end,
+    })
+  end)
+end)
 R.hidden(GO, "setImmediate", fn(function(f, ...)
   if not R.isfn(f) then R.typeError("Callback must be a function") end
   local t = obj()

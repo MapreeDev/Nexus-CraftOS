@@ -32,8 +32,10 @@ nexus/node/process.js
 nexus/node/querystring.js
 nexus/node/url.js
 nexus/node/util.js
+nexus/node/ws.js
 nexus/tv.lua
 nexus/version.lua
 nexus/web.lua
 nexus/webnet.lua
+nexus/websocket.lua
 node.lua

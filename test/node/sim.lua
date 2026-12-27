@@ -138,7 +138,10 @@ function M.world()
       send = function(to, msg, proto)
         if not next(C.open) then return false end
         local t = W.computers[to]
-        if t and next(t.open) then t.push("rednet_message", id, copy(msg), proto) end
+        -- W.drop simula pacote perdido; C.gone, computador que sumiu
+        if t and next(t.open) and not t.gone and not C.gone and not (W.drop and W.drop(id, to, msg)) then
+          t.push("rednet_message", id, copy(msg), proto)
+        end
         return true
       end,
     }
@@ -163,6 +166,14 @@ function M.world()
         return true
       end,
     }
+    env.http.websocketAsync = function(url)
+      local h = W.internet[url]
+      if not h then push("websocket_failure", url, "Could not connect") return end
+      local ws = {}
+      function ws.send(data, binary) h(data, binary, function(d, b) push("websocket_message", url, d, b or false) end) end
+      function ws.close() C.closedSocket = url end
+      push("websocket_success", url, ws)
+    end
     env.loadfile = function(p, mode, e)
       local f = real(p, "rb")
       if not f then return nil, p .. ": No such file" end
@@ -198,6 +209,43 @@ function M.world()
         if coroutine.status(p.co) ~= "dead" and (not p.filter or p.filter == e[1] or e[1] == "terminate") then p.step(unpack(e)) end
       end
       return true
+    end
+    -- o navegador de verdade neste computador: tela do test/sim.lua, eventos e rede do mundo
+    function C.browser(address)
+      local keep = {}
+      for k, v in pairs(os_) do keep[k] = v end
+      local real_http = env.http
+      env._ENV = env
+      assert(env.loadfile("test/sim.lua"))()
+      for k, v in pairs(keep) do env.os[k] = v end
+      env.http, env.MONS.right, env.MON = real_http, nil, nil
+      env.peripheral = {getNames = function() return C.modem and {"back"} or {} end, hasType = function(_, t) return t == "modem" end}
+      env.fs = setmetatable({open = function(p, m)
+        if m == "w" or m == "a" then return {write = function(s) if p:find("js.log", 1, true) then C.out[#C.out + 1] = s end end, close = function() end} end
+        return fs.open(p, m)
+      end}, {__index = fs})
+      env.parallel = {waitForAny = function(...)
+        local cs, filters = {}, {}
+        for i, f in ipairs{...} do cs[i] = coroutine.create(f) end
+        local e = {}
+        while true do
+          for i, c in ipairs(cs) do
+            if not filters[i] or filters[i] == e[1] then
+              local ok, f = coroutine.resume(c, unpack(e))
+              if not ok then error(f, 0) end
+              filters[i] = f
+              if coroutine.status(c) == "dead" then return i end
+            end
+          end
+          e = {coroutine.yield()}
+        end
+      end}
+      function C.screen()
+        local t, pc = {}, env.PC
+        for y = 1, pc.h do t[#t + 1] = pc.rows[y] and pc.rows[y][1] or "" end
+        return table.concat(t, "\n")
+      end
+      return C.spawn(function() assert(env.loadfile("src/nexus/web.lua"))(address) end)
     end
     W.computers[id] = C
     return C

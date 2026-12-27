@@ -3,6 +3,8 @@
 -- protocolo "nxh1": pedaco = {v=1, kind="q"|"s"|"e", id, seq, n, data}; o primeiro leva
 -- port, method, path, headers (pedido), status, headers (resposta) ou code (erro).
 -- Tudo que chega e tratado como nao confiavel.
+-- WebSocket (kind="w"): conexao com quadros numerados, confirmados e reenviados, ping e queda detectada;
+-- enderecos da internet usam o http.websocket do CraftOS.
 local env = _ENV or getfenv()
 local os = os
 local M = {CHUNK = 8192, MAXBODY = 262144, TIMEOUT = 10}
@@ -14,10 +16,12 @@ local G = env._G or _G
 G.__nexus_ports = G.__nexus_ports or {}
 local ports = G.__nexus_ports
 local servers, pending, partial, count = {}, {}, {}, 0
+local serial = 0
 
 function M.parse(url)
-  local host, rest = tostring(url):match("^https?://([^/?#]+)([^#]*)")
-  if not host then return nil end
+  local scheme, host, rest = tostring(url):match("^(%a+)://([^/?#]+)([^#]*)")
+  scheme = scheme and scheme:lower()
+  if not (scheme == "http" or scheme == "https" or scheme == "ws" or scheme == "wss") then return nil end
   local name, port = host:lower():match("^([^:]+):?(%d*)$")
   if not name then return nil end
   local id = tonumber(name:match("^pc(%d+)$"))
@@ -79,6 +83,257 @@ local CHECK = {
   e = function(m) return type(m.code) == "string" and #m.code <= 32 and {code = m.code} end,
 }
 
+---------------------------------------------------------------- websocket
+M.WS = {WINDOW = 16, RTO = 1, RETRIES = 8, PING = 5, DEAD = 20, MAXQUEUE = 1048576, MAXCONN = 64}
+local W_ = M.WS
+G.__nexus_conns = G.__nexus_conns or {} -- conexoes deste computador: outra aba cuida das dela
+local taken = G.__nexus_conns
+local conns, nconns, clock = {}, 0, nil
+local web = {} -- url -> conexao pela internet
+
+local function now() return os.epoch("utc") end
+local function emit(to, msg)
+  if to == os.getComputerID() then os.queueEvent("nexus_net", to, msg)
+  elseif rednet then rednet.send(to, msg, PROTO) end
+end
+local function control(to, t, id, side, more)
+  local msg = {v = 1, kind = "w", t = t, id = id, s = side}
+  for k, v in pairs(more or {}) do msg[k] = v end
+  emit(to, msg)
+end
+local function arm() if not clock and nconns > 0 then clock = os.startTimer(0.5) end end
+
+local function drop(c)
+  if conns[c.key] then conns[c.key], taken[c.key], nconns = nil, nil, nconns - 1 end
+end
+local function closed(c, code, reason, clean)
+  if c.done then return end
+  c.done, c.state = true, "closed"
+  if code ~= 1000 and code ~= 1005 and not clean and c.on.error then c.on.error(reason ~= "" and reason or "conexao perdida") end
+  if c.on.close then c.on.close(code, reason, clean) end
+end
+local function abort(c, code, reason) drop(c) closed(c, code, reason or "", false) end
+
+local function transmit(c, f)
+  c.sent = now()
+  control(c.peer, f.t, c.id, c.side, f)
+end
+local function pump(c)
+  while #c.unacked < W_.WINDOW and c.queue[c.head] do
+    local f = c.queue[c.head]
+    c.queue[c.head], c.head = nil, c.head + 1
+    c.seq = c.seq + 1
+    f.seq = c.seq
+    if not c.unacked[1] then c.since = now() end
+    c.unacked[#c.unacked + 1] = f
+    transmit(c, f)
+  end
+end
+local function push(c, f)
+  c.tail = c.tail + 1
+  c.queue[c.tail] = f
+  pump(c)
+end
+
+local Conn = {}
+Conn.__index = Conn
+function Conn:send(data, binary)
+  if self.state ~= "open" then return false end
+  if #data > M.MAXBODY then return false end
+  local n = math.max(1, math.ceil(#data / M.CHUNK))
+  for i = 1, n do push(self, {t = "d", bin = binary and true or false, last = i == n, data = data:sub((i - 1) * M.CHUNK + 1, i * M.CHUNK)}) end
+  return true
+end
+function Conn:close(code, reason)
+  if self.done or self.state == "closing" then return end
+  if self.state == "connecting" then
+    control(self.peer, "r", self.id, self.side, {code = "ECONNRESET"})
+    return abort(self, 1006)
+  end
+  self.state, self.mine = "closing", {code = code or 1005, reason = (reason or ""):sub(1, 123)}
+  push(self, {t = "c", code = self.mine.code, reason = self.mine.reason})
+end
+
+local function newConn(peer, id, side, on)
+  local c = setmetatable({peer = peer, id = id, side = side, on = on, state = "connecting", key = peer .. ":" .. id .. ":" .. side,
+    queue = {}, head = 1, tail = 0, unacked = {}, seq = 0, got = 0, ahead = {}, parts = {}, size = 0,
+    tries = 0, heard = now(), sent = now(), since = now()}, Conn)
+  conns[c.key], taken[c.key], nconns = c, true, nconns + 1
+  arm()
+  return c
+end
+
+-- quadro em ordem
+local function take(c, m)
+  if m.t == "a" then
+    if c.state == "connecting" then
+      c.state = "open"
+      if c.on.open then c.on.open(m.protocol or "") end
+    end
+  elseif m.t == "d" then
+    if c.state == "closed" then return end
+    c.size = c.size + #m.data
+    if c.size > M.MAXBODY then return abort(c, 1009, "mensagem grande demais") end
+    c.parts[#c.parts + 1] = m.data
+    if m.last then
+      local data = table.concat(c.parts)
+      c.parts, c.size = {}, 0
+      if c.state == "open" and c.on.message then c.on.message(data, m.bin) end
+    end
+  elseif m.t == "c" then
+    if c.state == "closing" then closed(c, c.mine.code, c.mine.reason, true)
+    else
+      push(c, {t = "c", code = m.code, reason = m.reason})
+      closed(c, m.code, m.reason, true)
+    end
+  end
+end
+
+local function frame(m)
+  if m.t == "d" then
+    return type(m.data) == "string" and #m.data <= M.CHUNK and type(m.bin) == "boolean" and type(m.last) == "boolean"
+  elseif m.t == "c" then return int(m.code, 1000, 4999) and type(m.reason) == "string" and #m.reason <= 123
+  elseif m.t == "a" then return m.protocol == nil or type(m.protocol) == "string" and #m.protocol <= 128
+  end
+  return false
+end
+
+local function opening(from, m)
+  if not (int(m.port, 1, 65535) and type(m.path) == "string" and #m.path <= 2048 and m.path:sub(1, 1) == "/"
+    and not m.path:find("[%z\1-\32\127]")) then return end
+  local h = headers(m.headers)
+  if not h then return end
+  local server = servers[m.port]
+  if not server then
+    if not ports[m.port] then control(from, "r", m.id, "s", {code = "ECONNREFUSED"}) end
+    return
+  end
+  if not server.ws then return control(from, "r", m.id, "s", {code = "ENOWEBSOCKET"}) end
+  if nconns >= W_.MAXCONN then return control(from, "r", m.id, "s", {code = "EAGAIN"}) end
+  local c = newConn(from, m.id, "s", {})
+  c.got, c.state = 1, "open"
+  local ok, protocol = server.ws(c, {path = m.path, headers = h, from = from})
+  if not ok then
+    drop(c)
+    c.done = true
+    return control(from, "r", m.id, "s", {code = "EREFUSED"})
+  end
+  control(from, "k", m.id, "s", {ack = 1})
+  push(c, {t = "a", protocol = protocol})
+end
+
+local function socket(from, m)
+  if type(m.id) ~= "string" or #m.id > 64 or (m.s ~= "c" and m.s ~= "s") then return end
+  local side = m.s == "c" and "s" or "c"
+  local c = conns[from .. ":" .. m.id .. ":" .. side]
+  if not c then
+    if taken[from .. ":" .. m.id .. ":" .. side] then return end
+    if m.t == "o" and m.s == "c" and m.seq == 1 then return opening(from, m) end
+    if m.t ~= "r" and m.t ~= "k" then control(from, "r", m.id, side, {code = "ECONNRESET"}) end
+    return
+  end
+  c.heard, c.tries = now(), 0
+  if m.t == "r" then
+    drop(c)
+    return closed(c, c.mine and c.mine.code or 1006, type(m.code) == "string" and m.code:sub(1, 32) or "", c.mine ~= nil)
+  end
+  if m.t == "p" then return control(from, "k", c.id, c.side, {ack = c.got}) end
+  if m.t == "k" then
+    if not int(m.ack, 0, c.seq) then return end
+    while c.unacked[1] and c.unacked[1].seq <= m.ack do table.remove(c.unacked, 1) c.since = now() end
+    pump(c)
+  elseif m.t ~= "o" then
+    if not (int(m.seq, 1, c.got + W_.WINDOW) and frame(m)) then
+      if not int(m.seq, 1, c.got) then return end
+    elseif m.seq > c.got then
+      c.ahead[m.seq] = m
+      while c.ahead[c.got + 1] do
+        local next_ = c.ahead[c.got + 1]
+        c.ahead[c.got + 1], c.got = nil, c.got + 1
+        take(c, next_)
+      end
+    end
+    control(from, "k", c.id, c.side, {ack = c.got})
+  else
+    control(from, "k", c.id, c.side, {ack = c.got}) -- abertura repetida
+  end
+  if c.done and not c.unacked[1] and c.head > c.tail then drop(c) end
+end
+
+local function tick()
+  local t, list = now(), {}
+  for _, c in pairs(conns) do list[#list + 1] = c end
+  for _, c in ipairs(list) do
+    local waiting = c.unacked[1] ~= nil
+    if waiting and t - c.since >= W_.RTO * 1000 then
+      c.tries = c.tries + 1
+      if c.tries > W_.RETRIES then abort(c, 1006)
+      else
+        c.since = t
+        for _, f in ipairs(c.unacked) do transmit(c, f) end
+      end
+    end
+    if conns[c.key] then
+      if t - c.heard >= W_.DEAD * 1000 then abort(c, 1006)
+      elseif c.state == "open" and t - c.sent >= W_.PING * 1000 then c.sent = t control(c.peer, "p", c.id, c.side) end
+    end
+  end
+end
+
+-- on = {open(protocolo), message(dados, binario), error(msg), close(codigo, motivo, limpo)}
+-- devolve a conexao: send(dados, binario), close(codigo, motivo)
+local function internet(url, protocols, on)
+  local key, n = url, 1
+  while web[key] do n = n + 1 key = url .. "#" .. n end
+  local c = {on = on, state = "connecting"}
+  function c:send(data, binary)
+    if self.state ~= "open" then return false end
+    return (pcall(self.ws.send, data, binary))
+  end
+  function c:close(code, reason)
+    if self.done then return end
+    web[key] = nil
+    if self.ws then pcall(self.ws.close) end
+    closed(self, code or 1005, reason or "", self.ws ~= nil)
+  end
+  web[key] = c
+  local headers_ = protocols[1] and {["Sec-WebSocket-Protocol"] = table.concat(protocols, ", ")} or nil
+  if not (http and http.websocketAsync) or not pcall(http.websocketAsync, key, headers_) then
+    os.queueEvent("websocket_failure", key, "WebSocket desligado")
+  end
+  return c
+end
+
+function M.connect(url, protocols, on)
+  local to, port, path = M.parse(url)
+  if not to then return internet(url, protocols, on) end
+  serial = serial + 1
+  local me = os.getComputerID()
+  local c = newConn(to, me .. "-" .. now() .. "-" .. serial .. "-" .. math.random(1000000000), "c", on)
+  if to ~= me and not online() or to == me and not ports[port] then
+    os.queueEvent("nexus_net", to, {v = 1, kind = "w", t = "r", id = c.id, s = "s", code = "ECONNREFUSED"})
+  else
+    push(c, {t = "o", port = port, path = path, headers = {["sec-websocket-protocol"] = protocols[1] and table.concat(protocols, ", ") or nil}})
+  end
+  return c
+end
+
+local function webEvent(e)
+  local c = web[e[2]]
+  if not c then return false end
+  if e[1] == "websocket_success" then
+    c.ws, c.state = e[3], "open"
+    if c.on.open then c.on.open("") end
+  elseif e[1] == "websocket_message" then
+    if c.on.message then c.on.message(e[3], e[4] and true or false) end
+  else
+    web[e[2]] = nil
+    if e[1] == "websocket_failure" then closed(c, 1006, tostring(e[3]), false)
+    else closed(c, e[4] or 1006, e[3] or "", e[4] ~= nil) end
+  end
+  return true
+end
+
 ---------------------------------------------------------------- recepcao
 local function finish(id, ...)
   local p = pending[id]
@@ -95,7 +350,8 @@ local function serve(from, id, req)
   end
   local answered = false
   req.from = from
-  server(req, function(status, h, body)
+  if not server.http then return send(from, "s", id, {status = 426, headers = {}}, "Upgrade Required") end
+  server.http(req, function(status, h, body)
     if answered then return false end
     answered = true
     if #body > M.MAXBODY then status, h, body = 500, {}, "" end
@@ -104,6 +360,7 @@ local function serve(from, id, req)
 end
 
 local function receive(from, m)
+  if type(m) == "table" and m.v == 1 and m.kind == "w" then return socket(from, m) end
   if type(m) ~= "table" or m.v ~= 1 or not CHECK[m.kind] then return end
   if type(m.id) ~= "string" or #m.id > 64 or not int(m.n, 1, MAXCHUNKS) or not int(m.seq, 1, m.n)
     or type(m.data) ~= "string" or #m.data > M.CHUNK then return end
@@ -141,7 +398,16 @@ end
 function M.event(e)
   if e[1] == "rednet_message" and e[4] == PROTO then receive(e[2], e[3]) return true end
   if e[1] == "nexus_net" then receive(e[2], e[3]) return true end
+  if e[1] == "websocket_success" or e[1] == "websocket_message" or e[1] == "websocket_failure" or e[1] == "websocket_closed" then
+    return webEvent(e)
+  end
   if e[1] == "timer" then
+    if e[2] == clock then
+      clock = nil
+      tick()
+      arm()
+      return true
+    end
     for id, p in pairs(pending) do
       if p.timer == e[2] then finish(id, "ETIMEDOUT") return true end
     end
@@ -150,10 +416,17 @@ function M.event(e)
 end
 
 ---------------------------------------------------------------- servidor e cliente
+-- handler(req, reply) atende HTTP; M.upgrade acrescenta o WebSocket na mesma porta
 function M.listen(port, handler)
   if ports[port] then return "EADDRINUSE" end
-  ports[port], servers[port] = true, handler
+  ports[port], servers[port] = true, {http = handler}
   online()
+end
+-- ws(conn, req) devolve true e o subprotocolo para aceitar; a porta ja precisa estar aberta
+function M.upgrade(port, ws)
+  if not servers[port] then return false end
+  servers[port].ws = ws
+  return true
 end
 function M.close(port)
   if not servers[port] then return false end
@@ -162,7 +435,6 @@ function M.close(port)
 end
 function M.stop() for port in pairs(servers) do M.close(port) end end
 
-local serial = 0
 -- o = {url, method, headers, body, timeout (s)}; cb(erro) ou cb(nil, status, headers, body), sempre depois
 function M.request(o, cb)
   local to, port, path = M.parse(o.url)
