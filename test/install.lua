@@ -197,4 +197,35 @@ for _, how in ipairs{"conteudo", "404"} do
   if how == "conteudo" then assert(disk["/nexus/doom.lua"] == "return 1" and disk["/nexus/tunnel.lua"], "falhou: sem o que pediu") end
   list = published
 end
+-- an update on a full disk: parts nobody uses leave and do not come back; the ones in use stay
+local function occupied() local c = 0 for _, v in pairs(disk) do c = c + #v end return c end
+local free_ = fs.getFreeSpace
+for _, how in ipairs{"button", "need"} do
+  fresh()
+  for _, key in ipairs{"node", "webp", "video"} do assert(get().need(key, say) == true) end
+  _G.__nexus_parts = nil -- restarted since
+  disk["/nexus/config.json"] = '{"services":{}}'
+  disk["/nexus/meu.lua"] = "do jogador"
+  changed["nexus/web.lua"] = real("src/nexus/web.lua") .. "\n-- novo\nlocal NOVO = '" .. ("n"):rep(20000) .. "'"
+  local capacity = occupied() + 10500
+  fs.getFreeSpace = function() return capacity - occupied() end
+  local printed = {}
+  print = function(s) printed[#printed + 1] = s end
+  if how == "button" then
+    install()
+  else
+    changed["nexus/doom.lua"] = "return 1"
+    local r, e = get().need("doom", say)
+    assert(r == "updated" and disk["/nexus/doom.lua"], "failed: full disk update: " .. tostring(r) .. " " .. tostring(e))
+  end
+  print = function() end
+  assert(disk["/nexus/web.lua"] == get().slim(changed["nexus/web.lua"]), "failed: " .. how .. ": not updated")
+  assert(disk["/nexus/node/init.lua"] and disk["/nexus/js/init.lua"], "failed: lost the service's parts")
+  assert(not disk["/nexus/engine/webp.lua"], "failed: kept or pulled back an unused part")
+  assert(disk["/nexus/config.json"] and disk["/nexus/meu.lua"] == "do jogador", "failed: touched the player's files")
+  local told
+  for _, s in ipairs(printed) do told = told or s:find("WebP", 1, true) end
+  assert(told, "failed: nothing said about what was freed")
+  fs.getFreeSpace = free_
+end
 out("INSTALL OK", n .. " in the core", before .. " -> " .. after .. " bytes")

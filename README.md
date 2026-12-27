@@ -58,7 +58,7 @@ A computer usually has 1 MB. Nexus takes about 360 KB. The rest is downloaded th
 | Game network check | you approve a site in the game network | 3 KB |
 | Portuguese texts | you choose Portuguese | 15 KB |
 
-If there is no network or no space, the screen says so and nothing is left half installed.
+When the disk gets full, Nexus removes parts that no running program or service uses, the least recently used first, and says what it freed. They download again when needed. Your files and saved data stay. If there is no network or no space, the screen says so and nothing is left half installed.
 
 ### Update
 

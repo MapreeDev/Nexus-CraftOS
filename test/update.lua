@@ -142,6 +142,7 @@ local function launcher(installer, results)
   env.loadfile = function(p)
     if p == "/nexus/i18n.lua" then return lf("src/nexus/i18n.lua") end
     if p == "/nexus/lang/en.lua" then return lf("src/nexus/lang/en.lua") end
+    if p == "/nexus/get.lua" then return function() return {release = function() log[#log+1] = "released" end} end end
     eq(p, "/nexus/web.lua", "opens the browser")
     return function(...)
       runs[#runs + 1] = select("#", ...)
@@ -158,7 +159,7 @@ local function launcher(installer, results)
 end
 local runs, text = launcher('print("Baixando 1/1") log[#log+1] = "instalou"', {"update"})
 eq(#runs, 2, "reopens after updating") eq(runs[1], 1, "with the requested address") eq(runs[2], 0, "reopens on home")
-eq(text:find("instalou") ~= nil, true, "ran the installer") eq(text:find("Baixando") ~= nil, true, "shows progress")
+eq((text:find("released") or 1e9) < (text:find("instalou") or 0), true, "parts released before updating") eq(text:find("instalou") ~= nil, true, "ran the installer") eq(text:find("Baixando") ~= nil, true, "shows progress")
 runs, text = launcher('error("Falta espaco", 0)', {"update"})
 eq(#runs, 2, "reopens after failing") eq(text:find("Falta espaco") ~= nil, true, "shows the error")
 runs, text = launcher(nil, {"update"})

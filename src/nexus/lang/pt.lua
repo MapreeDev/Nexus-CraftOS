@@ -34,6 +34,7 @@ return {
   ["get.downloading"] = "Baixando {part} (s\243 na primeira vez)...",
   ["get.no_network_download"] = "Sem rede para baixar {part}",
   ["get.no_network_update"] = "Sem rede para atualizar o Nexus",
+  ["get.freed"] = "Liberou {kb} KB (baixa de novo quando precisar): {parts}",
   ["get.no_space"] = "Falta espa\231o para {part}: precisa de {kb} KB livres",
   ["get.part_auth"] = "a verifica\231\227o da rede do jogo",
   ["get.part_doom"] = "o Doom",
