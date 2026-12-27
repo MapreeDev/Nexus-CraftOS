@@ -25,6 +25,32 @@ Pedidos: `/ok`, `/home`, `/search?q=`, `/open?v=ID&s=LxA,...&t=s`, `/c/<sid>/<n>
 
 A conversão roda num processo Java filho, criado no primeiro pedido: `-Xmx320m`, prioridade baixa, sai após 5 minutos parado e junto com o servidor (a entrada dele fecha).
 
+## Túnel: servidor do jogo aberto para fora
+
+Um programa no computador publica um servidor HTTP num endereço público (`src/nexus/tunnel.lua`, usado pelo `http` do Node do Nexus). O computador pergunta ao relay pelo próximo pedido e responde; nada entra na rede do servidor do jogo.
+
+**Vem desligado.** Quem liga é o dono do servidor, em `config/nexus-relay.properties` (na pasta de onde o Java foi iniciado), e reinicia:
+
+```properties
+tunnel.enabled=true
+# cloudflared instalado por você (o relay não baixa nada)
+tunnel.cloudflared=/usr/local/bin/cloudflared
+# tetos (valores padrão)
+tunnel.per-computer=2
+tunnel.total=8
+tunnel.max-body=262144
+tunnel.rps=20
+```
+
+- **Túnel rápido** (o de cima): sem conta Cloudflare. Cada túnel tem uma porta própria em 127.0.0.1, um processo `cloudflared` e um endereço aleatório `https://...trycloudflare.com`, que muda a cada abertura. É para teste: sem garantia de disponibilidade, no máximo 200 pedidos em andamento, sem SSE ([documentação](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)). O relay passa ao `cloudflared` um arquivo de configuração próprio, para as rotas do seu `config.yml` nunca valerem ali.
+- **Endereço fixo**: se você já tem um túnel ou proxy seu, aponte-o para `127.0.0.1:8792` e configure `tunnel.url=https://tun.exemplo.com` (cada servidor ganha um caminho, `/a1b2c3d4e5f6/`) ou `tunnel.url=https://*.exemplo.com` (um subdomínio cada; melhor para páginas com links absolutos). `tunnel.port` troca a porta. Aqui o relay não inicia processo nenhum.
+
+**Riscos.** Qualquer pessoa com o endereço acessa o que o programa do jogador responder: não há senha. O tráfego passa pelo IP e pela conta do dono do servidor, que responde por ele, e o conteúdo é dos jogadores. O log registra qual computador (id) abriu e fechou cada endereço. Sem o mod, o id é o que o computador declara, e quem alcança a porta do relay pode abrir túneis: deixe-a interna.
+
+**Limites.** Um pedido espera até 30 s (504); 16 ao mesmo tempo por túnel e `tunnel.rps` por segundo (429); corpo até `tunnel.max-body`, na ida e na volta (413 e 502); 100 cabeçalhos ou 16 KB (431). Só HTTP simples: sem WebSocket, e a resposta vai inteira, sem streaming. O túnel fecha com `close()`, quando o computador é desligado (mod) ou cerca de 40 s depois que o programa para de atender (502 no endereço fixo; no rápido, o erro é da própria Cloudflare).
+
+**Desligar:** tire `tunnel.enabled=true` e reinicie. Parar o relay ou o servidor encerra os processos `cloudflared`.
+
 ## Decisões
 
 **Decodificação: FFmpeg nativo (bytedeco, LGPL), embutido.** Teste num núcleo, clipe H.264 640x360 de 24 quadros/s:
