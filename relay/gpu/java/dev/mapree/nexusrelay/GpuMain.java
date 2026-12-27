@@ -6,10 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 
 /**
- * nexus-gpu.jar (o wgpu-native e os cabecalhos vao dentro):
+ * nexus-gpu.jar (the wgpu-native and the headers go inside):
  * <pre>
- * java -jar nexus-gpu.jar serve [arquivo.properties]   o servidor da placa ({@link GpuServer})
- * java -jar nexus-gpu.jar [MB]                         o processo de uma sessao, pelo cano
+ * java -jar nexus-gpu.jar serve [file.properties]   the card server ({@link GpuServer})
+ * java -jar nexus-gpu.jar [MB]                         the process of one session, over the pipe
  * </pre>
  */
 public final class GpuMain {
@@ -20,17 +20,17 @@ public final class GpuMain {
             return;
         }
         var out = System.out;
-        System.setOut(System.err); // nada alem das respostas sai no cano
+        System.setOut(System.err); // only responses go out on the pipe
         GpuBackend gpu;
         try {
             gpu = open((args.length > 0 ? Long.parseLong(args[0]) : 256) << 20);
-            System.err.println("[nexus-gpu] placa: " + gpu.name());
+            System.err.println("[nexus-gpu] card: " + gpu.name());
         } catch (Exception | LinkageError e) {
             System.err.println("[nexus-gpu] " + e);
             gpu = broken(e.getMessage());
         }
         new GpuHost(gpu).pipe(System.in, new PrintStream(out, false));
-        System.exit(0); // o wgpu nao precisa ser desmontado
+        System.exit(0); // wgpu does not need to be torn down
     }
 
     private static GpuBackend open(long memory) throws IOException {
@@ -42,11 +42,11 @@ public final class GpuMain {
         try {
             return new WgpuDevice(library, new Abi(header("/include/webgpu.h"), header("/include/wgpu.h")), memory);
         } finally {
-            Files.delete(library); // ja esta mapeada na memoria
+            Files.delete(library); // already mapped in memory
         }
     }
 
-    /** sem placa: o motivo vai ate a pagina */
+    /** no card: the reason goes up to the page */
     private static GpuBackend broken(String why) {
         return new GpuBackend() {
             @Override
@@ -68,7 +68,7 @@ public final class GpuMain {
 
     private static java.io.InputStream resource(String name) throws IOException {
         var in = GpuMain.class.getResourceAsStream(name);
-        if (in == null) throw new IOException("falta " + name + " no jar");
+        if (in == null) throw new IOException("missing " + name + " in the jar");
         return in;
     }
 

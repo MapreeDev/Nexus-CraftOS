@@ -1,10 +1,10 @@
 package dev.mapree.nexusrelay;
 
-/** DFPWM1a, igual ao codificador do ffmpeg. Entrada: PCM u8 mono 48 kHz. */
+/** DFPWM1a, the same as ffmpeg's encoder. Input: PCM u8 mono 48 kHz. */
 final class Dfpwm {
     private int charge, strength, last;
 
-    /** len multiplo de 8 */
+    /** len is a multiple of 8 */
     byte[] encode(byte[] pcm, int len) {
         byte[] out = new byte[len / 8];
         int bits = 0;

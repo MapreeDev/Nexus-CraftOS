@@ -50,7 +50,7 @@ public final class RelayTest {
                 }
                 Thread.sleep(300); // o main termina de registrar os canais
                 response = http.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
-                check(response.statusCode() == 403 && response.body().contains("desligado"),
+                check(response.statusCode() == 403 && response.body().contains("off on the server"),
                         "relay solto " + path + ": " + response.statusCode() + " " + response.body() + Files.readString(dir.resolve("log")));
             }
         } finally {

@@ -8,9 +8,9 @@ import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
 /**
- * Registro central do DNS da rede do jogo: nome.local -> computador e porta. O nome e de quem
- * registrou primeiro; so o dono troca, solta ou marca fora do ar. Guardado num arquivo do
- * servidor, uma linha por nome: "nome dono porta visto". Nome fora do ar ha 30 dias e solto.
+ * Central registry of the game network's DNS: name.local -> computer and port. A name belongs to whoever
+ * registered it first; only the owner changes, releases or marks it offline. Kept in a file of the
+ * server, one line per name: "name owner port seen". A name offline for 30 days is released.
  */
 final class Names {
     static final int PER_COMPUTER = 8, TOTAL = 512;
@@ -21,7 +21,7 @@ final class Names {
     record Entry(int owner, int port, long seen) {}
 
     private final Map<String, Entry> names = new TreeMap<>();
-    private final Set<String> up = new HashSet<>(); // so na memoria: depois de reiniciar ninguem esta no ar
+    private final Set<String> up = new HashSet<>(); // in memory only: after a restart nobody is online
     private final Path file;
     private final LongSupplier clock;
 
@@ -36,11 +36,11 @@ final class Names {
                 try {
                     names.put(p[0], new Entry(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Long.parseLong(p[3])));
                 } catch (NumberFormatException e) {
-                    // linha estragada: fica de fora
+                    // broken line: left out
                 }
             }
         } catch (IOException e) {
-            System.out.println("nexus-relay: n\u00e3o li " + file + ": " + e);
+            System.out.println("nexus-relay: could not read " + file + ": " + e);
         }
     }
 
@@ -54,7 +54,7 @@ final class Names {
         return LABEL.matcher(label).matches() && !RESERVED.matcher(label).matches();
     }
 
-    /** null, ou o codigo da recusa */
+    /** null, or the refusal code */
     synchronized String register(int owner, String name, int port) {
         purge();
         var label = label(name);
@@ -69,7 +69,7 @@ final class Names {
         return null;
     }
 
-    /** o dono solta o nome, ou so o marca fora do ar; null, ou o codigo da recusa */
+    /** the owner releases the name, or only marks it offline; null, or the refusal code */
     synchronized String release(int owner, String name, boolean forget) {
         purge();
         var label = label(name);
@@ -83,14 +83,14 @@ final class Names {
         return null;
     }
 
-    /** o computador desligou */
+    /** the computer shut down */
     synchronized void offline(int owner) {
         var mine = names.entrySet().stream().filter(e -> e.getValue().owner() == owner && up.contains(e.getKey()))
                 .map(Map.Entry::getKey).toList();
         for (var label : mine) release(owner, label, false);
     }
 
-    /** null: nao existe */
+    /** null: it does not exist */
     synchronized Map<String, Object> lookup(String name) {
         purge();
         var label = label(name);
@@ -122,7 +122,7 @@ final class Names {
             Files.writeString(tmp, out, StandardCharsets.UTF_8);
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
-            System.out.println("nexus-relay: n\u00e3o gravei " + file + ": " + e);
+            System.out.println("nexus-relay: could not write " + file + ": " + e);
         }
     }
 }

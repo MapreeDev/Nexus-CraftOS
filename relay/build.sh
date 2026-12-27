@@ -1,6 +1,6 @@
 #!/bin/sh
-# gera relay/build/nexus-relay.jar (precisa de JDK 21, curl, unzip e sha256sum)
-# uso: relay/build.sh [versao]
+# builds relay/build/nexus-relay.jar (needs JDK 21, curl, unzip and sha256sum)
+# usage: relay/build.sh [version]
 set -eu
 cd "$(dirname "$0")"
 version=${1:-0-dev}
@@ -22,7 +22,7 @@ $javac -d build/out/core -cp "build/out/jar:$(path libs)" src/core/dev/mapree/ne
 mkdir -p build/out/jar/libs
 jar --create --file build/out/jar/libs/core.jar -C build/out/core .
 for f in $(files libs); do cp "$f" build/out/jar/libs/; done
-# dos nativos, so o que se usa: sem os programas ffmpeg/ffprobe, avdevice e avfilter
+# natives, only what is used: without the ffmpeg/ffprobe programs, avdevice and avfilter
 for f in $(files natives); do
   name=$(basename "$f")
   rm -rf build/out/n && mkdir -p build/out/n
@@ -35,6 +35,6 @@ done
 cp -r res/META-INF build/out/jar/
 cp LICENSE build/out/jar/META-INF/LICENSE
 printf 'Implementation-Version: %s\n' "$version" > build/out/manifest
-# os jars de dentro ja sao comprimidos: guarda sem comprimir de novo
+# the jars inside are already compressed: store them without compressing again
 jar --create --no-compress --file build/nexus-relay.jar --main-class dev.mapree.nexusrelay.Boot --manifest build/out/manifest -C build/out/jar .
 ls -l build/nexus-relay.jar

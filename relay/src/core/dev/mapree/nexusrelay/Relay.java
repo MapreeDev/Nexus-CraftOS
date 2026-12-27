@@ -10,7 +10,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
 
-/** Os mesmos pedidos de video/server.py, por HTTP ou pelo cano do mod. */
+/** The same requests as video/server.py, over HTTP or the mod pipe. */
 public final class Relay {
     private static final int MAX_SESSIONS = 4, IDLE_SECONDS = 60;
     private static final Pattern CHUNK = Pattern.compile("/(c|close)/([0-9a-f]{12})(?:/(\\d{1,6}))?");
@@ -41,7 +41,7 @@ public final class Relay {
         timer.scheduleWithFixedDelay(this::reap, 10, 10, TimeUnit.SECONDS);
     }
 
-    /** java -jar nexus-relay.jar [porta] [endereco]  |  --pipe (usado pelo mod) */
+    /** java -jar nexus-relay.jar [port] [address]  |  --pipe (used by the mod) */
     public static void main(String[] args) throws Exception {
         var relay = new Relay();
         if (args.length > 0 && args[0].equals("--pipe")) {
@@ -59,7 +59,7 @@ public final class Relay {
         Runtime.getRuntime().addShutdownHook(new Thread(gpu::close));
         Runtime.getRuntime().addShutdownHook(new Thread(doom::close));
         Runtime.getRuntime().addShutdownHook(new Thread(tunnels::close));
-        System.out.println("nexus-relay em http://" + address.getHostString() + ":" + address.getPort());
+        System.out.println("nexus-relay at http://" + address.getHostString() + ":" + address.getPort());
     }
 
     HttpServer serve(InetSocketAddress address) throws IOException {
@@ -80,12 +80,12 @@ public final class Relay {
     }
 
     void pipe(InputStream in, PrintStream out) throws IOException {
-        System.setOut(System.err); // nada alem das respostas sai no cano
+        System.setOut(System.err); // only responses go out on the pipe
         var pool = Executors.newFixedThreadPool(16);
         var from = new DataInputStream(new BufferedInputStream(in));
         for (String line; (line = line(from)) != null; ) {
             var part = line.split(" ");
-            // "id caminho" ou "id caminho tamanho" e os bytes do corpo
+            // "id path" or "id path size", then the body bytes
             var body = part.length > 2 ? from.readNBytes(Integer.parseInt(part[2])) : null;
             pool.execute(() -> {
                 var r = handle(part[1], body);
@@ -112,7 +112,7 @@ public final class Relay {
         return handle(target, null);
     }
 
-    /** body: o pedaco de um video do disco, ou null */
+    /** body: a piece of an uploaded video, or null */
     Reply handle(String target, byte[] body) {
         try {
             int mark = target.indexOf('?');
@@ -129,14 +129,14 @@ public final class Relay {
                 }
                 case "/list": {
                     var url = YouTube.listUrl(q);
-                    if (url == null) return Reply.text(400, "pedido inv\u00e1lido");
+                    if (url == null) return Reply.text(400, Msg.of("invalid_request", "invalid request"));
                     var list = YouTube.list(url);
                     return page(list.title() + " - YouTube", Map.of(list.title(), list.items()));
                 }
                 case "/open": return open(q);
                 case "/up": {
                     var size = q.getOrDefault("size", "");
-                    if (!size.matches("[1-9]\\d{0,7}") || Integer.parseInt(size) > Uploads.LARGEST) return Reply.text(400, "pedido inv\u00e1lido");
+                    if (!size.matches("[1-9]\\d{0,7}") || Integer.parseInt(size) > Uploads.LARGEST) return Reply.text(400, Msg.of("invalid_request", "invalid request"));
                     var id = id();
                     uploads.add(id, Integer.parseInt(size));
                     return Reply.text(200, id);
@@ -146,7 +146,7 @@ public final class Relay {
             var piece = PIECE.matcher(path);
             if (piece.matches()) {
                 var at = q.getOrDefault("at", "");
-                return at.matches("\\d{1,8}") ? uploads.put(piece.group(1), Integer.parseInt(at), body) : Reply.text(400, "pedido inv\u00e1lido");
+                return at.matches("\\d{1,8}") ? uploads.put(piece.group(1), Integer.parseInt(at), body) : Reply.text(400, Msg.of("invalid_request", "invalid request"));
             }
             var m = CHUNK.matcher(path);
             if (m.matches()) {
@@ -160,14 +160,15 @@ public final class Relay {
                         return Reply.text(200, "ok");
                     }
                     var r = s.get(m.group(3) == null ? 0 : Integer.parseInt(m.group(3)));
-                    if (r.status() == 502 && s.clip instanceof YouTube.Info i) YouTube.forget(i); // o endereco pode ter vencido
+                    if (r.status() == 502 && s.clip instanceof YouTube.Info i) YouTube.forget(i); // the address may have expired
                     return r;
                 }
             }
-            return Reply.text(404, "nada aqui");
+            return Reply.text(404, Msg.of("nothing_here", "nothing here"));
         } catch (Exception | LinkageError e) {
             var msg = String.valueOf(e.getMessage());
-            return Reply.text(502, msg.substring(0, Math.min(200, msg.length())));
+            // a cut would break the head of a message
+            return Reply.text(502, msg.startsWith("[") ? msg : msg.substring(0, Math.min(200, msg.length())));
         }
     }
 
@@ -185,14 +186,14 @@ public final class Relay {
             sizes.add(new int[] {w, h});
         }
         boolean what = file != null ? ID.matcher(file).matches() : url != null || YouTube.ID.matcher(id).matches();
-        if (!what || sizes.isEmpty() || bad) return Reply.text(400, "pedido inv\u00e1lido");
+        if (!what || sizes.isEmpty() || bad) return Reply.text(400, Msg.of("invalid_request", "invalid request"));
         int start = (int) Math.max(0, Math.min(86400, Double.parseDouble(q.getOrDefault("t", "0"))));
         Clip clip;
         if (file == null) {
             clip = url == null ? YouTube.info(id) : Web.open(net, url, q.get("r"));
         } else {
             var data = uploads.get(file);
-            if (data == null) return uploads.has(file) ? Reply.text(409, "o v\u00eddeo n\u00e3o chegou inteiro") : Uploads.gone();
+            if (data == null) return uploads.has(file) ? Reply.text(409, Msg.of("upload_incomplete", "The video did not arrive whole")) : Uploads.gone();
             clip = Web.file(data);
         }
         var session = new Session(clip, sizes.toArray(int[][]::new), start);
@@ -224,9 +225,9 @@ public final class Relay {
 
     private Reply home() throws Exception {
         Map<String, List<YouTube.Item>> sections = new LinkedHashMap<>();
-        sections.put("Filmes livres", YouTube.LIVRES.entrySet().stream()
+        sections.put(Msg.of("yt_free", "Free movies"), YouTube.LIVRES.entrySet().stream()
                 .map(e -> new YouTube.Item(e.getKey(), e.getValue().title(), "Blender", e.getValue().duration())).toList());
-        String[][] names = {{"Minecraft", "minecraft brasil"}, {"M\u00fasica", "musicas mais tocadas clipe oficial"}, {"Games", "gameplay brasil"}};
+        String[][] names = {{"Minecraft", "minecraft brasil"}, {Msg.of("yt_music", "Music"), "musicas mais tocadas clipe oficial"}, {"Games", "gameplay brasil"}};
         var found = Arrays.stream(names).map(n -> CompletableFuture.supplyAsync(() -> {
             try {
                 return YouTube.search(n[1], 6);
@@ -239,7 +240,7 @@ public final class Relay {
             try {
                 sections.put(names[i][0], found.get(i).join());
             } catch (CompletionException e) {
-                problem = e.getCause().getMessage(); // os filmes livres continuam na pagina
+                problem = e.getCause().getMessage(); // the free movies stay on the page
             }
         }
         var r = page("YouTube", sections);
@@ -250,7 +251,7 @@ public final class Relay {
 
     static Reply page(String title, Map<String, List<YouTube.Item>> sections) {
         var b = new StringBuilder("<!doctype html><title>").append(escape(title)).append("</title><style>").append(CSS)
-                .append("</style><div class=t><a href=\"https://www.youtube.com/\"><b>YouTube</b></a><a class=s href=\"browser:edit:yt \">Buscar v\u00eddeo...</a></div>");
+                .append("</style><div class=t><a href=\"https://www.youtube.com/\"><b>YouTube</b></a><a class=s href=\"browser:edit:yt \">").append(Msg.of("yt_search", "Search video...")).append("</a></div>");
         sections.forEach((name, items) -> {
             if (name != null) b.append("<h3>").append(escape(name)).append("</h3>");
             b.append("<div class=g>");
@@ -260,7 +261,7 @@ public final class Relay {
                         .append(escape(x.channel())).append(' ').append(clock(x.seconds())).append("</div></a>");
             }
             b.append("</div>");
-            if (items.isEmpty()) b.append("<p>Nada encontrado</p>");
+            if (items.isEmpty()) b.append("<p>").append(Msg.of("yt_nothing", "Nothing found")).append("</p>");
         });
         return new Reply(200, b.toString().getBytes(StandardCharsets.UTF_8), "text/html; charset=utf-8");
     }

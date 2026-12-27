@@ -1,6 +1,6 @@
 package dev.mapree.nexusrelay;
 
-/** Mistura os efeitos e a musica do Doom em PCM u8 mono a 48 kHz, no ritmo do relogio. Nao e thread-safe: quem usa e o DoomHost. */
+/** Mixes the Doom sound effects and music into mono PCM u8 at 48 kHz, paced by the clock. Not thread-safe: DoomHost is the user. */
 final class DoomMixer {
     private static final int RATE = 48000, CHANNELS = 16, MOST = RATE / 4;
 
@@ -12,16 +12,16 @@ final class DoomMixer {
     }
 
     private final Voice[] voices = new Voice[CHANNELS];
-    private long mixed; // ate quando ja foi misturado; 0: silencio
+    private long mixed; // mixed up to here; 0: silence
     final DoomMusic music = new DoomMusic();
-    boolean muted; // a musica, pela tecla do jogador
+    boolean muted; // the music, by the player's key
 
     void start(int channel, byte[] lump, int volume) {
         stop(channel);
         if (channel < 0 || channel >= CHANNELS || lump.length < 40 || lump[0] != 3 || lump[1] != 0) return;
         int rate = lump[2] & 255 | (lump[3] & 255) << 8;
         int declared = lump[4] & 255 | (lump[5] & 255) << 8 | (lump[6] & 255) << 16 | (lump[7] & 255) << 24;
-        int samples = Math.min(declared, lump.length - 8) - 32; // 16 bytes de folga em cada ponta
+        int samples = Math.min(declared, lump.length - 8) - 32; // 16 bytes of slack at each end
         if (rate == 0 || samples <= 0) return;
         var v = new Voice();
         v.data = new byte[samples];
@@ -44,7 +44,7 @@ final class DoomMixer {
         if (channel >= 0 && channel < CHANNELS && voices[channel] != null) voices[channel].volume = volume;
     }
 
-    /** o som desde a ultima chamada (no maximo 250 ms); vazio no silencio; tamanho multiplo de 8 */
+    /** the sound since the last call (at most 250 ms); empty in silence; size a multiple of 8 */
     byte[] take() {
         long now = System.nanoTime();
         boolean tune = !muted && music.active(), any = tune;
@@ -53,7 +53,7 @@ final class DoomMixer {
             mixed = 0;
             return new byte[0];
         }
-        // comeco do som: um pouco de uma vez, mais com musica para o alto-falante nao engasgar
+        // start of the sound: a bit at once, more with music so the speaker does not stutter
         if (mixed == 0) mixed = now - (tune ? 150_000_000 : 50_000_000);
         int n = (int) Math.min(MOST, (now - mixed) * RATE / 1_000_000_000) & ~7;
         mixed = Math.max(now - MOST * 1_000_000_000L / RATE, mixed + n * 1_000_000_000L / RATE);

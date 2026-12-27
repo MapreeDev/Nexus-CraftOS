@@ -164,7 +164,7 @@ public final class TunnelTest {
     static void refusals() throws Exception {
         try (var t = new Tunnels(TunnelConfig.load(dir.resolve("nao-existe")), LOG::add)) {
             var r = call(t, 1, "/tunnel/open?p=3000", "");
-            check(r.status() == 403 && text(r).contains("desligado"), text(r));
+            check(r.status() == 403 && text(r).contains("off on the server"), text(r));
         }
         for (var path : new Path[] {null, dir.resolve("sumiu")}) {
             try (var t = tunnels(config(path, ""), 2000, 60_000, 200)) {
@@ -254,9 +254,9 @@ public final class TunnelTest {
             reply(t, 7, tun[0], p.rid(), 200, "", "meu");
             check(priv.get(5, TimeUnit.SECONDS).endsWith("meu"), "resposta do dono");
 
-            check(LOG.stream().anyMatch(l -> l.contains("computador 7") && l.contains("abriu") && l.contains(tun[1])), "log de abertura " + LOG);
+            check(LOG.stream().anyMatch(l -> l.contains("computer 7") && l.contains("opened tunnel") && l.contains(tun[1])), "log de abertura " + LOG);
             check(call(t, 7, "/tunnel/close?k=" + tun[0], "").status() == 200, "close");
-            check(LOG.stream().anyMatch(l -> l.contains("computador 7") && l.contains("fechou")), "log de fechamento " + LOG);
+            check(LOG.stream().anyMatch(l -> l.contains("computer 7") && l.contains("closed tunnel")), "log de fechamento " + LOG);
             check(LOG.stream().noneMatch(l -> l.contains(tun[0])), "a chave nao vai para o log");
             await(() -> !alive(cf), "cloudflared continuou depois do close");
             check(call(t, 7, "/tunnel/next?k=" + tun[0], "").status() == 404, "tunel fechado");
@@ -315,10 +315,10 @@ public final class TunnelTest {
             var a = open(t, 1);
             open(t, 1);
             var r = call(t, 1, "/tunnel/open?p=3", "");
-            check(r.status() == 429 && text(r).contains("computador"), "teto por computador: " + r.status() + text(r));
+            check(r.status() == 429 && text(r).contains("computer"), "teto por computador: " + r.status() + text(r));
             open(t, 2);
             r = call(t, 3, "/tunnel/open?p=3", "");
-            check(r.status() == 429 && text(r).contains("servidor"), "teto total: " + text(r));
+            check(r.status() == 429 && text(r).contains("server"), "teto total: " + text(r));
             call(t, 1, "/tunnel/close?k=" + a[0], "");
             open(t, 3);
         }
@@ -421,7 +421,7 @@ public final class TunnelTest {
             var e = events.get(0);
             check((long) e[0] == id && (int) e[1] == 200, "evento " + Arrays.toString(e));
             var tun = StandardCharsets.UTF_8.decode((ByteBuffer) e[2]).toString().split(" ");
-            check(LOG.stream().anyMatch(l -> l.contains("computador 9") && l.contains("abriu")), "id vem do CC, nao do pedido");
+            check(LOG.stream().anyMatch(l -> l.contains("computer 9") && l.contains("opened tunnel")), "id vem do CC, nao do pedido");
             var out = send(port(cf), get("/m"));
             api.send("/tunnel/next?k=" + tun[0], null);
             await(() -> events.size() == 2, "sem pedido");

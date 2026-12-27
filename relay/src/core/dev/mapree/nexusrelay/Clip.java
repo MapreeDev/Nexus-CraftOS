@@ -2,22 +2,22 @@ package dev.mapree.nexusrelay;
 
 import java.io.IOException;
 
-/** Um video que o relay sabe tocar. */
+/** A video the relay knows how to play. */
 interface Clip {
     String title();
 
-    /** segundos; 0 quando o arquivo nao diz */
+    /** seconds; 0 when the file does not say */
     int duration();
 
-    /** transmissao ao vivo: sem duracao nem avanco */
+    /** live stream: no duration and no seeking */
     default boolean live() {
         return false;
     }
 
-    /** a imagem, a partir de "start"; com o som junto quando audio() e null */
+    /** the picture, from "start"; with the sound too when audio() is null */
     Media video(int[][] sizes, double start) throws IOException;
 
-    /** o som, quando vem separado da imagem */
+    /** the sound, when it comes apart from the picture */
     default Media audio(double start) throws IOException {
         return null;
     }

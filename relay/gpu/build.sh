@@ -1,6 +1,6 @@
 #!/bin/sh
-# gera relay/gpu/build/nexus-gpu.jar (JDK 22 ou mais novo, curl, sha256sum e unzip; Linux x86_64)
-# uso: relay/gpu/build.sh [versao]
+# builds relay/gpu/build/nexus-gpu.jar (JDK 22 or newer, curl, sha256sum and unzip; Linux x86_64)
+# usage: relay/gpu/build.sh [version]
 set -eu
 cd "$(dirname "$0")"
 version=${1:-0-dev}
@@ -17,10 +17,10 @@ unzip -qo build/deps/*.zip -d build/out/wgpu
 cp build/out/wgpu/lib/libwgpu_native.so build/out/jar/native/
 cp build/out/wgpu/include/webgpu/*.h build/out/jar/include/
 
-# o processo e do relay (mesmo codigo que os testes usam) e o wgpu-native
+# the process is the relay code (the same the tests use) plus wgpu-native
 core=../src/core/dev/mapree/nexusrelay
 javac --release 22 -encoding UTF-8 -proc:none -nowarn -d build/out/jar java/dev/mapree/nexusrelay/*.java \
-  ../src/gpu/dev/mapree/nexusrelay/*.java $core/Encoder.java $core/Screen.java ../src/boot/dev/mapree/nexusrelay/Reply.java ../src/boot/dev/mapree/nexusrelay/Child.java \
+  ../src/gpu/dev/mapree/nexusrelay/*.java $core/Encoder.java $core/Screen.java ../src/boot/dev/mapree/nexusrelay/Reply.java ../src/boot/dev/mapree/nexusrelay/Msg.java ../src/boot/dev/mapree/nexusrelay/Child.java \
   ../src/boot/dev/mapree/nexusrelay/Gpu.java ../src/boot/dev/mapree/nexusrelay/GpuConfig.java ../src/boot/dev/mapree/nexusrelay/Boot.java
 cp ../LICENSE build/out/jar/META-INF/
 printf 'Implementation-Version: %s\nEnable-Native-Access: ALL-UNNAMED\n' "$version" > build/out/manifest

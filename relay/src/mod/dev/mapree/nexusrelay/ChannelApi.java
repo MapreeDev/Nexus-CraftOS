@@ -14,8 +14,8 @@ import java.util.function.BiFunction;
 import java.util.function.IntSupplier;
 
 /**
- * Um canal de pedidos sem rede, como global (nexus_tunnel, nexus_doom, nexus_gpu): id = request(caminho, corpo);
- * a resposta chega no evento GLOBAL_response(id, status, corpo). Os caminhos sao os de {@link Tunnels}, {@link Doom} e {@link Gpu}.
+ * A request channel without network, as a global (nexus_tunnel, nexus_doom, nexus_gpu): id = request(path, body);
+ * the reply comes in the GLOBAL_response(id, status, body) event. The paths are those of {@link Tunnels}, {@link Doom} and {@link Gpu}.
  */
 public final class ChannelApi implements ILuaAPI {
     private static final AtomicLong IDS = new AtomicLong();
@@ -58,7 +58,7 @@ public final class ChannelApi implements ILuaAPI {
     }
 
     long send(String target, ByteBuffer body) throws LuaException {
-        if (pending.get() >= 32) throw new LuaException("pedidos demais");
+        if (pending.get() >= 32) throw new LuaException(Msg.of("too_many_requests", "too many requests"));
         var bytes = new byte[body == null ? 0 : body.remaining()];
         if (body != null) body.duplicate().get(bytes);
         pending.incrementAndGet();

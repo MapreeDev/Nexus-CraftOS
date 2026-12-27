@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 
-/** Global nexus_relay: id = request(caminho[, corpo]); a resposta chega no evento nexus_relay_response(id, status, corpo). */
+/** Global nexus_relay: id = request(path[, body]); the reply comes in the nexus_relay_response(id, status, body) event. */
 public final class RelayApi implements ILuaAPI {
     private static final AtomicLong IDS = new AtomicLong();
     private final BiConsumer<String, Object[]> events;
@@ -32,11 +32,11 @@ public final class RelayApi implements ILuaAPI {
         return send(args.getString(0), args.optBytes(1).orElse(null));
     }
 
-    // corpo: um pedaco de video do disco (ver Uploads)
+    // body: a piece of an uploaded video (see Uploads)
     long send(String path, ByteBuffer body) throws LuaException {
-        if (path.length() > 4096 || !path.matches("/[!-~]*")) throw new LuaException("caminho inv\u00e1lido");
-        if (body != null && body.remaining() > 128 << 10) throw new LuaException("corpo grande demais");
-        if (pending.get() >= 8) throw new LuaException("pedidos demais");
+        if (path.length() > 4096 || !path.matches("/[!-~]*")) throw new LuaException(Msg.of("invalid_path", "Invalid path"));
+        if (body != null && body.remaining() > 128 << 10) throw new LuaException(Msg.of("body_too_big", "body too big"));
+        if (pending.get() >= 8) throw new LuaException(Msg.of("too_many_requests", "too many requests"));
         var bytes = body == null ? null : new byte[body.remaining()];
         if (body != null) body.duplicate().get(bytes);
         pending.incrementAndGet();

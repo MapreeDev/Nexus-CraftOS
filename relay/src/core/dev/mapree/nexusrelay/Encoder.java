@@ -3,8 +3,8 @@ package dev.mapree.nexusrelay;
 import java.util.*;
 
 /**
- * Port do encode() de video/server.py. Um quadro e RGB de (w*2) x (h*3) pontos;
- * cada celula de 2x3 pontos vira um caractere de bloco com frente e fundo.
+ * Port of encode() from video/server.py. A frame is RGB at (w*2) x (h*3) dots;
+ * each 2x3 dot cell becomes a block character with foreground and background.
  */
 final class Encoder {
     private static final float[] BAYER = bayer();
@@ -18,7 +18,7 @@ final class Encoder {
         return r;
     }
 
-    /** grupo de quadros: paleta (48 bytes) + por quadro e linha: texto, frente, fundo */
+    /** a group of frames: palette (48 bytes) + per frame and row: text, foreground, background */
     static byte[] encode(List<byte[]> frames, int w, int h) {
         byte[] pal = palette(frames, w, h);
         byte[] out = new byte[48 + frames.size() * w * h * 3];
@@ -54,7 +54,7 @@ final class Encoder {
                     }
                     votes[min]++;
                 }
-                // as 4 cores mais promissoras, e delas o par com menor erro
+                // the 4 most promising colors, and from them the pair with the least error
                 for (int c = 0; c < 16; c++) {
                     float sum = 0;
                     for (int s = 0; s < 6; s++) sum += d[s][c];
@@ -82,7 +82,7 @@ final class Encoder {
                         }
                     }
                 }
-                boolean flip = d[5][b] < d[5][a]; // o 6o ponto so existe invertendo
+                boolean flip = d[5][b] < d[5][a]; // the 6th dot only exists when inverted
                 int text = 128;
                 for (int s = 0; s < 5; s++) {
                     if ((d[s][b] < d[s][a]) != flip) text += 1 << s;
@@ -99,7 +99,7 @@ final class Encoder {
         return v < 0 ? 0 : v > 255 ? 255 : v;
     }
 
-    /** corte mediano + k-medias (como o quantize do Pillow); 0 = mais clara, f = mais escura */
+    /** median cut + k-means (like Pillow's quantize); 0 = lightest, f = darkest */
     static byte[] palette(List<byte[]> frames, int w, int h) {
         List<int[]> sample = new ArrayList<>();
         int step = Math.max(1, frames.size() / 3);
@@ -118,9 +118,9 @@ final class Encoder {
         return palette(px, 16);
     }
 
-    /** as n cores (ate 16) de uma amostra de pontos {r, g, b}; o que sobra das 16 posicoes fica preto, no fim */
+    /** the n colors (up to 16) of a sample of {r, g, b} dots; unused slots of the 16 are black, at the end */
     static byte[] palette(int[][] px, int n) {
-        List<int[]> boxes = new ArrayList<>(); // {inicio, fim, canal, amplitude}
+        List<int[]> boxes = new ArrayList<>(); // {start, end, channel, range}
         int[][] order = px.clone();
         boxes.add(box(order, 0, order.length));
         while (boxes.size() < n) {

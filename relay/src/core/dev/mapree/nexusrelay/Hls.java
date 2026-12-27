@@ -5,26 +5,26 @@ import java.net.URI;
 import java.util.*;
 import java.util.regex.Pattern;
 
-/** Listas .m3u8 (RFC 8216): o que o relay precisa para juntar os segmentos num fluxo so. */
+/** HLS playlists (.m3u8, RFC 8216): what the relay needs to join the segments into one stream. */
 final class Hls {
-    static final String DRM = "Este v\u00eddeo tem prote\u00e7\u00e3o (DRM): n\u00e3o d\u00e1 para tocar";
+    static final String DRM = Msg.of("drm_protected", "This video is protected (DRM): it cannot be played");
     private static final int SEGMENTS = 5000;
     private static final Pattern ATTR = Pattern.compile("([A-Z0-9-]+)=(\"[^\"]*\"|[^,]*)");
 
-    /** offset e length -1: o arquivo inteiro; key null: sem cifra */
+    /** offset and length -1: the whole file; key null: not encrypted */
     record Part(URI uri, long offset, long length, URI key, byte[] iv, double seconds) {}
 
     record Variant(URI uri, int height, long bandwidth, String codecs, String group) {}
 
-    /** live: ainda sem fim; sequence: o numero do primeiro segmento; target: a duracao de um segmento */
+    /** live: no end yet; first: the number of the first segment; target: the duration of one segment */
     record Playlist(List<Variant> variants, Map<String, URI> audios, List<Part> parts, Part init, boolean live, long first, double target) {
-        /** a menor variante que ainda enche a maior tela (243 pontos de altura) */
+        /** the smallest variant that still fills the largest screen (243 dots high) */
         Variant pick() throws IOException {
-            var usable = variants.stream().filter(v -> !v.codecs().contains("av01")).toList(); // sem decodificador nos nativos
+            var usable = variants.stream().filter(v -> !v.codecs().contains("av01")).toList(); // the natives have no AV1 decoder
             Comparator<Variant> small = Comparator.comparingInt(Variant::height).thenComparingLong(Variant::bandwidth);
             return usable.stream().filter(v -> v.height() >= 240).min(small)
                     .or(() -> usable.stream().max(small))
-                    .orElseThrow(() -> new IOException("Nenhuma vers\u00e3o do v\u00eddeo que eu saiba tocar"));
+                    .orElseThrow(() -> new IOException(Msg.of("no_playable_variant", "No version of this video that I know how to play")));
         }
 
         double seconds() {
@@ -39,17 +39,17 @@ final class Hls {
         return out;
     }
 
-    // o resultado passa pela mesma regra de esquema de qualquer endereco
+    // the result goes through the same scheme rule as any address
     static URI at(URI base, String ref) throws IOException {
         try {
             return Net.parse(base.resolve(ref.strip().replace(" ", "%20")).toString());
         } catch (IllegalArgumentException e) {
-            throw new IOException("Endere\u00e7o n\u00e3o aceito na lista de v\u00eddeo");
+            throw new IOException(Msg.of("playlist_address_refused", "Address not accepted in the video list"));
         }
     }
 
     static Playlist parse(String text, URI base) throws IOException {
-        if (!text.startsWith("#EXTM3U")) throw new IOException("Lista de v\u00eddeo sem sentido");
+        if (!text.startsWith("#EXTM3U")) throw new IOException(Msg.of("playlist_malformed", "The video list makes no sense"));
         List<Variant> variants = new ArrayList<>();
         Map<String, URI> audios = new HashMap<>();
         List<Part> parts = new ArrayList<>();
@@ -85,7 +85,7 @@ final class Hls {
                 var range = a.containsKey("BYTERANGE") ? a.get("BYTERANGE").split("@") : null;
                 var map = new Part(at(base, a.getOrDefault("URI", "")), range == null || range.length < 2 ? (range == null ? -1 : 0) : number(range[1]),
                         range == null ? -1 : number(range[0]), key, iv(iv, sequence), 0);
-                if (init != null && !init.uri().equals(map.uri())) throw new IOException("Lista de v\u00eddeo com formato que muda no meio");
+                if (init != null && !init.uri().equals(map.uri())) throw new IOException(Msg.of("playlist_format_changes", "The video list changes format in the middle"));
                 init = map;
             } else if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
                 sequence = first = number(line.substring(22));
@@ -99,7 +99,7 @@ final class Hls {
                 try {
                     seconds = Math.max(0, Math.min(3600, Double.parseDouble(line.substring(8).split(",")[0])));
                 } catch (NumberFormatException e) {
-                    throw new IOException("Lista de v\u00eddeo sem sentido");
+                    throw new IOException(Msg.of("playlist_malformed", "The video list makes no sense"));
                 }
             } else if (line.equals("#EXT-X-ENDLIST")) {
                 ended = true;
@@ -110,7 +110,7 @@ final class Hls {
                             number(stream.getOrDefault("BANDWIDTH", "0")), stream.getOrDefault("CODECS", ""), stream.get("AUDIO")));
                     stream = null;
                 } else if (seconds >= 0) {
-                    if (parts.size() == SEGMENTS) throw new IOException("V\u00eddeo longo demais");
+                    if (parts.size() == SEGMENTS) throw new IOException(Msg.of("video_too_long", "The video is too long"));
                     parts.add(new Part(at(base, line), offset, length, key, iv(iv, sequence++), seconds));
                     next = offset < 0 ? 0 : offset + length;
                     offset = length = -1;
@@ -118,7 +118,7 @@ final class Hls {
                 }
             }
         }
-        if (variants.isEmpty() && parts.isEmpty()) throw new IOException("Lista de v\u00eddeo vazia");
+        if (variants.isEmpty() && parts.isEmpty()) throw new IOException(Msg.of("playlist_empty", "The video list is empty"));
         return new Playlist(variants, audios, parts, init, !parts.isEmpty() && !ended, first, target);
     }
 
@@ -126,11 +126,11 @@ final class Hls {
         try {
             return Long.parseLong(s.strip());
         } catch (NumberFormatException e) {
-            throw new IOException("Lista de v\u00eddeo sem sentido");
+            throw new IOException(Msg.of("playlist_malformed", "The video list makes no sense"));
         }
     }
 
-    // sem IV na lista, vale o numero de sequencia do segmento
+    // without an IV in the list, the segment sequence number is used
     private static byte[] iv(String text, long sequence) throws IOException {
         var out = new byte[16];
         try {
@@ -140,7 +140,7 @@ final class Hls {
             System.arraycopy(b, b.length - n, out, 16 - n, n);
             return out;
         } catch (NumberFormatException | IndexOutOfBoundsException e) {
-            throw new IOException("Lista de v\u00eddeo sem sentido");
+            throw new IOException(Msg.of("playlist_malformed", "The video list makes no sense"));
         }
     }
 }

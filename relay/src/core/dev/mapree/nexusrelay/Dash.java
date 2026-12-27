@@ -28,10 +28,10 @@ record Dash(Track video, Track audio, int seconds) {
     static Dash parse(byte[] text, URI base) throws IOException {
         var mpd = xml(text);
         if (!mpd.getLocalName().equals("MPD")) throw broken();
-        if (mpd.getAttribute("type").equals("dynamic")) throw new IOException("Transmiss\u00e3o ao vivo em DASH: o relay s\u00f3 acompanha as em HLS");
+        if (mpd.getAttribute("type").equals("dynamic")) throw new IOException(Msg.of("dash_live_unsupported", "Live DASH streams are not supported: the relay only follows HLS ones"));
         if (mpd.getElementsByTagNameNS("*", "ContentProtection").getLength() > 0) throw new IOException(Hls.DRM);
         var periods = children(mpd, "Period");
-        if (periods.size() != 1) throw new IOException(periods.isEmpty() ? "Manifesto de v\u00eddeo vazio" : "Manifesto com v\u00e1rios per\u00edodos: n\u00e3o sei tocar");
+        if (periods.size() != 1) throw new IOException(periods.isEmpty() ? Msg.of("manifest_empty", "The video manifest is empty") : Msg.of("manifest_multi_period", "The manifest has several periods: I do not know how to play it"));
         var period = periods.get(0);
         double total = duration(mpd.getAttribute("mediaPresentationDuration").isEmpty() ? period.getAttribute("duration")
                 : mpd.getAttribute("mediaPresentationDuration"));
@@ -64,7 +64,7 @@ record Dash(Track video, Track audio, int seconds) {
                 .thenComparingLong(r -> number(attribute(r, "bandwidth")));
         return usable.stream().filter(r -> number(attribute(r, "height")) >= 240).min(small)
                 .or(() -> usable.stream().max(small))
-                .orElseThrow(() -> new IOException("Nenhuma vers\u00e3o do v\u00eddeo que eu saiba tocar"));
+                .orElseThrow(() -> new IOException(Msg.of("no_playable_variant", "No version of this video that I know how to play")));
     }
 
     private static Track track(List<Element> levels, URI root, double total) throws IOException {
@@ -89,7 +89,7 @@ record Dash(Track video, Track audio, int seconds) {
             double each = number(list.attributes.getOrDefault("duration", "0")) / (double) scale;
             for (var i : list.all("Initialization")) init = part(base, i.getAttribute("sourceURL"), i.getAttribute("range"), 0);
             var urls = list.all("SegmentURL");
-            if (urls.size() > SEGMENTS) throw new IOException("V\u00eddeo longo demais");
+            if (urls.size() > SEGMENTS) throw new IOException(Msg.of("video_too_long", "The video is too long"));
             for (var u : urls) {
                 parts.add(part(base, u.getAttribute("media"), u.getAttribute("mediaRange"), each > 0 ? each : total / urls.size()));
             }
@@ -97,7 +97,7 @@ record Dash(Track video, Track audio, int seconds) {
             if (base.equals(root)) throw broken();
             return new Track(null, base);
         }
-        if (parts.isEmpty()) throw new IOException("Manifesto de v\u00eddeo sem segmentos");
+        if (parts.isEmpty()) throw new IOException(Msg.of("manifest_no_segments", "The video manifest has no segments"));
         return new Track(new Hls.Playlist(List.of(), Map.of(), parts, init, false, 0, 0), null);
     }
 
@@ -118,13 +118,13 @@ record Dash(Track video, Track audio, int seconds) {
                     long until = i + 1 < entries.size() ? number(entries.get(i + 1).getAttribute("t")) : end;
                     repeat = Math.max(0, (until - time + d - 1) / d - 1);
                 }
-                if (repeat >= SEGMENTS - out.size()) throw new IOException("V\u00eddeo longo demais");
+                if (repeat >= SEGMENTS - out.size()) throw new IOException(Msg.of("video_too_long", "The video is too long"));
                 for (long k = 0; k <= repeat; k++, time += d) out.add(new long[] {time, d});
             }
         } else {
             long d = number(template.attributes.getOrDefault("duration", "0"));
             if (d <= 0 || end <= 0) throw broken();
-            if (end / d >= SEGMENTS) throw new IOException("V\u00eddeo longo demais");
+            if (end / d >= SEGMENTS) throw new IOException(Msg.of("video_too_long", "The video is too long"));
             for (long time = 0; time < end; time += d) out.add(new long[] {time, Math.min(d, end - time)});
         }
         return out;
@@ -232,6 +232,6 @@ record Dash(Track video, Track audio, int seconds) {
     }
 
     private static IOException broken() {
-        return new IOException("Manifesto de v\u00eddeo sem sentido");
+        return new IOException(Msg.of("manifest_malformed", "The video manifest makes no sense"));
     }
 }

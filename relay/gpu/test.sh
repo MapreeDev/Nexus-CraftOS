@@ -1,5 +1,5 @@
 #!/bin/sh
-# gera o jar da placa e testa com a placa desta maquina (Vulkan; nao roda no CI)
+# builds the board jar and tests it with this machine's board (Vulkan; does not run in CI)
 set -eu
 cd "$(dirname "$0")"
 ./build.sh

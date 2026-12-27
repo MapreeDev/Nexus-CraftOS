@@ -19,8 +19,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * nexus-doom.jar: o Doom de verdade (doomgeneric compilado para WebAssembly, rodado pelo Chicory),
- * falando com o relay pela entrada e saida padrao.   java -jar nexus-doom.jar arquivo.wad
+ * nexus-doom.jar: the real Doom (doomgeneric compiled to WebAssembly, run by Chicory),
+ * talking to the relay over standard input and output.   java -jar nexus-doom.jar file.wad
  */
 public final class WasmDoom implements DoomGame {
     private final Path wad;
@@ -31,7 +31,7 @@ public final class WasmDoom implements DoomGame {
 
     public static void main(String[] args) throws Exception {
         if (args.length != 1 || !Files.isRegularFile(Path.of(args[0]))) {
-            System.err.println("uso: java -jar nexus-doom.jar arquivo.wad");
+            System.err.println("usage: java -jar nexus-doom.jar file.wad");
             System.exit(2);
         }
         DoomHost.serve(new WasmDoom(Path.of(args[0]).toAbsolutePath()));
@@ -104,7 +104,7 @@ public final class WasmDoom implements DoomGame {
                     }));
             Instance.builder(module).withImportValues(store.toImportValues())
                     .withMachineFactory(MachineFactoryCompiler.compile(module))
-                    .build(); // _start roda aqui e so volta quando o jogo sai
+                    .build(); // _start runs here and only returns when the game exits
         } catch (WasiExitException e) {
             if (e.exitCode() != 0) throw e;
         }

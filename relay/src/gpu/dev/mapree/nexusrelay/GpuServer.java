@@ -9,11 +9,11 @@ import java.util.Properties;
 import java.util.concurrent.Executors;
 
 /**
- * A placa numa maquina so dela, sem Minecraft nem o resto do relay: {@code java -jar nexus-gpu.jar serve
- * [arquivo.properties]}. O mod de la aponta gpu.url e gpu.token para ca.
+ * The board on a machine of its own, without Minecraft or the rest of the relay: {@code java -jar nexus-gpu.jar serve
+ * [file.properties]}. The mod there points gpu.url and gpu.token here.
  * <pre>
- * gpu.address  (0.0.0.0)   gpu.port (8793)   gpu.token (ou a variavel NEXUS_GPU_TOKEN)
- * gpu.sessions (2)         gpu.memory (256 MB de placa por sessao)   gpu.heap (64 MB)   gpu.timeout (10000 ms)
+ * gpu.address  (0.0.0.0)   gpu.port (8793)   gpu.token (or the NEXUS_GPU_TOKEN variable)
+ * gpu.sessions (2)         gpu.memory (256 MB of board per session)   gpu.heap (64 MB)   gpu.timeout (10000 ms)
  * </pre>
  */
 final class GpuServer {
@@ -28,12 +28,12 @@ final class GpuServer {
         if (env != null) p.setProperty("gpu.token", env);
         p.setProperty("gpu.enabled", "true");
         p.setProperty("gpu.jar", jar);
-        p.remove("gpu.url"); // aqui e onde a placa esta
+        p.remove("gpu.url"); // the board is here
         var config = GpuConfig.of(p);
         var address = new InetSocketAddress(p.getProperty("gpu.address", "0.0.0.0").strip(),
                 Integer.parseInt(p.getProperty("gpu.port", "8793").strip()));
         if (config.token().isEmpty() && !address.getAddress().isLoopbackAddress()) {
-            throw new IllegalStateException("sem gpu.token (ou NEXUS_GPU_TOKEN) so em 127.0.0.1: defina gpu.address ou o segredo");
+            throw new IllegalStateException("no gpu.token (or NEXUS_GPU_TOKEN) unless bound to 127.0.0.1: set gpu.address or the secret");
         }
         var gpu = new Gpu(config, System.out::println);
         var server = HttpServer.create(address, 0);
@@ -47,6 +47,6 @@ final class GpuServer {
         server.setExecutor(Executors.newFixedThreadPool(4));
         server.start();
         Runtime.getRuntime().addShutdownHook(new Thread(gpu::close));
-        System.out.println("nexus-gpu em http://" + address.getHostString() + ":" + server.getAddress().getPort());
+        System.out.println("nexus-gpu at http://" + address.getHostString() + ":" + server.getAddress().getPort());
     }
 }

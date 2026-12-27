@@ -11,15 +11,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.*;
 
-/** Video de um endereco qualquer: arquivo (MP4, WebM...), HLS ou DASH, lido em fluxo pela guarda de rede. */
+/** Video from any address: a file (MP4, WebM...), HLS or DASH, read as a stream through the network guard. */
 final class Web {
     private static final int PLAYLIST = 2 << 20, TRIES = 3, LONGEST = 6 * 3600;
-    static int piece = 2 << 20; // arquivo pedido em pedacos: ha servidor que entrega o arquivo inteiro no ritmo do video, e a largada demora
+    static int piece = 2 << 20; // file requested in pieces: some servers send the whole file at the pace of the video, and the start would be slow
     private static final long SKIP = 512 << 10, PROBE_MILLIS = 30_000;
-    private static final int EDGE = 3; // ao vivo: entra nos ultimos segmentos (RFC 8216, 6.3.3)
-    static long stallMillis = 20_000; // ao vivo: sem segmento novo por isto (ou 3 duracoes), acabou
+    private static final int EDGE = 3; // live: join the last segments (RFC 8216, 6.3.3)
+    static long stallMillis = 20_000; // live: no new segment for this long (or 3 durations) means it is over
 
-    /** abre o endereco e confere que e um video tocavel */
+    /** opens the address and checks that it is a playable video */
     static Clip open(Net net, String url, String page) throws IOException {
         long limit = System.currentTimeMillis() + PROBE_MILLIS;
         URI uri;
@@ -60,7 +60,7 @@ final class Web {
         };
     }
 
-    /** o video que o computador mandou do disco, ja na memoria: so arquivo, nada de lista que aponte para fora */
+    /** the video the computer sent from its disk, already in memory: only files, no playlist that points outside */
     static Clip file(byte[] data) throws IOException {
         int duration;
         try (var probe = new Media(limited(new Bytes(data), System.currentTimeMillis() + PROBE_MILLIS), new int[0][], false, 0, null)) {
@@ -69,7 +69,7 @@ final class Web {
         return new Clip() {
             @Override
             public String title() {
-                return "v\u00eddeo";
+                return "video";
             }
 
             @Override
@@ -152,7 +152,7 @@ final class Web {
     }
 
     private static Clip clip(Net net, Track video, Track audio, int seconds, String url, String page, long limit) throws IOException {
-        if (seconds > LONGEST) throw new IOException("V\u00eddeo longo demais (mais de 6 horas)");
+        if (seconds > LONGEST) throw new IOException(Msg.of("video_too_long_6h", "The video is too long (over 6 hours)"));
         Source first = video.list() == null ? new Progressive(net, video.at().toString(), page)
                 : new Parts(net, video.list(), video.at(), edge(video.list()), page);
         int duration;
@@ -187,7 +187,7 @@ final class Web {
                 return audio == null ? null : from(audio, new int[0][], true, start);
             }
 
-            // comeca no segmento do instante pedido: os anteriores nem sao baixados. Ao vivo, na borda
+            // starts at the segment of the requested instant: earlier ones are not even downloaded. Live: at the edge
             private Media from(Track track, int[][] sizes, boolean withSound, double start) throws IOException {
                 var list = track.list();
                 if (list == null) return new Media(new Progressive(net, track.at().toString(), page), sizes, withSound, start, null);
@@ -206,7 +206,7 @@ final class Web {
         };
     }
 
-    // o primeiro segmento a tocar: o comeco, ou perto da borda
+    // the first segment to play: the start, or near the edge
     private static int edge(Hls.Playlist list) {
         return list.live() ? Math.max(0, list.parts().size() - EDGE) : 0;
     }
@@ -214,7 +214,7 @@ final class Web {
     private static Hls.Playlist media(Net net, URI uri, String page) throws IOException {
         try (var r = answered(net, uri.toString(), page, 0)) {
             var list = Hls.parse(playlist(new byte[0], r.body()), r.uri());
-            if (list.parts().isEmpty()) throw new IOException("Lista de v\u00eddeo sem segmentos");
+            if (list.parts().isEmpty()) throw new IOException(Msg.of("playlist_no_segments", "The video list has no segments"));
             return list;
         }
     }
@@ -225,7 +225,7 @@ final class Web {
 
     private static byte[] rest(byte[] head, InputStream in) throws IOException {
         var more = in.readNBytes(PLAYLIST + 1);
-        if (more.length > PLAYLIST) throw new IOException("Lista de v\u00eddeo grande demais");
+        if (more.length > PLAYLIST) throw new IOException(Msg.of("playlist_too_big", "The video list is too big"));
         var all = Arrays.copyOf(head, head.length + more.length);
         System.arraycopy(more, 0, all, head.length, more.length);
         return all;
@@ -237,7 +237,7 @@ final class Web {
         try {
             name = URLDecoder.decode(name, StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
-            // fica como veio
+            // keep it as it came
         }
         name = name.replaceAll("\\p{Cntrl}", " ");
         return name.isBlank() ? uri.getHost() : name.substring(0, Math.min(80, name.length()));
@@ -251,17 +251,17 @@ final class Web {
         var r = net.get(url, page, from, to);
         if (r.status() >= 400 && !(r.status() == 416 && from > 0)) {
             r.close();
-            throw new IOException("O site recusou o v\u00eddeo (HTTP " + r.status() + ")");
+            throw new IOException(Msg.of("site_refused", "The site refused the video (HTTP {status})", "status", r.status()));
         }
         return r;
     }
 
-    /** a sondagem inteira tem prazo: um site que pinga byte a byte nao segura o pedido */
+    /** the whole probe has a deadline: a site that trickles byte by byte does not hold the request */
     private static Source limited(Source s, long limit) {
         return new Source() {
             @Override
             public int read(byte[] b, int len) throws IOException {
-                if (System.currentTimeMillis() > limit) throw new IOException("O site demorou demais");
+                if (System.currentTimeMillis() > limit) throw new IOException(Msg.of("site_too_slow", "The site took too long"));
                 return s.read(b, len);
             }
 
@@ -287,7 +287,7 @@ final class Web {
         };
     }
 
-    /** arquivo unico: pula com Range e reconecta de onde parou */
+    /** single file: skips with Range and reconnects from where it stopped */
     private static final class Progressive implements Source {
         private final Net net;
         private final String url, page;
@@ -305,9 +305,9 @@ final class Web {
             if (r.status() == 416) return;
             var range = r.headers().getOrDefault("content-range", "");
             long total = r.status() == 206 ? Long.parseLong("0" + range.substring(range.indexOf('/') + 1).replaceAll("\\D", "")) : r.length();
-            if (total > Net.MAX_BYTES) throw new IOException("V\u00eddeo grande demais (mais de 2 GB)");
+            if (total > Net.MAX_BYTES) throw new IOException(Msg.of("video_too_big_2gb", "The video is too big (over 2 GB)"));
             if (total > 0) size = total;
-            if (r.status() != 206) r.body().skipNBytes(pos); // o servidor ignorou o Range
+            if (r.status() != 206) r.body().skipNBytes(pos); // the server ignored the Range
         }
 
         @Override
@@ -318,18 +318,18 @@ final class Web {
                     if (r == null) connect();
                     if (r.status() == 416) return -1;
                     int n = r.body().read(b, 0, len);
-                    if (n < 0 && r.status() == 206 && pos < size && tries < TRIES) { // acabou so o pedaco
+                    if (n < 0 && r.status() == 206 && pos < size && tries < TRIES) { // only the piece ended
                         close();
                         continue;
                     }
                     if (n < 0) return -1;
                     pos += n;
                     got += n;
-                    if (got > 2 * Net.MAX_BYTES) throw new IOException("V\u00eddeo grande demais");
+                    if (got > 2 * Net.MAX_BYTES) throw new IOException(Msg.of("video_too_big", "The video is too big"));
                     return n;
                 } catch (IOException e) {
                     close();
-                    // a conexao parada numa pausa cai: pede de novo de onde estava
+                    // a connection that stalls in a pause drops: ask again from where it was
                     if (tries == TRIES || got == 0) throw e;
                 }
             }
@@ -361,7 +361,7 @@ final class Web {
         }
     }
 
-    /** os segmentos de uma lista HLS um atras do outro, como um arquivo so; ao vivo, a lista e relida */
+    /** the segments of an HLS list one after another, as a single file; live: the list is read again */
     private static final class Parts implements Source {
         private final Net net;
         private Hls.Playlist list;
@@ -374,7 +374,7 @@ final class Web {
         private Net.Response r;
         private InputStream in;
         private long done, left, got;
-        private boolean init, over; // over: a transmissao acabou; o FFmpeg pede de novo depois do fim
+        private boolean init, over; // over: the broadcast ended; FFmpeg asks again after the end
 
         Parts(Net net, Hls.Playlist list, URI at, int first, String page) {
             this.net = net;
@@ -408,13 +408,13 @@ final class Web {
                     cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key(part.key()), "AES"), new IvParameterSpec(part.iv()));
                     in = new CipherInputStream(in, cipher);
                 } catch (GeneralSecurityException e) {
-                    throw new IOException("N\u00e3o consegui decifrar o segmento");
+                    throw new IOException(Msg.of("segment_decrypt_failed", "Could not decrypt the segment"));
                 }
             }
-            in.skipNBytes(done); // retomada no meio do segmento
+            in.skipNBytes(done); // resume in the middle of the segment
         }
 
-        /** rele a lista ate aparecer um segmento novo; false: a transmissao acabou ou parou */
+        /** re-reads the list until a new segment appears; false: the broadcast ended or stopped */
         private boolean more() throws IOException {
             long sequence = list.first() + next, limit = System.currentTimeMillis() + Math.max(stallMillis, (long) (3000 * list.target()));
             long pause = Math.max(200, Math.min(5000, (long) (500 * list.target())));
@@ -425,9 +425,9 @@ final class Web {
                 } catch (InterruptedException e) {
                     return false;
                 } catch (IOException e) {
-                    continue; // uma releitura que falhou: tenta de novo ate o prazo
+                    continue; // a re-read that failed: try again until the deadline
                 }
-                // o que saiu da lista enquanto ninguem pedia fica para tras
+                // what left the list while nobody was asking is left behind
                 next = (int) Math.max(0, Math.min(list.parts().size(), sequence - list.first()));
                 if (next < list.parts().size()) return true;
             }
@@ -457,7 +457,7 @@ final class Web {
                     done += n;
                     left -= n;
                     got += n;
-                    if (got > Net.MAX_BYTES) throw new IOException("V\u00eddeo grande demais");
+                    if (got > Net.MAX_BYTES) throw new IOException(Msg.of("video_too_big", "The video is too big"));
                     if (n > 0) return n;
                 } catch (IOException e) {
                     close();

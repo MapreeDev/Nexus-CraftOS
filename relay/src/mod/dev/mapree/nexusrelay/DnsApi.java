@@ -6,13 +6,13 @@ import dan200.computercraft.api.lua.LuaFunction;
 import java.util.function.IntSupplier;
 
 /**
- * Global nexus_dns: o DNS da rede do jogo (ver {@link Names}). O numero do computador vem do
- * proprio jogo, nunca do programa, entao ninguem registra em nome de outro. As recusas voltam
- * como nil, codigo, motivo.
+ * Global nexus_dns: the game network's DNS (see {@link Names}). The computer number comes from
+ * the game itself, never from the program, so nobody registers under another name. Refusals come back
+ * as nil, code, reason.
  */
 public final class DnsApi implements ILuaAPI {
     private final IntSupplier computer;
-    private final Names names; // um so para o servidor inteiro
+    private final Names names; // one for the whole server
 
     DnsApi(IntSupplier computer, Names names) {
         this.computer = computer;
@@ -34,7 +34,7 @@ public final class DnsApi implements ILuaAPI {
         return done(names.release(computer.getAsInt(), name, true));
     }
 
-    /** o programa saiu: o nome continua meu, so fica fora do ar */
+    /** the program exited: the name is still mine, it only goes offline */
     @LuaFunction
     public final Object[] down(String name) {
         return done(names.release(computer.getAsInt(), name, false));
@@ -59,11 +59,11 @@ public final class DnsApi implements ILuaAPI {
     private static Object[] done(String code) {
         if (code == null) return new Object[] {true};
         var why = switch (code) {
-            case "EINVAL" -> "nome (a-z, 0-9 e -, at\u00e9 32; pcN e localhost s\u00e3o reservados) ou porta inv\u00e1lidos";
-            case "EEXIST" -> "o nome j\u00e1 \u00e9 de outro computador";
-            case "EACCES" -> "o nome \u00e9 de outro computador";
-            case "ENOSPC" -> "limite de nomes atingido";
-            default -> "o nome n\u00e3o existe";
+            case "EINVAL" -> Msg.of("dns_invalid", "name (a-z, 0-9 and -, up to 32; pcN and localhost are reserved) or port invalid");
+            case "EEXIST" -> Msg.of("dns_owned", "the name already belongs to another computer");
+            case "EACCES" -> Msg.of("dns_not_owner", "the name belongs to another computer");
+            case "ENOSPC" -> Msg.of("dns_limit", "name limit reached");
+            default -> Msg.of("dns_not_found", "the name does not exist");
         };
         return new Object[] {null, code, why};
     }

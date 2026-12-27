@@ -4,7 +4,7 @@ import java.security.SecureRandom;
 import java.util.*;
 import java.util.function.LongSupplier;
 
-/** Bilhetes de identidade pendentes, so na memoria: valem 60 s e uma vez, num computador so. */
+/** Pending identity tickets, in memory only: valid for 60 s and once, on one computer only. */
 final class Tickets {
     static final int PER_COMPUTER = 4, TOTAL = 256;
     private static final long TTL_MILLIS = 60_000;
@@ -19,7 +19,7 @@ final class Tickets {
         this.clock = clock;
     }
 
-    /** null: teto de pendentes deste computador ou do servidor */
+    /** null: the pending limit of this computer or of the server */
     synchronized String issue(int client, int server, String uuid, String name, String challenge) {
         purge();
         if (pending.size() >= TOTAL || pending.values().stream().filter(t -> t.client() == client).count() >= PER_COMPUTER) return null;
@@ -30,7 +30,7 @@ final class Tickets {
         return token;
     }
 
-    /** queima e devolve o bilhete, so para o computador a quem ele se destina; senao null */
+    /** burns and returns the ticket, only for the computer it is for; otherwise null */
     synchronized Ticket redeem(String token, int server) {
         purge();
         var ticket = pending.get(token);

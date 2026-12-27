@@ -5,7 +5,7 @@ import java.io.InputStream;
 import java.nio.file.*;
 import java.util.Properties;
 
-/** config/nexus-relay.properties: sem o arquivo, ou sem doom.enabled=true, nao ha Doom. memory: MB de heap por partida. */
+/** config/nexus-relay.properties: without the file, or without doom.enabled=true, there is no Doom. memory: MB of heap per game. */
 public record DoomConfig(boolean enabled, String jar, String wad, int sessions, int memory) {
     public static DoomConfig load(Path file) {
         var p = new Properties();
@@ -15,7 +15,7 @@ public record DoomConfig(boolean enabled, String jar, String wad, int sessions, 
         } catch (NoSuchFileException e) {
             return of(p);
         } catch (IOException | IllegalArgumentException e) {
-            System.out.println("nexus-relay: " + file + " inv\u00e1lido, Doom desligado: " + e.getMessage());
+            System.out.println("nexus-relay: " + file + " is invalid, Doom off: " + e.getMessage());
             return of(new Properties());
         }
     }

@@ -12,15 +12,15 @@ import java.util.*;
 import javax.imageio.ImageIO;
 
 /**
- * A placa de um computador: um dispositivo WebGPU e os objetos dele. Os comandos vem da pagina, que e
- * hostil: todo objeto e procurado pelo numero e pelo tipo, e todo tamanho tem teto.
+ * A computer's card: a WebGPU device and its objects. The commands come from the page, which is
+ * hostile: every object is looked up by number and type, and every size has a limit.
  */
 final class WgpuDevice implements GpuBackend {
     private static final long UNDEFINED64 = -1;
     private static final int MAX_OBJECTS = 8192, MAX_SIDE = 4096, MAX_SHADER = 128 * 1024, MAX_SHADERS = 256, MAX_ERRORS = 8;
     private static final long MAX_BUFFER = 128L << 20, MAX_READ = 8L << 20, MAX_VERTICES = 16L << 20, MAX_GROUPS = 1L << 20;
     private static final int MAX_CANVAS = 1280 * 1024;
-    /** bytes por ponto; os formatos que faltam sao recusados (comprimidos pedem extensao) */
+    /** bytes per dot; missing formats are refused (compressed ones need an extension) */
     private static final Map<String, Integer> FORMATS = formats();
 
     private static Map<String, Integer> formats() {
@@ -39,10 +39,10 @@ final class WgpuDevice implements GpuBackend {
         final String type;
         MemorySegment pointer;
         long bytes;
-        // textura
+        // texture
         int width, height;
         String format;
-        // de onde veio (vistas de uma textura que morreu morrem junto)
+        // where it came from (views of a texture die with it)
         int parent;
 
         Res(String type, MemorySegment pointer) {
@@ -62,26 +62,26 @@ final class WgpuDevice implements GpuBackend {
     private int shaders;
     private String lost;
 
-    // respostas dos callbacks
+    // callback replies
     private MemorySegment received;
     private int status;
     private String message;
     private Integer mapped;
     private String scoped;
 
-    // leitura do quadro
+    // frame readback
     private MemorySegment readback;
     private long readbackSize;
 
-    /** carrega o wgpu-native e abre a placa (Vulkan) */
+    /** loads wgpu-native and opens the card (Vulkan) */
     WgpuDevice(Path library, Abi abi, long memoryLimit) {
         this.abi = abi;
         this.memoryLimit = memoryLimit;
         abi.load(library);
         try (var arena = Arena.ofConfined()) {
             var m = marshal(arena);
-            // so o Vulkan. WGPUInstanceExtras acaba numa union: de la so interessam o sType (8) e backends (16),
-            // o resto vai zerado (por isso o tamanho com folga)
+            // Vulkan only. WGPUInstanceExtras ends in a union: only sType (8) and backends (16) matter there,
+            // the rest is zeroed (hence the extra size)
             var extras = arena.allocate(512, 8);
             extras.set(ValueLayout.JAVA_INT, 8, abi.value("WGPUNativeSType", "InstanceExtras").intValue());
             extras.set(ValueLayout.JAVA_LONG, 16, abi.value("WGPUInstanceBackend", "Vulkan"));
@@ -92,7 +92,7 @@ final class WgpuDevice implements GpuBackend {
             var options = m.build("WGPURequestAdapterOptions", Map.of("powerPreference", "high-performance", "backendType", "vulkan"));
             abi.call("wgpuInstanceRequestAdapter", instance, options,
                     info(arena, "WGPURequestAdapterCallbackInfo", "onHandle", "i", "p", "WGPUStringView", "p", "p"));
-            adapter = await("a placa");
+            adapter = await("the card");
 
             var deviceDescriptor = m.build("WGPUDeviceDescriptor", null);
             var d = abi.struct("WGPUDeviceDescriptor");
@@ -103,7 +103,7 @@ final class WgpuDevice implements GpuBackend {
                     abi.callback(this, "onError", "p", "i", "WGPUStringView", "p", "p"));
             abi.call("wgpuAdapterRequestDevice", adapter, deviceDescriptor,
                     info(arena, "WGPURequestDeviceCallbackInfo", "onHandle", "i", "p", "WGPUStringView", "p", "p"));
-            device = await("o dispositivo");
+            device = await("the device");
             queue = (MemorySegment) abi.call("wgpuDeviceGetQueue", device);
 
             var adapterInfo = m.build("WGPUAdapterInfo", null);
@@ -132,7 +132,7 @@ final class WgpuDevice implements GpuBackend {
             abi.call("wgpuInstanceProcessEvents", instance);
         }
         if (received == null || status != 1 || received.address() == 0) {
-            throw new IllegalStateException("n\u00e3o abri " + what + ": " + message);
+            throw new IllegalStateException("could not open " + what + ": " + message);
         }
         var out = received;
         received = null;
@@ -148,7 +148,7 @@ final class WgpuDevice implements GpuBackend {
         return new String(data.toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8);
     }
 
-    // ---- callbacks (chamados pelo wgpu dentro das chamadas acima) ----
+    // ---- callbacks (called by wgpu inside the calls above) ----
 
     void onHandle(int status, MemorySegment handle, MemorySegment message, MemorySegment a, MemorySegment b) {
         this.status = status;
@@ -161,11 +161,11 @@ final class WgpuDevice implements GpuBackend {
     }
 
     void onLost(MemorySegment device, int reason, MemorySegment message, MemorySegment a, MemorySegment b) {
-        if (reason != 2) lost = "a placa perdeu o dispositivo: " + text(message); // 2: fomos nos (Destroyed)
+        if (reason != 2) lost = "the card lost the device: " + text(message); // 2: we did it (Destroyed)
     }
 
     void onScope(int status, int type, MemorySegment message, MemorySegment a, MemorySegment b) {
-        if (type != 1) scoped = text(message); // 1: nenhum erro
+        if (type != 1) scoped = text(message); // 1: no error
     }
 
     void onMap(int status, MemorySegment message, MemorySegment a, MemorySegment b) {
@@ -177,7 +177,7 @@ final class WgpuDevice implements GpuBackend {
         if (errors.size() < MAX_ERRORS) errors.add(what.substring(0, Math.min(2000, what.length())));
     }
 
-    // ---- objetos ----
+    // ---- objects ----
 
     private Marshal marshal(Arena arena) {
         return new Marshal(abi, arena, (type, ref) -> get(ref.id(), type).pointer);
@@ -185,12 +185,12 @@ final class WgpuDevice implements GpuBackend {
 
     private Res get(Object ref, String type) {
         var r = ref instanceof Wire.Ref w ? objects.get(w.id()) : ref instanceof Number n ? objects.get(n.intValue()) : null;
-        if (r == null || !r.type.equals(type)) throw new IllegalArgumentException("objeto inv\u00e1lido: " + type.substring(4));
+        if (r == null || !r.type.equals(type)) throw new IllegalArgumentException("invalid object: " + type.substring(4));
         return r;
     }
 
     private Res add(Object id, String type, MemorySegment pointer, long bytes) {
-        if (pointer.address() == 0) throw new IllegalArgumentException("a placa recusou " + type.substring(4));
+        if (pointer.address() == 0) throw new IllegalArgumentException("the card refused " + type.substring(4));
         var r = new Res(type, pointer);
         r.bytes = bytes;
         memory += bytes;
@@ -199,10 +199,10 @@ final class WgpuDevice implements GpuBackend {
     }
 
     private void room(Object id, long bytes) {
-        if (objects.containsKey((int) number(id, 0, Integer.MAX_VALUE))) throw new IllegalArgumentException("n\u00famero repetido");
-        if (objects.size() >= MAX_OBJECTS) throw new IllegalArgumentException("objetos demais na placa");
+        if (objects.containsKey((int) number(id, 0, Integer.MAX_VALUE))) throw new IllegalArgumentException("repeated number");
+        if (objects.size() >= MAX_OBJECTS) throw new IllegalArgumentException("too many objects on the card");
         if (bytes > memoryLimit - memory) {
-            throw new IllegalArgumentException("sem mem\u00f3ria de placa (limite de " + (memoryLimit >> 20) + " MB)");
+            throw new IllegalArgumentException("no card memory (limit of " + (memoryLimit >> 20) + " MB)");
         }
     }
 
@@ -220,7 +220,7 @@ final class WgpuDevice implements GpuBackend {
 
     private static double number(Object o, double from, double to) {
         if (o instanceof Number n && n.doubleValue() >= from && n.doubleValue() <= to) return n.doubleValue();
-        throw new IllegalArgumentException("n\u00famero inv\u00e1lido: " + o);
+        throw new IllegalArgumentException("invalid number: " + o);
     }
 
     private static long whole(Object o) {
@@ -228,7 +228,7 @@ final class WgpuDevice implements GpuBackend {
     }
 
     private static Map<String, Object> map(Object o) {
-        if (!(o instanceof Map<?, ?> m)) throw Marshal.invalid("esperava um objeto");
+        if (!(o instanceof Map<?, ?> m)) throw Marshal.invalid("expected an object");
         var out = new HashMap<String, Object>();
         m.forEach((k, v) -> out.put((String) k, v));
         return out;
@@ -237,15 +237,15 @@ final class WgpuDevice implements GpuBackend {
     private static List<?> list(Object o) {
         if (o instanceof List<?> l) return l;
         if (o instanceof Map<?, ?> m && m.isEmpty()) return List.of();
-        throw Marshal.invalid("esperava uma lista");
+        throw Marshal.invalid("expected a list");
     }
 
     private static byte[] bytes(Object o) {
         if (o instanceof byte[] b) return b;
-        throw Marshal.invalid("esperava bytes");
+        throw Marshal.invalid("expected bytes");
     }
 
-    // ---- comandos ----
+    // ---- commands ----
 
     @Override
     public List<String> run(List<?> commands, Map<Integer, byte[]> reads) {
@@ -259,7 +259,7 @@ final class WgpuDevice implements GpuBackend {
                 if (c.get(0).equals("read")) {
                     var buffer = get(c.get(1), "WGPUBuffer");
                     long offset = whole(c.get(2)), size = whole(c.get(3));
-                    if ((read += size) > MAX_READ || offset + size > buffer.bytes) throw new IllegalArgumentException("leitura grande demais");
+                    if ((read += size) > MAX_READ || offset + size > buffer.bytes) throw new IllegalArgumentException("read too big");
                     reads.put((int) whole(c.get(4)), map(buffer.pointer, offset, size, arena));
                 } else {
                     command((String) c.get(0), c, arena);
@@ -279,7 +279,7 @@ final class WgpuDevice implements GpuBackend {
             case "buffer" -> {
                 var d = map(c.get(2));
                 long size = whole(d.get("size"));
-                if (size > MAX_BUFFER) throw new IllegalArgumentException("buffer grande demais (" + (MAX_BUFFER >> 20) + " MB)");
+                if (size > MAX_BUFFER) throw new IllegalArgumentException("buffer too big (" + (MAX_BUFFER >> 20) + " MB)");
                 room(c.get(1), size);
                 var data = c.size() > 3 && c.get(3) != null ? bytes(c.get(3)) : null;
                 d.put("mappedAtCreation", data != null);
@@ -295,10 +295,10 @@ final class WgpuDevice implements GpuBackend {
             case "texture" -> texture(c.get(1), map(c.get(2)), m);
             case "canvas" -> {
                 int w = (int) number(c.get(2), 1, 2048), h = (int) number(c.get(3), 1, 2048);
-                if ((long) w * h > MAX_CANVAS) throw new IllegalArgumentException("canvas grande demais");
+                if ((long) w * h > MAX_CANVAS) throw new IllegalArgumentException("canvas too big");
                 var format = (String) c.get(4);
-                if (!format.matches("(rgba|bgra)8unorm(-srgb)?")) throw new IllegalArgumentException("formato de canvas: " + format);
-                // RENDER_ATTACHMENT e COPY_SRC sempre; o resto a pagina pede
+                if (!format.matches("(rgba|bgra)8unorm(-srgb)?")) throw new IllegalArgumentException("canvas format: " + format);
+                // RENDER_ATTACHMENT and COPY_SRC always; the page asks for the rest
                 long usage = 0x10 | 0x1 | (c.size() > 5 ? whole(c.get(5)) : 0);
                 texture(c.get(1), new HashMap<>(Map.of("size", List.of(w, h), "format", format, "usage", usage)), m);
             }
@@ -316,7 +316,7 @@ final class WgpuDevice implements GpuBackend {
             case "cpipe" -> create(c, "ComputePipeline", "WGPUComputePipelineDescriptor", m);
             case "shader" -> {
                 var code = (String) c.get(2);
-                if (code.length() > MAX_SHADER || ++shaders > MAX_SHADERS) throw new IllegalArgumentException("shaders demais ou grande demais");
+                if (code.length() > MAX_SHADER || ++shaders > MAX_SHADERS) throw new IllegalArgumentException("too many shaders or shader too big");
                 room(c.get(1), 0);
                 var source = m.build("WGPUShaderSourceWGSL", null);
                 var s = abi.struct("WGPUShaderSourceWGSL");
@@ -328,7 +328,7 @@ final class WgpuDevice implements GpuBackend {
             }
             case "autolayout" -> {
                 var pipeline = objects.get(((Wire.Ref) c.get(2)).id());
-                if (pipeline == null || !pipeline.type.endsWith("Pipeline")) throw new IllegalArgumentException("pipeline inv\u00e1lido");
+                if (pipeline == null || !pipeline.type.endsWith("Pipeline")) throw new IllegalArgumentException("invalid pipeline");
                 room(c.get(1), 0);
                 add(c.get(1), "WGPUBindGroupLayout", (MemorySegment) abi.call("wgpu" + pipeline.type.substring(4) + "GetBindGroupLayout",
                         pipeline.pointer, (int) number(c.get(3), 0, 3)), 0);
@@ -353,7 +353,7 @@ final class WgpuDevice implements GpuBackend {
             case "writetex" -> writeTexture(c.get(1), bytes(c.get(2)), c.get(3), c.get(4), m, arena);
             case "image" -> image(c.get(1), bytes(c.get(2)), Boolean.TRUE.equals(c.get(3)), m, arena);
             case "submit" -> submit(list(c.get(1)), arena);
-            default -> throw new IllegalArgumentException("comando desconhecido");
+            default -> throw new IllegalArgumentException("unknown command");
         }
     }
 
@@ -371,11 +371,11 @@ final class WgpuDevice implements GpuBackend {
         long layers = size.size() > 2 && size.get(2) != null ? whole(size.get(2)) : 1;
         var format = String.valueOf(d.get("format"));
         var bpp = FORMATS.get(format);
-        if (bpp == null) throw new IllegalArgumentException("formato de textura sem suporte: " + format);
+        if (bpp == null) throw new IllegalArgumentException("texture format not supported: " + format);
         long samples = d.get("sampleCount") == null ? 1 : whole(d.get("sampleCount"));
         long mips = d.get("mipLevelCount") == null ? 1 : whole(d.get("mipLevelCount"));
         if (w < 1 || h < 1 || layers < 1 || w > MAX_SIDE || h > MAX_SIDE || layers > 256 || mips > 13 || samples != 1 && samples != 4) {
-            throw new IllegalArgumentException("textura grande demais");
+            throw new IllegalArgumentException("texture too big");
         }
         long total = w * h * layers * samples * bpp;
         if (mips > 1) total = total * 4 / 3;
@@ -398,7 +398,7 @@ final class WgpuDevice implements GpuBackend {
                 case "WGPUBuffer" -> "buffer";
                 default -> null;
             };
-            if (field == null) throw new IllegalArgumentException("recurso inv\u00e1lido no grupo");
+            if (field == null) throw new IllegalArgumentException("invalid resource in the group");
             e.put(field, ref);
         } else {
             var b = map(resource);
@@ -415,16 +415,16 @@ final class WgpuDevice implements GpuBackend {
                 m.build("WGPUExtent3D", size));
     }
 
-    /** copyExternalImageToTexture: a imagem (PNG, JPEG, GIF) e aberta aqui */
+    /** copyExternalImageToTexture: the image (PNG, JPEG, GIF) is opened here */
     private void image(Object destination, byte[] file, boolean flip, Marshal m, Arena arena) {
         var texture = get(map(destination).get("texture"), "WGPUTexture");
         try (var in = ImageIO.createImageInputStream(new ByteArrayInputStream(file))) {
             var readers = ImageIO.getImageReaders(in);
-            if (!readers.hasNext()) throw new IllegalArgumentException("imagem desconhecida");
+            if (!readers.hasNext()) throw new IllegalArgumentException("unknown image");
             var reader = readers.next();
             reader.setInput(in);
             int w = reader.getWidth(0), h = reader.getHeight(0);
-            if (w > texture.width || h > texture.height) throw new IllegalArgumentException("imagem maior que a textura");
+            if (w > texture.width || h > texture.height) throw new IllegalArgumentException("image bigger than the texture");
             BufferedImage image = reader.read(0);
             var rgb = image.getRGB(0, 0, w, h, null, 0, w);
             boolean bgra = texture.format.startsWith("bgra");
@@ -440,12 +440,12 @@ final class WgpuDevice implements GpuBackend {
             }
             writeTexture(destination, data, Map.of("bytesPerRow", w * 4, "rowsPerImage", h), List.of(w, h), m, arena);
         } catch (IOException e) {
-            throw new IllegalArgumentException("imagem com defeito: " + e.getMessage());
+            throw new IllegalArgumentException("damaged image: " + e.getMessage());
         }
     }
 
     private void submit(List<?> buffers, Arena arena) {
-        if (buffers.size() > 256) throw new IllegalArgumentException("comandos demais");
+        if (buffers.size() > 256) throw new IllegalArgumentException("too many commands");
         var finished = arena.allocate(ValueLayout.ADDRESS, Math.max(1, buffers.size()));
         int n = 0;
         for (var ops : buffers) {
@@ -463,8 +463,8 @@ final class WgpuDevice implements GpuBackend {
     }
 
     /**
-     * null: os comandos tinham erro (ja anotado). Entregar um buffer invalido ao wgpuQueueSubmit derruba o
-     * processo, entao o erro e apanhado aqui.
+     * null: the commands had an error (already recorded). Handing an invalid buffer to wgpuQueueSubmit brings down the
+     * process, so the error is caught here.
      */
     private MemorySegment finish(MemorySegment encoder, Arena arena) {
         abi.call("wgpuDevicePushErrorScope", device, abi.value("WGPUErrorFilter", "Validation"));
@@ -514,13 +514,13 @@ final class WgpuDevice implements GpuBackend {
                     m.build("WGPUTexelCopyTextureInfo", o.get(2)), m.build("WGPUExtent3D", o.get(3)));
             case "clear" -> abi.call("wgpuCommandEncoderClearBuffer", encoder, get(o.get(1), "WGPUBuffer").pointer, whole(o.get(2)),
                     o.get(3) == null ? UNDEFINED64 : whole(o.get(3)));
-            default -> throw new IllegalArgumentException("comando desconhecido");
+            default -> throw new IllegalArgumentException("unknown command");
         }
     }
 
     private void bindGroup(String kind, MemorySegment pass, List<?> o, Arena arena) {
         var offsets = o.size() > 3 && o.get(3) != null ? list(o.get(3)) : List.of();
-        if (offsets.size() > 16) throw new IllegalArgumentException("deslocamentos demais");
+        if (offsets.size() > 16) throw new IllegalArgumentException("too many offsets");
         var at = arena.allocate(ValueLayout.JAVA_INT, Math.max(1, offsets.size()));
         for (int i = 0; i < offsets.size(); i++) at.setAtIndex(ValueLayout.JAVA_INT, i, (int) whole(offsets.get(i)));
         abi.call("wgpu" + kind + "SetBindGroup", pass, (int) number(o.get(1), 0, 7), get(o.get(2), "WGPUBindGroup").pointer,
@@ -528,7 +528,7 @@ final class WgpuDevice implements GpuBackend {
     }
 
     private void count(long n) {
-        if ((vertices += n) > MAX_VERTICES * 4 || n > MAX_VERTICES) throw new IllegalArgumentException("desenho grande demais");
+        if ((vertices += n) > MAX_VERTICES * 4 || n > MAX_VERTICES) throw new IllegalArgumentException("draw too big");
     }
 
     private static int u32(List<?> o, int i, long fallback) {
@@ -562,7 +562,7 @@ final class WgpuDevice implements GpuBackend {
             case "scissor" -> abi.call(p + "SetScissorRect", pass, u32(o, 1, 0), u32(o, 2, 0), u32(o, 3, 0), u32(o, 4, 0));
             case "blend" -> abi.call(p + "SetBlendConstant", pass, marshal(arena).build("WGPUColor", o.get(1)));
             case "stencilref" -> abi.call(p + "SetStencilReference", pass, u32(o, 1, 0));
-            default -> throw new IllegalArgumentException("comando desconhecido");
+            default -> throw new IllegalArgumentException("unknown command");
         }
     }
 
@@ -574,18 +574,18 @@ final class WgpuDevice implements GpuBackend {
             case "dispatch" -> {
                 long x = whole(o.get(1)), y = u32(o, 2, 1), z = u32(o, 3, 1);
                 if (x > 65535 || y > 65535 || z > 65535 || x * y * z > MAX_GROUPS || (groups += x * y * z) > MAX_GROUPS * 4) {
-                    throw new IllegalArgumentException("dispatch grande demais");
+                    throw new IllegalArgumentException("dispatch too big");
                 }
                 abi.call(p + "DispatchWorkgroups", pass, (int) x, (int) y, (int) z);
             }
             case "dispatchind" -> abi.call(p + "DispatchWorkgroupsIndirect", pass, get(o.get(1), "WGPUBuffer").pointer, whole(o.get(2)));
-            default -> throw new IllegalArgumentException("comando desconhecido");
+            default -> throw new IllegalArgumentException("unknown command");
         }
     }
 
-    // ---- leitura ----
+    // ---- readback ----
 
-    /** mapeia para leitura, copia e desmapeia; espera a placa terminar */
+    /** maps for reading, copies and unmaps; waits for the card to finish */
     private byte[] map(MemorySegment buffer, long offset, long size, Arena arena) {
         mapped = null;
         abi.call("wgpuBufferMapAsync", buffer, abi.value("WGPUMapMode", "Read"), offset, size,

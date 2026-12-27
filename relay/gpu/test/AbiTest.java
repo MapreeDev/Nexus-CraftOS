@@ -3,7 +3,7 @@ package dev.mapree.nexusrelay;
 import java.nio.file.*;
 import java.util.*;
 
-/** Os deslocamentos que o Java calcula contra os do compilador C, para todas as structs. */
+/** The offsets Java computes, checked against the C compiler, for all structs. */
 final class AbiTest {
     public static void main(String[] args) throws Exception {
         var include = Path.of(args[0]);
@@ -16,7 +16,7 @@ final class AbiTest {
             try {
                 s = abi.struct(name);
             } catch (IllegalStateException union) {
-                continue; // com union (so em extensoes que nao usamos)
+                continue; // with a union (only in extensions we do not use)
             }
             c.append("printf(\"").append(name).append(" %zu\\n\", sizeof(").append(name).append("));\n");
             mine.add(name + " " + s.size());
@@ -29,11 +29,11 @@ final class AbiTest {
         Files.writeString(out.resolve("abi.c"), c.append("return 0;}\n"));
         run("gcc", "-I" + include, "-o", out.resolve("abi").toString(), out.resolve("abi.c").toString());
         var theirs = run(out.resolve("abi").toString()).split("\n");
-        check(mine.size() > 300, "poucas structs: " + mine.size());
+        check(mine.size() > 300, "too few structs: " + mine.size());
         for (int i = 0; i < mine.size(); i++) check(mine.get(i).equals(theirs[i]), mine.get(i) + " (C: " + theirs[i] + ")");
         check(abi.value("WGPUTextureFormat", "depth24plus-stencil8") != null && abi.value("WGPUTextureViewDimension", "2d-array") != null
                 && abi.value("WGPUBlendFactor", "one-minus-src-alpha") != null && abi.value("WGPUVertexFormat", "float32x3") != null, "enums");
-        check(abi.value("WGPUBufferUsage", "Storage") == 0x80 && abi.value("WGPUInstanceBackend", "Vulkan") == 1, "bandeiras");
+        check(abi.value("WGPUBufferUsage", "Storage") == 0x80 && abi.value("WGPUInstanceBackend", "Vulkan") == 1, "flags");
         System.out.println("abi OK (" + mine.size() + " deslocamentos)");
     }
 

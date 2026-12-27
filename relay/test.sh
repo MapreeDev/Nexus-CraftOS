@@ -1,5 +1,5 @@
 #!/bin/sh
-# gera o jar e roda os testes (sem rede, depois que as dependencias foram baixadas)
+# builds the jar and runs the tests (no network, once the dependencies are downloaded)
 set -eu
 cd "$(dirname "$0")"
 ./build.sh
@@ -14,7 +14,7 @@ java -Djava.io.tmpdir="$tmp" -cp "build/out/test:$cp" dev.mapree.nexusrelay.Tunn
 java -Djava.io.tmpdir="$tmp" -cp "build/out/test:$cp" dev.mapree.nexusrelay.PlayersTest
 java -Djava.io.tmpdir="$tmp" -cp "build/out/test:$cp" dev.mapree.nexusrelay.DnsTest
 java -cp "build/out/test:$cp" dev.mapree.nexusrelay.MsgTest
-# o Doom de mentira: o mesmo host do de verdade, sem o jogo (CI nao baixa WAD nem o codigo do Doom)
+# the fake Doom: the same host as the real one, without the game (CI downloads no WAD or Doom code)
 rm -rf build/out/fakedoom && mkdir build/out/fakedoom
 for d in jar/dev core/dev test/dev; do mkdir -p build/out/fakedoom/dev && cp -r build/out/$d/. build/out/fakedoom/dev/; done
 jar --create --file build/fakedoom.jar --main-class dev.mapree.nexusrelay.FakeDoom -C build/out/fakedoom .

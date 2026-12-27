@@ -232,16 +232,16 @@ final class DoomTest {
         check(v.palette[14] == 0xffffff && v.palette[15] == 0, "branco e preto para o texto: " + Integer.toHexString(v.palette[14]));
         host.status("75 20 40\n".getBytes(StandardCharsets.ISO_8859_1));
         a = decode(host.handle("/f?s=32x10t"), v);
-        check(a.text.equals("Vida 75%  Armadura 20%  Muni\u00e7\u00e3o 40\n"), a.text);
+        check(a.text.equals("Health 75%  Armor 20%  Ammo 40\n"), a.text);
         check(near(v.dot(0, 9), 200, 0, 0) && v.rows > 0, "sem a barra: " + Integer.toHexString(v.dot(0, 9)));
         // placar muda: nao redesenha tudo
         host.status("70 0 -1\n".getBytes(StandardCharsets.ISO_8859_1));
         a = decode(host.handle("/f?s=32x10t"), v);
-        check(a.text.equals("Vida 70%  Armadura 0%  Muni\u00e7\u00e3o -\n") && v.rows == 0, a.text + v.rows);
+        check(a.text.equals("Health 70%  Armor 0%  Ammo -\n") && v.rows == 0, a.text + v.rows);
         // o menu: nomes dos graficos viram palavras; o que muda por baixo do texto e mandado de novo
         host.status("70 0 -1\n*M_NGAME\n M_OPTION\n E1M1_\n empty slot\n".getBytes(StandardCharsets.ISO_8859_1));
         a = decode(host.handle("/f?s=32x10t"), v);
-        check(a.text.endsWith("\n*Novo jogo\n Op\u00e7\u00f5es\n E1M1_\n (vazio)\n") && v.rows == 10, a.text + v.rows);
+        check(a.text.endsWith("\n*New Game\n Options\n E1M1_\n (empty)\n") && v.rows == 10, a.text + v.rows);
         // no tamanho grande nada muda: sem texto e com a barra
         var big = new View(32, 10);
         a = decode(host.handle("/f?s=32x10&f=1"), big);
@@ -256,9 +256,9 @@ final class DoomTest {
             check(host.handle(bad).status() == 400, "aceitou " + bad);
         }
         check(host.handle("/outro").status() == 404, "404");
-        host.end("o jogo fechou");
+        host.end("[doom_game_closed] the game closed");
         var r = host.handle("/f?s=16x8");
-        check(r.status() == 410 && new String(r.body()).equals("o jogo fechou"), "fim: " + r.status());
+        check(r.status() == 410 && new String(r.body()).equals("[doom_game_closed] the game closed"), "fim: " + r.status());
     }
 
     /** o mesmo cano do Child: "id caminho" -> "id status tamanho" + bytes; fecha a entrada, acaba */
@@ -387,7 +387,7 @@ final class DoomTest {
         try (var doom = new Doom(config, log::add, 15_000, store)) {
             playSave(doom, 9, true);
             check(!Files.exists(store.resolve("jogo/9")), "passou do teto");
-            check(log.stream().anyMatch(l -> l.contains("jogo salvo")), "nao avisou: " + log);
+            check(log.stream().anyMatch(l -> l.contains("saved game")), "nao avisou: " + log);
             check(playSave(doom, 7, false), "quem ja tinha continua");
         }
     }
@@ -510,6 +510,6 @@ final class DoomTest {
             check(ask(doom, 4, "/doom/open").status() == 200, "reabrir depois");
             process = doom.processes().get(0);
         }
-        check(log.stream().anyMatch(l -> l.contains("computador 1")), "log " + log);
+        check(log.stream().anyMatch(l -> l.contains("computer 1")), "log " + log);
     }
 }

@@ -133,22 +133,22 @@ final class WebTest {
         try (var r = net.get(site.url("/oi"), null, 0)) { // o nome nao existe de verdade: conectou no IP conferido
             check(r.status() == 200 && new String(r.body().readAllBytes()).equals("oi"), "GET pelo IP conferido");
         }
-        check(refusal(new Net(), site.url("/oi").replace("media.test", "127.0.0.1")).contains("privado"), "producao recusa loopback");
-        check(refusal(new Net(), "http://localhost/x").contains("privado"), "localhost");
-        check(refusal(new Net(), "http://[::1]/x").contains("privado"), "::1");
-        check(refusal(net, "http://duplo.test/x").contains("privado"), "um dos enderecos e privado");
+        check(refusal(new Net(), site.url("/oi").replace("media.test", "127.0.0.1")).contains("Private"), "producao recusa loopback");
+        check(refusal(new Net(), "http://localhost/x").contains("Private"), "localhost");
+        check(refusal(new Net(), "http://[::1]/x").contains("Private"), "::1");
+        check(refusal(net, "http://duplo.test/x").contains("Private"), "um dos enderecos e privado");
         for (var url : List.of("file:///etc/passwd", "ftp://media.test/x", "gopher://media.test/", "http://u:p@media.test/x", "nada")) {
-            check(refusal(net, url).contains("n\u00e3o aceito"), "esquema: " + url + " -> " + refusal(net, url));
+            check(refusal(net, url).contains("not accepted"), "esquema: " + url + " -> " + refusal(net, url));
         }
         site.moved.put("/fora", "http://interno.test/x");
         site.moved.put("/nuvem", "http://meta.test/latest/meta-data/");
         site.moved.put("/arquivo", "file:///etc/passwd");
         site.moved.put("/gira", "/gira");
         site.moved.put("/vai", "/oi");
-        check(refusal(net, site.url("/fora")).contains("privado"), "redirecionamento para privado");
-        check(refusal(net, site.url("/nuvem")).contains("privado"), "redirecionamento para metadados");
-        check(refusal(net, site.url("/arquivo")).contains("n\u00e3o aceito"), "redirecionamento para file");
-        check(refusal(net, site.url("/gira")).contains("redirecionamentos"), "laco");
+        check(refusal(net, site.url("/fora")).contains("Private"), "redirecionamento para privado");
+        check(refusal(net, site.url("/nuvem")).contains("Private"), "redirecionamento para metadados");
+        check(refusal(net, site.url("/arquivo")).contains("not accepted"), "redirecionamento para file");
+        check(refusal(net, site.url("/gira")).contains("redirected"), "laco");
         check(refusal(net, site.url("/vai")).equals("status 200"), "redirecionamento normal");
         check(Net.referer("http://a.com/p/q?x=1#y", URI.create("http://a.com/v.mp4")).equals("http://a.com/p/q?x=1"), "mesma origem");
         check(Net.referer("https://a.com/p/q", URI.create("https://cdn.b.com/v.mp4")).equals("https://a.com/"), "outra origem");
@@ -407,19 +407,19 @@ final class WebTest {
                 + "<Representation id=\"v\"/>")));
         check(said(relay, site.url("/drm.mpd")).contains("DRM"), "ContentProtection");
         site.put("/vivo.mpd", mpd("type=\"dynamic\"", plain));
-        check(said(relay, site.url("/vivo.mpd")).contains("ao vivo"), "live dash");
+        check(said(relay, site.url("/vivo.mpd")).contains("Live DASH"), "live dash");
         site.put("/dois.mpd", mpd(four, plain).replace("</Period>", "</Period><Period></Period>"));
-        check(said(relay, site.url("/dois.mpd")).contains("per\u00edodos"), "several periods");
+        check(said(relay, site.url("/dois.mpd")).contains("several periods"), "several periods");
         site.put("/fora.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>http://interno.test/x.mp4</BaseURL></Representation>")));
-        check(said(relay, site.url("/fora.mpd")).contains("privado"), "private BaseURL");
+        check(said(relay, site.url("/fora.mpd")).contains("Private"), "private BaseURL");
         site.put("/file.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>file:///etc/passwd</BaseURL></Representation>")));
-        check(said(relay, site.url("/file.mpd")).contains("n\u00e3o aceito"), "BaseURL file");
+        check(said(relay, site.url("/file.mpd")).contains("not accepted"), "BaseURL file");
         // hostile XML: DTDs are not read (no external entities, no expansion bombs)
         site.put("/xxe.mpd", "<?xml version=\"1.0\"?><!DOCTYPE MPD [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><MPD><Period>&x;</Period></MPD>");
-        check(said(relay, site.url("/xxe.mpd")).contains("sem sentido"), "DTD");
+        check(said(relay, site.url("/xxe.mpd")).contains("makes no sense"), "DTD");
         site.put("/muitos.mpd", mpd(four, set("video", "<Representation id=\"v\"><SegmentTemplate media=\"$Time$\"><SegmentTimeline>"
                 + "<S d=\"1\" r=\"999999999\"/></SegmentTimeline></SegmentTemplate></Representation>")));
-        check(said(relay, site.url("/muitos.mpd")).contains("longo"), "too many segments");
+        check(said(relay, site.url("/muitos.mpd")).contains("too long"), "too many segments");
         for (var bad : new String[] {"<MPD>", "<MPD/>", mpd(four, set("audio", "<Representation id=\"a\"/>")),
                 mpd("mediaPresentationDuration=\"xx\"", plain)}) {
             site.put("/mau.mpd", bad);
@@ -443,13 +443,13 @@ final class WebTest {
         check(said(relay, site.url("/wv.m3u8")).contains("DRM"), "KEYFORMAT");
         check(said(relay, site.url("/cenc.mp4")).contains("DRM"), "mp4 cifrado: " + said(relay, site.url("/cenc.mp4")));
         site.put("/seg.m3u8", list(seg, "http://interno.test/x.ts", end));
-        check(said(relay, site.url("/seg.m3u8")).contains("privado"), "segmento privado");
+        check(said(relay, site.url("/seg.m3u8")).contains("Private"), "segmento privado");
         site.put("/chave.m3u8", list("#EXT-X-KEY:METHOD=AES-128,URI=\"http://meta.test/k\"", seg, "ts0.ts", end));
-        check(said(relay, site.url("/chave.m3u8")).contains("privado"), "chave privada");
+        check(said(relay, site.url("/chave.m3u8")).contains("Private"), "chave privada");
         site.put("/mapa.m3u8", list("#EXT-X-MAP:URI=\"file:///etc/passwd\"", seg, "f0.m4s", end));
-        check(said(relay, site.url("/mapa.m3u8")).contains("n\u00e3o aceito"), "init em file");
+        check(said(relay, site.url("/mapa.m3u8")).contains("not accepted"), "init em file");
         site.put("/login.mp4", "<!doctype html><p>entre na sua conta");
-        check(said(relay, site.url("/login.mp4")).contains("v\u00eddeo"), "html no lugar do video");
+        check(said(relay, site.url("/login.mp4")).contains("ideo"), "html no lugar do video");
         check(said(relay, site.url("/proibido")).contains("403"), "403");
         // uma lista nao pode virar outra lista nem um arquivo local
         site.put("/concat.mp4", "ffconcat version 1.0\nfile '/etc/passwd'\n");

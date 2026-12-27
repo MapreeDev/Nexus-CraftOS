@@ -6,14 +6,14 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /**
- * O processo da placa de um computador. Pelo cano: "id caminho [tamanho_do_corpo]\n" + corpo; resposta como
- * a dos outros filhos. Um pedido de cada vez.
+ * The board process of one computer. Over the pipe: "id path [body_size]\n" + body; the reply is like
+ * the other children's. One request at a time.
  * <pre>
- * /ok                                   o nome da placa
- * /b?c=ID&amp;s=LxA[,LxA]&amp;f=1&amp;p=RRGGBB,RRGGBB   corpo: lista de comandos ({@link Wire})
+ * /ok                                   the name of the board
+ * /b?c=ID&amp;s=LxA[,LxA]&amp;f=1&amp;p=RRGGBB,RRGGBB   body: list of commands ({@link Wire})
  * </pre>
- * Resposta do /b: 4 bytes (tamanho), {errors, reads} em Wire e, se o pedido tem s, o quadro do canvas c
- * em {@link Screen}. p: cores que entram na paleta (o resto da pagina).
+ * Reply of /b: 4 bytes (size), {errors, reads} in Wire and, if the request has s, the frame of canvas c
+ * in {@link Screen}. p: colors that go into the palette (the rest of the page).
  */
 final class GpuHost {
     private static final Pattern SIZES = Pattern.compile("\\d{1,3}x\\d{1,3}(,\\d{1,3}x\\d{1,3}){0,2}");
@@ -58,7 +58,7 @@ final class GpuHost {
                 return Reply.text(502, e.getMessage());
             }
         }
-        if (!path.equals("/b")) return Reply.text(404, "nada aqui");
+        if (!path.equals("/b")) return Reply.text(404, "nothing here");
         var q = new HashMap<String, String>();
         for (var pair : (mark < 0 ? "" : target.substring(mark + 1)).split("&")) {
             int eq = pair.indexOf('=');
@@ -67,7 +67,7 @@ final class GpuHost {
         var sizes = sizes(q.getOrDefault("s", ""));
         var fixed = q.getOrDefault("p", "");
         if (sizes == null || !fixed.isEmpty() && !COLORS.matcher(fixed).matches() || !q.getOrDefault("c", "0").matches("\\d{1,9}")) {
-            return Reply.text(400, "pedido inv\u00e1lido");
+            return Reply.text(400, "invalid request");
         }
         List<?> commands;
         try {
@@ -75,7 +75,7 @@ final class GpuHost {
         } catch (IllegalArgumentException e) {
             commands = null;
         }
-        if (commands == null) return Reply.text(400, "pedido inv\u00e1lido");
+        if (commands == null) return Reply.text(400, "invalid request");
         try {
             var reads = new LinkedHashMap<Integer, byte[]>();
             var errors = gpu.run(commands, reads);
@@ -88,7 +88,7 @@ final class GpuHost {
             if (sizes.length > 0) picture(out, sizes, Integer.parseInt(q.getOrDefault("c", "0")), fixed, "1".equals(q.get("f")));
             return new Reply(200, out.toByteArray(), "application/octet-stream");
         } catch (IllegalStateException e) {
-            // a placa morreu: este processo nao serve mais
+            // the board died: this process serves no more
             System.err.println("[nexus-gpu] " + e.getMessage());
             return Reply.text(410, e.getMessage());
         }

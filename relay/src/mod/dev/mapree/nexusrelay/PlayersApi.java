@@ -11,25 +11,25 @@ import java.util.*;
 import java.util.function.BiConsumer;
 
 /**
- * Global nexus_players: quem esta no jogo, so leitura. Tudo aqui roda na thread do
- * servidor: as funcoes sao mainThread e update() vem do tick do computador.
+ * Global nexus_players: who is in the game, read-only. Everything here runs on the
+ * server thread: the functions are mainThread and update() comes from the computer's tick.
  *
- * O Minecraft e o interior do CC: Tweaked nao estao no classpath da compilacao, entao
- * sao lidos por reflexao, todos aqui. Se algo mudar numa versao nova, a resposta e
- * "nil, motivo": um jogador so e apontado se a tela dele for, por identidade, o
- * ServerComputer deste computador (o mesmo teste que o CC usa para mandar o terminal).
+ * Minecraft and the CC: Tweaked internals are not on the compile classpath, so
+ * they are read by reflection, all here. If something changes in a new version, the answer is
+ * "nil, reason": a player is only pointed out if their screen is, by identity, the
+ * ServerComputer of this computer (the same test CC uses to send the terminal).
  */
 public final class PlayersApi implements ILuaAPI {
     private static final String MENU = "dan200.computercraft.shared.computer.menu.ComputerMenu";
     private static final String COMPUTER = "dan200.computercraft.shared.computer.core.ServerComputer";
-    private static final String OFF = "jogadores desligados no servidor (players.enabled)";
-    private static final String UNREADABLE = "n\u00e3o consegui ler os jogadores nesta vers\u00e3o do servidor";
+    private static final String OFF = Msg.of("players_disabled", "players are turned off on the server (players.enabled)");
+    private static final String UNREADABLE = Msg.of("players_unreadable", "could not read the players on this server version");
 
-    private final Object system; // o IComputerSystem
+    private final Object system; // the IComputerSystem
     private final BiConsumer<String, Object[]> events;
     private final boolean enabled;
-    private final Tickets tickets; // um so para o servidor inteiro
-    private Map<String, String> online, using; // uuid -> nome; null: sem watch
+    private final Tickets tickets; // one for the whole server
+    private Map<String, String> online, using; // uuid -> name; null: not watching
     private int ticks;
 
     PlayersApi(Object system, BiConsumer<String, Object[]> events, boolean enabled, Tickets tickets) {
@@ -39,7 +39,7 @@ public final class PlayersApi implements ILuaAPI {
         this.tickets = tickets;
     }
 
-    /** players.enabled no arquivo de configuracao; sem a chave, ligado */
+    /** players.enabled in the config file; without the key, on */
     static boolean enabled(Path file) {
         if (!Files.exists(file)) return true;
         var p = new Properties();
@@ -68,7 +68,7 @@ public final class PlayersApi implements ILuaAPI {
 
     @LuaFunction(mainThread = true)
     public final Object[] near(double radius) {
-        if (enabled && !(radius > 0 && radius <= 32)) return new Object[] {null, "raio entre 0 e 32 blocos"};
+        if (enabled && !(radius > 0 && radius <= 32)) return new Object[] {null, Msg.of("players_radius", "radius between 0 and 32 blocks")};
         return answer(() -> {
             var world = call(system, "getLevel");
             var at = call(system, "getPosition");
@@ -82,41 +82,41 @@ public final class PlayersApi implements ILuaAPI {
                 }
                 if (Math.sqrt(sum) > radius) continue;
                 var p = person(player);
-                p.put("distance", (int) Math.sqrt(sum)); // blocos inteiros: menos do que daria para triangular
+                p.put("distance", (int) Math.sqrt(sum)); // whole blocks: fewer than triangulation would give
                 out.add(p);
             }
             return out;
         });
     }
 
-    /** bilhete para o computador idServidor saber quem esta nesta tela, se for exatamente um jogador */
+    /** ticket for the server computer to learn who is at this screen, when it is exactly one player */
     @LuaFunction(mainThread = true)
     public final Object[] ticket(int server, String challenge) {
         if (!enabled) return new Object[] {null, OFF};
-        if (server < 0) return new Object[] {null, "id do computador servidor inv\u00e1lido"};
-        if (challenge.length() > 64) return new Object[] {null, "desafio com mais de 64 caracteres"};
+        if (server < 0) return new Object[] {null, Msg.of("players_bad_server_id", "invalid server computer id")};
+        if (challenge.length() > 64) return new Object[] {null, Msg.of("players_challenge_too_long", "challenge longer than 64 characters")};
         try {
             var users = atScreen();
             if (users.size() != 1) {
-                return new Object[] {null, users.isEmpty() ? "ningu\u00e9m est\u00e1 com a tela deste computador aberta"
-                        : "h\u00e1 mais de um jogador com a tela deste computador aberta"};
+                return new Object[] {null, users.isEmpty() ? Msg.of("players_nobody", "nobody has this computer's screen open")
+                        : Msg.of("players_more_than_one", "more than one player has this computer's screen open")};
             }
             var p = person(users.get(0));
             var token = tickets.issue(computerId(), server, (String) p.get("uuid"), (String) p.get("name"), challenge);
-            return token == null ? new Object[] {null, "bilhetes pendentes demais; espere um minuto"} : new Object[] {token};
+            return token == null ? new Object[] {null, Msg.of("ticket_limit", "too many pending tickets; wait a minute")} : new Object[] {token};
         } catch (ReflectiveOperationException | RuntimeException e) {
             return new Object[] {null, UNREADABLE};
         }
     }
 
-    /** no computador servidor: troca o bilhete por quem o pediu, uma vez */
+    /** on the server computer: exchanges the ticket for who asked, once */
     @LuaFunction
     public final Object[] redeem(String token) {
         if (!enabled) return new Object[] {null, OFF};
         try {
             var t = tickets.redeem(token, computerId());
-            // a mesma resposta para inexistente, vencido, usado e de outro computador
-            if (t == null) return new Object[] {null, "bilhete inv\u00e1lido ou vencido"};
+            // the same answer for missing, expired, used and another computer's ticket
+            if (t == null) return new Object[] {null, Msg.of("ticket_invalid", "invalid or expired ticket")};
             return new Object[] {Map.of("uuid", t.uuid(), "name", t.name(), "from", t.client(), "challenge", t.challenge())};
         } catch (ReflectiveOperationException | RuntimeException e) {
             return new Object[] {null, UNREADABLE};
@@ -127,7 +127,7 @@ public final class PlayersApi implements ILuaAPI {
         return (int) call(system, "getID");
     }
 
-    /** liga os eventos nexus_player_join, _leave e _using deste computador */
+    /** turns on the nexus_player_join, _leave and _using events of this computer */
     @LuaFunction(mainThread = true)
     public final void watch() {
         if (!enabled) return;
@@ -174,7 +174,7 @@ public final class PlayersApi implements ILuaAPI {
         }
     }
 
-    // para os eventos: uuid -> nome, ou null se a leitura falhou
+    // for the events: uuid -> name, or null if the read failed
     private static Map<String, String> names(Read<List<Object>> read) {
         try {
             Map<String, String> out = new LinkedHashMap<>();
@@ -223,7 +223,7 @@ public final class PlayersApi implements ILuaAPI {
 
     private static Object call(Object target, String name) throws ReflectiveOperationException {
         Method method = target.getClass().getMethod(name);
-        method.trySetAccessible(); // metodo publico de classe nao publica
+        method.trySetAccessible(); // public method of a non-public class
         return method.invoke(target);
     }
 

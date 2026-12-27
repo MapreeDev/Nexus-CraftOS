@@ -120,10 +120,10 @@ public final class PlayersTest {
         var broken = new Screen(system.computer);
         broken.broken = true;
         bia.containerMenu = broken;
-        refused(api.using(), "vers\u00e3o");
+        refused(api.using(), "version");
         bia.containerMenu = new Object();
         var other = new PlayersApi(new Changed(world), (n, a) -> {}, true, new Tickets(() -> 0));
-        refused(other.using(), "vers\u00e3o");
+        refused(other.using(), "version");
         check(names(other.list()).equals("ana bia cid eva"), "list continua sem o computador");
 
         // eventos: so depois do watch, a cada 10 ticks
@@ -194,20 +194,20 @@ public final class PlayersTest {
         var bia = new Player("bia", world, 2);
         server.online.addAll(List.of(ana, bia));
 
-        refused(c.ticket(20, "d"), "ningu\u00e9m");
+        refused(c.ticket(20, "d"), "nobody");
         ana.containerMenu = new Screen(client.computer);
         bia.containerMenu = new Screen(client.computer);
-        refused(c.ticket(20, "d"), "mais de um");
+        refused(c.ticket(20, "d"), "more than one");
         bia.containerMenu = new Object();
-        refused(c.ticket(-1, "d"), "servidor");
+        refused(c.ticket(-1, "d"), "server computer");
         refused(c.ticket(20, "d".repeat(65)), "64");
-        refused(new PlayersApi(new Changed(world), (n, a) -> {}, true, store).ticket(20, "d"), "vers\u00e3o");
+        refused(new PlayersApi(new Changed(world), (n, a) -> {}, true, store).ticket(20, "d"), "version");
 
         var t = token(c.ticket(20, "d".repeat(64)));
         check(t.matches("[0-9a-f]{32}") && !t.equals(token(c.ticket(20, "d"))), "bilhete " + t);
         ana.containerMenu = new Object(); // o bilhete guarda quem era na hora
         var wrong = s.redeem(t);
-        refused(wrong, "inv\u00e1lido");
+        refused(wrong, "invalid");
         check(Arrays.equals(wrong, s.redeem("0".repeat(32))), "o erro revela que o bilhete existe");
         var who = one(h.redeem(t)); // o computador errado nao queimou
         check(who.equals(Map.of("uuid", ana.id.toString(), "name", "ana", "from", 10, "challenge", "d".repeat(64))), who.toString());
@@ -223,7 +223,7 @@ public final class PlayersTest {
 
         // tetos: 4 pendentes por computador, 256 no total
         for (int i = 0; i < Tickets.PER_COMPUTER; i++) token(c.ticket(20, ""));
-        refused(c.ticket(20, ""), "pendentes");
+        refused(c.ticket(20, ""), "pending");
         now[0] += 60_000;
         token(c.ticket(20, "")); // os vencidos nao contam
         var full = new Tickets(() -> 0);

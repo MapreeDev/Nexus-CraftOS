@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Interface que o codigo do Doom chama; o original do doomgeneric nao traz aviso de "versao posterior".
+// The interface the Doom code calls; the original doomgeneric has no "any later version" notice.
 #ifndef NEXUS_DOOMGENERIC_H
 #define NEXUS_DOOMGENERIC_H
 
 #include <stdint.h>
 #include <stdlib.h>
 
-typedef uint8_t pixel_t; // CMAP256: cada ponto e um indice na paleta
+typedef uint8_t pixel_t; // CMAP256: each dot is an index into the palette
 extern pixel_t *DG_ScreenBuffer;
 
 void DG_Init(void);

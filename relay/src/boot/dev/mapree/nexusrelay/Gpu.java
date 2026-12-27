@@ -16,21 +16,21 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * A placa de video (WebGPU). Uma sessao por computador, cada uma num processo (nexus-gpu.jar), aqui ou num
- * relay na maquina da placa (gpu.url). Pedidos do computador (handle), presos a quem abriu:
+ * The video card (WebGPU). One session per computer, each in a process (nexus-gpu.jar), here or in a
+ * relay on the card's machine (gpu.url). Requests from the computer (handle), tied to whoever opened them:
  * <pre>
- * /gpu/open               "chave nome da placa"
- * /gpu/b?k=CHAVE&amp;...      corpo: comandos; resposta: erros, leituras e o quadro (ver GpuHost)
- * /gpu/close?k=CHAVE
+ * /gpu/open               "key card name"
+ * /gpu/b?k=KEY&amp;...      body: commands; reply: errors, reads and the frame (see GpuHost)
+ * /gpu/close?k=KEY
  * </pre>
  */
 public final class Gpu implements AutoCloseable {
     static final int MAX_BODY = 8 << 20;
     private static final Pattern TARGET = Pattern.compile("/gpu/(b|close)\\?k=([0-9a-f]{32})((?:&[a-z]=[0-9a-zx,]*){0,6})");
     private static final int MAX_PENDING = 3, OPEN_TIMEOUT = 20_000;
-    /** rede interna: passou disso, a maquina da placa esta fora, e a pagina precisa saber logo */
+    /** internal network: past this, the card machine is down, and the page needs to know soon */
     private static final int CONNECT_TIMEOUT = 700;
-    private static final String CLOSED = "a sess\u00e3o da placa fechou";
+    private static final String CLOSED = Msg.of("gpu_session_closed", "the card session closed");
 
     private static final class Session {
         long computer, seen;
@@ -45,7 +45,7 @@ public final class Gpu implements AutoCloseable {
     private final long idleMillis;
     private final Map<String, Session> sessions = new LinkedHashMap<>();
     private final SecureRandom random = new SecureRandom();
-    private final Set<Long> remote = ConcurrentHashMap.newKeySet(); // quem abriu uma sessao no outro relay
+    private final Set<Long> remote = ConcurrentHashMap.newKeySet(); // who opened a session on the other relay
     private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("nexus-relay-gpu").factory());
@@ -63,7 +63,7 @@ public final class Gpu implements AutoCloseable {
     }
 
     public CompletableFuture<Reply> handle(long computer, String target, byte[] body) {
-        if (body.length > MAX_BODY) return done(413, "pedido grande demais");
+        if (body.length > MAX_BODY) return done(413, Msg.of("request_too_big", "request too big"));
         if (config.url().isEmpty()) return local(computer, target, body);
         if (target.equals("/gpu/open")) remote.add(computer);
         return forward(computer, target, body);
@@ -76,38 +76,38 @@ public final class Gpu implements AutoCloseable {
             return done(200, "ok");
         }
         var m = TARGET.matcher(target);
-        if (!m.matches()) return done(target.matches("(?s)/gpu/(b|close)\\b.*") ? 400 : 404, "pedido inv\u00e1lido");
+        if (!m.matches()) return done(target.matches("(?s)/gpu/(b|close)\\b.*") ? 400 : 404, Msg.of("invalid_request", "invalid request"));
         var s = sessions.get(m.group(2));
         if (s == null || s.computer != computer) return done(404, CLOSED);
         s.seen = System.currentTimeMillis();
         if (m.group(1).equals("close")) {
-            close(s, "o programa saiu");
+            close(s, "the program left");
             return done(200, "ok");
         }
         if (s.open && !s.child.running()) {
-            close(s, "o processo saiu");
+            close(s, "the process left");
             return done(410, CLOSED);
         }
-        if (s.pending >= MAX_PENDING) return done(429, "pedidos demais");
+        if (s.pending >= MAX_PENDING) return done(429, Msg.of("too_many_requests", "too many requests"));
         return ask(s, "/b?" + m.group(3).replaceFirst("^&", ""), body, config.timeout()).thenApply(r -> {
             synchronized (this) {
-                if (r.status() == 410 || r.status() == 502) close(s, "a placa parou");
+                if (r.status() == 410 || r.status() == 502) close(s, "the card stopped");
             }
             return r;
         });
     }
 
-    /** um pedido ao processo, com teto de tempo: se estourar, o processo morre */
+    /** a request to the process, with a time limit: if it runs over, the process dies */
     private CompletableFuture<Reply> ask(Session s, String path, byte[] body, int millis) {
         s.pending++;
         var child = s.child;
-        // quem chama e a thread de um computador: nem iniciar o processo nem escrever nele pode segura-la
+        // the caller is a computer's thread: neither starting the process nor writing to it may block it
         return CompletableFuture.supplyAsync(() -> child.request(path, body), workers).thenCompose(f -> f).orTimeout(millis, TimeUnit.MILLISECONDS).exceptionally(e -> {
             child.kill();
             synchronized (this) {
-                close(s, "travou");
+                close(s, "stalled");
             }
-            return Reply.text(410, "a placa demorou demais: sess\u00e3o encerrada");
+            return Reply.text(410, Msg.of("gpu_timeout", "the card took too long: session closed"));
         }).thenApply(r -> {
             synchronized (this) {
                 s.pending--;
@@ -118,12 +118,12 @@ public final class Gpu implements AutoCloseable {
     }
 
     private CompletableFuture<Reply> open(long computer) {
-        if (!config.enabled()) return done(403, "WebGPU desligado no servidor (gpu.enabled em config/nexus-relay.properties)");
+        if (!config.enabled()) return done(403, Msg.of("gpu_disabled", "WebGPU is off on the server (gpu.enabled in config/nexus-relay.properties)"));
         if (config.jar().isEmpty() || !Files.isRegularFile(Path.of(config.jar()))) {
-            return done(502, "falta o nexus-gpu.jar: aponte gpu.jar em config/nexus-relay.properties");
+            return done(502, Msg.of("gpu_jar_missing", "nexus-gpu.jar is missing: set gpu.jar in config/nexus-relay.properties"));
         }
         closeLocal(computer);
-        if (sessions.size() >= config.sessions()) return done(429, "a placa j\u00e1 est\u00e1 em uso (limite de " + config.sessions() + " sess\u00f5es)");
+        if (sessions.size() >= config.sessions()) return done(429, Msg.of("gpu_busy", "the card is already in use (limit of {n} sessions)", "n", config.sessions()));
         var s = new Session();
         s.computer = computer;
         s.seen = System.currentTimeMillis();
@@ -133,23 +133,23 @@ public final class Gpu implements AutoCloseable {
         s.child = new Child(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Xmx" + config.heap() + "m", "-Xss512k", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1",
                 "-XX:ReservedCodeCacheSize=32m", "-Djava.awt.headless=true",
-                "--enable-native-access=ALL-UNNAMED", "-jar", config.jar(), "" + config.memory()), Long.MAX_VALUE / 2, "processo da placa");
+                "--enable-native-access=ALL-UNNAMED", "-jar", config.jar(), "" + config.memory()), Long.MAX_VALUE / 2, Msg.of("card_process", "card process"));
         sessions.put(s.key, s);
-        log.accept("nexus-relay: computador " + computer + " abriu a placa");
+        log.accept("nexus-relay: computer " + computer + " opened the card");
         return ask(s, "/ok", new byte[0], OPEN_TIMEOUT).thenApply(r -> {
             synchronized (this) {
                 if (r.status() == 200 && sessions.containsKey(s.key)) {
                     s.open = true;
                     return Reply.text(200, s.key + " " + new String(r.body(), StandardCharsets.UTF_8));
                 }
-                close(s, "n\u00e3o abriu");
+                close(s, "did not open");
                 var why = new String(r.body(), StandardCharsets.UTF_8);
-                return Reply.text(502, "a placa n\u00e3o abriu: " + why);
+                return Reply.text(502, Msg.of("gpu_open_failed", "the card did not open: {why}", "why", why));
             }
         });
     }
 
-    /** gpu.url: o mesmo pedido no relay da placa, com o segredo e o id do computador */
+    /** gpu.url: the same request to the card's relay, with the secret and the computer's id */
     private CompletableFuture<Reply> forward(long computer, String target, byte[] body) {
         var url = config.url() + target + (target.contains("?") ? "&" : "?") + "id=" + computer;
         return CompletableFuture.supplyAsync(() -> {
@@ -170,33 +170,33 @@ public final class Gpu implements AutoCloseable {
                     return new Reply(status, in == null ? new byte[0] : in.readNBytes(16 << 20), "application/octet-stream");
                 }
             } catch (IOException | IllegalArgumentException e) {
-                // sem o endereco na mensagem: ela vai ate o computador
-                log.accept("nexus-relay: a m\u00e1quina da placa n\u00e3o respondeu: " + e.getClass().getSimpleName());
-                return Reply.text(502, "a m\u00e1quina da placa n\u00e3o respondeu");
+                // no address in the message: it goes on to the computer
+                log.accept("nexus-relay: the card machine did not answer: " + e.getClass().getSimpleName());
+                return Reply.text(502, Msg.of("gpu_host_no_reply", "the card machine did not answer"));
             }
         }, workers);
     }
 
-    /** o computador foi desligado */
+    /** the computer was turned off */
     public void closeComputer(long computer) {
         if (config.url().isEmpty()) closeLocal(computer);
         else if (remote.remove(computer)) forward(computer, "/gpu/drop", new byte[0]);
     }
 
     private synchronized void closeLocal(long computer) {
-        for (var s : List.copyOf(sessions.values())) if (s.computer == computer) close(s, "computador desligado ou sess\u00e3o nova");
+        for (var s : List.copyOf(sessions.values())) if (s.computer == computer) close(s, "computer turned off or new session");
     }
 
     private synchronized void close(Session s, String why) {
         if (!sessions.remove(s.key, s)) return;
-        log.accept("nexus-relay: computador " + s.computer + " fechou a placa (" + why + ")");
-        workers.execute(s.child::close); // fechar espera o processo sair
+        log.accept("nexus-relay: computer " + s.computer + " closed the card (" + why + ")");
+        workers.execute(s.child::close); // closing waits for the process to exit
     }
 
     private synchronized void reap() {
         long limit = System.currentTimeMillis() - idleMillis;
         for (var s : List.copyOf(sessions.values())) {
-            if (s.open && s.pending == 0 && s.seen < limit) close(s, "o computador parou de pedir");
+            if (s.open && s.pending == 0 && s.seen < limit) close(s, "the computer stopped asking");
         }
     }
 
@@ -207,15 +207,15 @@ public final class Gpu implements AutoCloseable {
     @Override
     public void close() {
         synchronized (this) {
-            for (var s : List.copyOf(sessions.values())) close(s, "relay encerrado");
+            for (var s : List.copyOf(sessions.values())) close(s, "relay stopped");
         }
         timer.shutdownNow();
-        workers.close(); // o processo da placa nao sai antes dos filhos
+        workers.close(); // the card process does not exit before its children
     }
 
     /**
-     * O pedido por HTTP, na porta do relay. Com gpu.token, so quem o tem (o mod de outro servidor); sem ele, so
-     * esta maquina. O id e o que o pedido declara.
+     * The request over HTTP, on the relay port. With gpu.token, only whoever has it (the mod of another server); without it, only
+     * this machine. The id is what the request declares.
      */
     public void control(HttpExchange x) throws IOException {
         var given = String.valueOf(x.getRequestHeaders().getFirst("Authorization"));
@@ -224,22 +224,22 @@ public final class Gpu implements AutoCloseable {
         var u = x.getRequestURI();
         var query = String.valueOf(u.getRawQuery());
         var id = Pattern.compile("(?:^|&)id=(\\d{1,9})(?:&|$)").matcher(query);
-        // id e n sao do transporte; o resto e o pedido
+        // id and n belong to the transport; the rest is the request
         var rest = query.equals("null") ? "" : String.join("&", Arrays.stream(query.split("&"))
                 .filter(p -> !p.startsWith("id=") && !p.startsWith("n=")).toList());
         CompletableFuture<Reply> answer;
-        if (!allowed) answer = done(403, "sem permiss\u00e3o");
-        else if (!id.find()) answer = done(400, "falta o id");
+        if (!allowed) answer = done(403, Msg.of("gpu_forbidden", "no permission"));
+        else if (!id.find()) answer = done(400, Msg.of("missing_id", "missing id"));
         else answer = handle(Long.parseLong(id.group(1)), u.getRawPath() + (rest.isEmpty() ? "" : "?" + rest),
                 x.getRequestBody().readNBytes(MAX_BODY + 1));
-        // responde depois, sem prender uma thread enquanto a placa trabalha
+        // reply later, without holding a thread while the card works
         answer.thenAcceptAsync(r -> {
             try (x) {
                 x.getResponseHeaders().set("Content-Type", "application/octet-stream");
                 x.sendResponseHeaders(r.status(), r.body().length == 0 ? -1 : r.body().length);
                 x.getResponseBody().write(r.body());
             } catch (IOException ignored) {
-                // o computador desistiu
+                // the computer gave up
             }
         }, workers);
     }

@@ -4,12 +4,12 @@ import java.io.ByteArrayOutputStream;
 import java.util.*;
 
 /**
- * O que um computador tem na tela: cada quadro vira letras nas 16 cores e so o que mudou e mandado
- * (o Doom e o WebGPU). Por tamanho: 1 byte (1: vem a paleta), 48 bytes de paleta, 1 byte de linhas e por
- * linha: y, x, n, texto, frente, fundo.
+ * What a computer has on its screen: each frame becomes letters in the 16 colors, and only what changed is sent
+ * (Doom and WebGPU). Per size: 1 byte (1: the palette follows), 48 bytes of palette, 1 byte of rows, and per row:
+ * y, x, n, text, foreground, background.
  */
 final class Screen {
-    /** o que o computador tem na tela, por tamanho pedido */
+    /** what the computer has on its screen, per requested size */
     private static final class Sent {
         int w, h;
         /** a text goes over this one: its cells are sent again when the text changes */
@@ -21,22 +21,22 @@ final class Screen {
     private static final int WHITE = 14;
 
     private final List<Sent> sent = new ArrayList<>();
-    /** as cores que a paleta tem de ter, depois das do quadro */
+    /** the colors the palette must have, after the frame's own */
     private final byte[] fixed;
     private byte[] palette, target;
-    private double fit; // erro das cores quando foram escolhidas
+    private double fit; // color error when they were chosen
     private int age;
 
     Screen() {
         this(new byte[0]);
     }
 
-    /** fixed: cores {r, g, b, ...} que ocupam as ultimas posicoes (o que a pagina em volta usa) */
+    /** fixed: colors {r, g, b, ...} that take the last slots (what the page around uses) */
     Screen(byte[] fixed) {
         this.fixed = fixed;
     }
 
-    /** tamanhos diferentes dos do pedido anterior: recomeca */
+    /** sizes different from the previous request: start over */
     boolean resize(int[][] sizes) {
         boolean same = sizes.length == sent.size();
         for (int i = 0; same && i < sizes.length; i++) {
@@ -66,8 +66,8 @@ final class Screen {
 
     /**
      * text: one color is kept white for the text written over the picture.
-     * dots[i]: o quadro em (w*2) x (h*3) pontos RGB do tamanho i (os de {@link #resize}); cut: as cores
-     * mudaram de uma vez (nada de transicao). Devolve se ha novidade.
+     * dots[i]: the frame at (w*2) x (h*3) RGB dots for size i (the ones from {@link #resize}); cut: the colors
+     * changed at once (no transition). Returns whether anything is new.
      */
     boolean encode(byte[][] dots, boolean full, boolean cut, boolean text, ByteArrayOutputStream body) {
         var before = palette == null ? null : palette.clone();
@@ -107,7 +107,7 @@ final class Screen {
         return news;
     }
 
-    /** um quadro RGB de sw x sh reduzido (media da area) para w x h pontos */
+    /** an RGB frame of sw x sh reduced (area average) to w x h dots */
     static byte[] dots(byte[] rgb, int sw, int sh, int w, int h) {
         var out = new byte[w * h * 3];
         for (int y = 0; y < h; y++) {
@@ -131,8 +131,8 @@ final class Screen {
     }
 
     /**
-     * As 16 cores. Cena nova (ou a paleta do jogo mudando): na hora, senao o quadro sai nas cores erradas.
-     * Deriva pequena: conferida de vez em quando e levada aos poucos, para a tela nao piscar.
+     * The 16 colors. A new scene (or the game palette changing) is chosen at once, otherwise the frame comes out in the wrong colors.
+     * Small drift: checked now and then and applied gradually, so the screen does not flicker.
      */
     private void choose(byte[] rgb, boolean changed, boolean text) {
         double now = palette == null || changed ? 0 : error(rgb, target);
@@ -155,11 +155,11 @@ final class Screen {
     }
 
     /**
-     * 15 cores da cena mais o preto (barras, contornos), ou 16 menos as fixas. Cada cor pesa a raiz de quanto
-     * aparece: senao o fundo leva quase todas e o detalhe pequeno (texto do menu, inimigo, item) some.
+     * 15 scene colors plus black (bars, outlines), or 16 minus the fixed ones. Each color weighs the root of how much
+     * it appears: otherwise the background takes almost all and small detail (menu text, enemy, item) disappears.
      */
     private byte[] sixteen(byte[] rgb, boolean text) {
-        var found = new TreeMap<Integer, int[]>(); // cor em 15 bits -> {r, g, b, quantos}
+        var found = new TreeMap<Integer, int[]>(); // color in 15 bits -> {r, g, b, count}
         for (int at = 0; at < rgb.length; at += 3) {
             int r = rgb[at] & 255, g = rgb[at + 1] & 255, b = rgb[at + 2] & 255;
             var sum = found.computeIfAbsent((r >> 3) << 10 | (g >> 3) << 5 | b >> 3, k -> new int[4]);
@@ -178,7 +178,7 @@ final class Screen {
         return out;
     }
 
-    /** distancia media ate a cor mais proxima, numa amostra */
+    /** average distance to the nearest color, over a sample */
     private static double error(byte[] rgb, byte[] pal) {
         double sum = 0;
         int n = 0;

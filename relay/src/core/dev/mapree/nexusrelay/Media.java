@@ -19,8 +19,8 @@ import static org.bytedeco.ffmpeg.global.swresample.*;
 import static org.bytedeco.ffmpeg.global.swscale.*;
 
 /**
- * Uma entrada do FFmpeg: entrega video em RGB a 20 quadros/s (um byte[] por
- * tamanho de tela) e/ou audio PCM u8 mono 48 kHz. Sem arquivo intermediario.
+ * An FFmpeg input: delivers video as RGB at 20 frames/s (one byte[] per
+ * screen size) and/or PCM u8 mono 48 kHz audio. No intermediate file.
  */
 final class Media implements AutoCloseable {
     static final int FPS = 20, RATE = 48000;
@@ -40,21 +40,21 @@ final class Media implements AutoCloseable {
     private double base;
     private final Source source;
     private AVIOContext io;
-    private LongPointer handle; // a chave desta entrada nos callbacks
-    private IOException broken; // o erro da fonte explica melhor que o do FFmpeg
-    private AVFrame held; // ultimo quadro, ainda nao emitido ate o proximo chegar
-    private long next;    // proximo quadro de saida
+    private LongPointer handle; // this input's key in the callbacks
+    private IOException broken; // the source's error explains better than FFmpeg's
+    private AVFrame held; // last frame, not emitted until the next one arrives
+    private long next;    // next output frame
 
     static {
         av_log_set_level(AV_LOG_ERROR);
     }
 
-    /** sizes: {largura, altura} em celulas; vazio = sem video. Arquivo ou um endereco que o proprio relay escolheu (YouTube). */
+    /** sizes: {width, height} in cells; empty = no video. A file, or an address the relay chose itself (YouTube). */
     Media(String url, int[][] sizes, boolean wantAudio, double start, String userAgent) throws IOException {
         this(url, null, sizes, wantAudio, start, userAgent);
     }
 
-    /** endereco vindo do jogador: o FFmpeg so le o que a fonte entrega */
+    /** address from the player: FFmpeg only reads what the source delivers */
     Media(Source source, int[][] sizes, boolean wantAudio, double start, String userAgent) throws IOException {
         this(null, source, sizes, wantAudio, start, userAgent);
     }
@@ -66,8 +66,8 @@ final class Media implements AutoCloseable {
         var options = new AVDictionary(null);
         if (source != null) {
             custom();
-            // nada de abrir outro endereco, e nada de formato que aponte para outro (listas, concat, sdp...)
-            av_dict_set(options, "protocol_whitelist", "nenhum", 0);
+            // no opening another address, and no format that points to another (playlists, concat, sdp...)
+            av_dict_set(options, "protocol_whitelist", "none", 0);
             av_dict_set(options, "format_whitelist", "mov,matroska,mpegts,mpeg,aac,mp3,flv,avi,ogg,wav", 0);
         } else if (url.startsWith("http")) {
             av_dict_set(options, "protocol_whitelist", "http,https,tcp,tls,crypto", 0);
@@ -78,11 +78,11 @@ final class Media implements AutoCloseable {
             if (userAgent != null) av_dict_set(options, "user_agent", userAgent, 0);
         }
         try {
-            check(avformat_open_input(fmt, url, null, options), "abrir");
-            check(avformat_find_stream_info(fmt, (PointerPointer<?>) null), "ler");
+            check(avformat_open_input(fmt, url, null, options));
+            check(avformat_find_stream_info(fmt, (PointerPointer<?>) null));
             if (sizes.length > 0) {
                 vi = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, (AVCodec) null, 0);
-                check(vi, "achar o v\u00eddeo");
+                check(vi);
                 vdec = decoder(vi);
             }
             if (wantAudio) {
@@ -100,7 +100,7 @@ final class Media implements AutoCloseable {
         }
     }
 
-    // o JavaCPP so tem uns poucos ponteiros de funcao por classe: um de cada para todas as entradas
+    // JavaCPP only has a few function pointers per class: one of each, shared by all inputs
     private static final Map<Long, Media> OPEN = new ConcurrentHashMap<>();
     private static final AtomicLong HANDLES = new AtomicLong();
     private static final Read_packet_Pointer_BytePointer_int READ = new Read_packet_Pointer_BytePointer_int() {
@@ -117,7 +117,7 @@ final class Media implements AutoCloseable {
             if (media == null) return AVERROR_EIO();
             try {
                 if ((whence & AVSEEK_SIZE) != 0) return media.source.size();
-                return media.source.seek(offset); // o avio so pede posicoes absolutas
+                return media.source.seek(offset); // AVIO only asks for absolute positions
             } catch (IOException e) {
                 media.broken = e;
                 return AVERROR_EIO();
@@ -135,7 +135,7 @@ final class Media implements AutoCloseable {
         } catch (IOException e) {
             broken = e;
         } catch (RuntimeException e) {
-            broken = new IOException("Falha ao ler o v\u00eddeo");
+            broken = new IOException(Msg.of("video_read_failed", "Could not read the video"));
         }
         return AVERROR_EIO();
     }
@@ -149,12 +149,12 @@ final class Media implements AutoCloseable {
         fmt.flags(fmt.flags() | AVFormatContext.AVFMT_FLAG_CUSTOM_IO);
     }
 
-    /** confere que da para tocar (tem video, sem DRM, tamanho razoavel) e devolve a duracao em segundos */
+    /** checks it can play (has video, no DRM, reasonable size) and returns the duration in seconds */
     int check() throws IOException {
         int stream = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, (AVCodec) null, 0);
-        if (stream < 0) throw new IOException("O endere\u00e7o n\u00e3o tem v\u00eddeo");
+        if (stream < 0) throw new IOException(Msg.of("no_video_stream", "The address has no video"));
         var par = fmt.streams(stream).codecpar();
-        if ((long) par.width() * par.height() > 1920 * 1088) throw new IOException("V\u00eddeo grande demais (acima de 1080p)");
+        if ((long) par.width() * par.height() > 1920 * 1088) throw new IOException(Msg.of("video_above_1080p", "The video is too big (above 1080p)"));
         for (int i = 0; i < 30 && av_read_frame(fmt, packet) >= 0; i++) {
             boolean locked = av_packet_get_side_data(packet, AV_PKT_DATA_ENCRYPTION_INFO, (SizeTPointer) null) != null;
             av_packet_unref(packet);
@@ -164,25 +164,25 @@ final class Media implements AutoCloseable {
         return fmt.duration() > 0 ? (int) Math.round(fmt.duration() / (double) AV_TIME_BASE) : 0;
     }
 
-    private static void check(int code, String what) throws IOException {
+    private static void check(int code) throws IOException {
         if (code >= 0) return;
         byte[] msg = new byte[128];
         av_strerror(code, msg, msg.length);
-        throw new IOException("N\u00e3o consegui " + what + " o v\u00eddeo (" + new String(msg).trim() + ")");
+        throw new IOException(Msg.of("video_failed", "Could not play the video ({err})", "err", new String(msg).trim()));
     }
 
     private AVCodecContext decoder(int stream) throws IOException {
         var par = fmt.streams(stream).codecpar();
         var codec = avcodec_find_decoder(par.codec_id());
-        if (codec == null) throw new IOException("Formato de v\u00eddeo sem decodificador");
+        if (codec == null) throw new IOException(Msg.of("no_decoder", "This video format has no decoder"));
         var ctx = avcodec_alloc_context3(codec);
-        check(avcodec_parameters_to_context(ctx, par), "preparar");
+        check(avcodec_parameters_to_context(ctx, par));
         ctx.thread_count(2);
-        check(avcodec_open2(ctx, codec, (AVDictionary) null), "decodificar");
+        check(avcodec_open2(ctx, codec, (AVDictionary) null));
         return ctx;
     }
 
-    /** le um pacote; no fim esvazia os decodificadores e marca eof */
+    /** reads one packet; at the end it flushes the decoders and marks eof */
     void pump() throws IOException {
         if (eof) return;
         if (av_read_frame(fmt, packet) < 0) {
@@ -199,7 +199,7 @@ final class Media implements AutoCloseable {
     }
 
     private void decode(AVCodecContext ctx, AVPacket p, boolean video) throws IOException {
-        if (avcodec_send_packet(ctx, p) < 0) return; // pacote estragado: pula
+        if (avcodec_send_packet(ctx, p) < 0) return; // broken packet: skip it
         while (avcodec_receive_frame(ctx, frame) >= 0) {
             long pts = frame.best_effort_timestamp();
             double t = pts == AV_NOPTS_VALUE ? -1 : pts * av_q2d(fmt.streams(video ? vi : ai).time_base()) - base;
@@ -209,11 +209,11 @@ final class Media implements AutoCloseable {
         }
     }
 
-    // como o filtro fps: cada quadro de saida e o ultimo de entrada ate aquele instante
+    // like the fps filter: each output frame is the last input frame up to that instant
     private void video(double t) throws IOException {
         if (t < -0.5 / FPS) return;
         long slot = Math.round(t * FPS);
-        // o relogio do arquivo pulou (descontinuidade do HLS): segue de onde a saida esta
+        // the file's clock jumped (HLS discontinuity): carry on from where the output is
         if (held != null && (slot < next - FPS / 2 || slot > next + 5 * FPS)) {
             base += (slot - next - 1) / (double) FPS;
             slot = next + 1;
@@ -230,13 +230,13 @@ final class Media implements AutoCloseable {
         next++;
     }
 
-    // reduz por area, mantendo a proporcao, com bordas pretas
+    // scale down by area, keeping the aspect ratio, with black borders
     private byte[] scale(int i) throws IOException {
         int ow = sizes[i][0] * 2, oh = sizes[i][1] * 3, iw = held.width(), ih = held.height();
         int w = (int) Math.max(1, Math.min(ow, Math.round((double) oh * iw / ih)));
         int h = (int) Math.max(1, Math.min(oh, Math.round((double) ow * ih / iw)));
         sws[i] = sws_getCachedContext(sws[i], iw, ih, held.format(), w, h, AV_PIX_FMT_RGB24, SWS_AREA, null, null, (double[]) null);
-        if (sws[i] == null) throw new IOException("N\u00e3o consegui redimensionar o v\u00eddeo");
+        if (sws[i] == null) throw new IOException(Msg.of("resize_failed", "Could not resize the video"));
         if (held.colorspace() == AVCOL_SPC_BT709) {
             sws_setColorspaceDetails(sws[i], sws_getCoefficients(SWS_CS_ITU709), held.color_range() == AVCOL_RANGE_JPEG ? 1 : 0,
                     sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
@@ -263,8 +263,8 @@ final class Media implements AutoCloseable {
             var mono = new AVChannelLayout();
             av_channel_layout_default(mono, 1);
             swr = new SwrContext(null);
-            check(swr_alloc_set_opts2(swr, mono, AV_SAMPLE_FMT_U8, RATE, frame.ch_layout(), frame.format(), frame.sample_rate(), 0, null), "converter o som d");
-            check(swr_init(swr), "converter o som d");
+            check(swr_alloc_set_opts2(swr, mono, AV_SAMPLE_FMT_U8, RATE, frame.ch_layout(), frame.format(), frame.sample_rate(), 0, null));
+            check(swr_init(swr));
         }
         int room = swr_get_out_samples(swr, n);
         var buffer = new BytePointer((long) room);
@@ -273,7 +273,7 @@ final class Media implements AutoCloseable {
         if (got > 0) {
             byte[] pcm = new byte[got];
             buffer.get(pcm);
-            int skip = t < 0 && t > -1 ? (int) Math.min(got, -t * RATE) : 0; // antes do ponto pedido
+            int skip = t < 0 && t > -1 ? (int) Math.min(got, -t * RATE) : 0; // before the requested point
             audio.write(pcm, skip, got - skip);
         }
         buffer.close();
@@ -302,12 +302,12 @@ final class Media implements AutoCloseable {
             try {
                 source.close();
             } catch (IOException e) {
-                // ja estamos fechando
+                // already closing
             }
         }
     }
 
-    /** fila de bytes */
+    /** byte queue */
     static final class Pcm {
         private byte[] data = new byte[1 << 17];
         private int size;

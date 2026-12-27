@@ -9,7 +9,7 @@ import javax.imageio.ImageIO;
 
 import dev.mapree.nexusrelay.Wire.Ref;
 
-/** O processo da placa de verdade (precisa de Vulkan): java GpuTest nexus-gpu.jar */
+/** The real board process (needs Vulkan): java GpuTest nexus-gpu.jar */
 final class GpuTest {
     private static final int CANVAS = 1;
     private static Process process;
@@ -19,8 +19,8 @@ final class GpuTest {
     public static void main(String[] args) throws Exception {
         start(args[0]);
         var name = new String(send("/ok", new byte[0]).body(), StandardCharsets.UTF_8);
-        check(!name.isEmpty(), "nome da placa");
-        System.out.println("placa: " + name);
+        check(!name.isEmpty(), "card name");
+        System.out.println("card: " + name);
         triangle();
         compute();
         texture();
@@ -44,15 +44,15 @@ final class GpuTest {
         out.flush();
         var head = new StringBuilder();
         for (int c = from.read(); c != '\n'; c = from.read()) {
-            check(c >= 0, "o processo morreu");
+            check(c >= 0, "the process died");
             head.append((char) c);
         }
         var h = head.toString().split(" ");
-        check(Integer.parseInt(h[0]) == seq, "numero");
+        check(Integer.parseInt(h[0]) == seq, "number");
         return new Reply(Integer.parseInt(h[1]), from.readNBytes(Integer.parseInt(h[2])), "");
     }
 
-    /** resposta de um /b: erros, leituras e o que sobrou (o quadro) */
+    /** reply of a /b: errors, reads and what is left (the frame) */
     record Answer(List<?> errors, Map<Integer, byte[]> reads, byte[] frame) {}
 
     static Answer batch(String query, Object... commands) throws Exception {
@@ -79,9 +79,9 @@ final class GpuTest {
         return out;
     }
 
-    /** um quadro inteiro (um tamanho): a cor do ponto de cima a esquerda de cada letra */
+    /** a whole frame (one size): the color of the top-left dot of each letter */
     static int[][] dots(byte[] frame, int w, int h) {
-        check(frame[0] == 1, "o primeiro quadro traz a paleta");
+        check(frame[0] == 1, "the first frame carries the palette");
         var palette = Arrays.copyOfRange(frame, 1, 49);
         int rows = frame[49] & 255, at = 50;
         var out = new int[h][w];
@@ -95,7 +95,7 @@ final class GpuTest {
             }
             at += 3 * n;
         }
-        check(at == frame.length, "sobrou quadro");
+        check(at == frame.length, "frame left over");
         return out;
     }
 
@@ -124,13 +124,13 @@ final class GpuTest {
                         "fragment", m("module", new Ref(2), "targets", c(m("format", "bgra8unorm"))))),
                 c("view", 4, new Ref(CANVAS), null),
                 c("submit", c(c(pass(new Ref(4), c(c("pipeline", new Ref(3)), c("draw", 3)))))));
-        check(a.errors.isEmpty(), "erros: " + a.errors);
+        check(a.errors.isEmpty(), "errors: " + a.errors);
         var d = dots(a.frame, 20, 10);
-        check(near(d[6][10], 0xFF0000), "o meio e vermelho: " + Integer.toHexString(d[6][10]));
-        check(near(d[0][0], 0x0000FF), "o canto e azul: " + Integer.toHexString(d[0][0]));
-        // o mesmo quadro de novo: nada mudou
+        check(near(d[6][10], 0xFF0000), "the middle is red: " + Integer.toHexString(d[6][10]));
+        check(near(d[0][0], 0x0000FF), "the corner is blue: " + Integer.toHexString(d[0][0]));
+        // the same frame again: nothing changed
         var same = batch("&s=20x10");
-        check(same.frame.length == 2 && same.frame[0] == 0 && same.frame[1] == 0, "sem mudanca: " + same.frame.length);
+        check(same.frame.length == 2 && same.frame[0] == 0 && same.frame[1] == 0, "no change: " + same.frame.length);
     }
 
     static final String DOUBLE = """
@@ -154,7 +154,7 @@ final class GpuTest {
                 c("submit", c(c(c("cp", c(c("pipeline", new Ref(13)), c("group", 0, new Ref(15)), c("dispatch", 1))),
                         c("b2b", new Ref(10), 0, new Ref(11), 0, 16)))),
                 c("read", new Ref(11), 0, 16, 7));
-        check(a.errors.isEmpty(), "erros: " + a.errors);
+        check(a.errors.isEmpty(), "errors: " + a.errors);
         var out = java.nio.ByteBuffer.wrap(a.reads.get(7)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         check(out.getFloat(0) == 2 && out.getFloat(12) == 8, "compute: " + out.getFloat(0) + " " + out.getFloat(12));
     }
@@ -183,45 +183,45 @@ final class GpuTest {
                 c("view", 25, new Ref(20), null),
                 c("group", 26, m("layout", new Ref(24), "entries", c(m("binding", 0, "resource", new Ref(21)), m("binding", 1, "resource", new Ref(25))))),
                 c("submit", c(c(pass(new Ref(4), c(c("pipeline", new Ref(23)), c("group", 0, new Ref(26)), c("draw", 3)))))));
-        check(a.errors.isEmpty(), "erros: " + a.errors);
+        check(a.errors.isEmpty(), "errors: " + a.errors);
         var d = dots(a.frame, 10, 5);
-        check(near(d[2][5], 0x00FF00), "a textura e verde: " + Integer.toHexString(d[2][5]));
+        check(near(d[2][5], 0x00FF00), "the texture is green: " + Integer.toHexString(d[2][5]));
     }
 
     static void errors() throws Exception {
         var a = batch("", c("shader", 30, "isto nao e wgsl"));
-        check(a.errors.size() >= 1 && a.errors.getFirst().toString().length() > 20, "erro de shader: " + a.errors);
-        // o tipo do objeto e conferido: um buffer no lugar de um pipeline
+        check(a.errors.size() >= 1 && a.errors.getFirst().toString().length() > 20, "shader error: " + a.errors);
+        // the object type is checked: a buffer in place of a pipeline
         a = batch("", c("submit", c(c(pass(new Ref(4), c(c("pipeline", new Ref(10))))))));
-        check(a.errors.toString().contains("objeto"), "tipo errado: " + a.errors);
-        // o Lua manda o conteudo ausente como null
+        check(a.errors.toString().contains("object"), "wrong type: " + a.errors);
+        // Lua sends missing content as null
         a = batch("", c("buffer", 40, m("size", 16, "usage", 8), null));
-        check(a.errors.isEmpty(), "buffer sem conteudo: " + a.errors);
+        check(a.errors.isEmpty(), "buffer without content: " + a.errors);
         // an empty binding takes the WebGPU defaults; wgpu-native aborts the process on an undefined one
         a = batch("", c("bgl", 141, m("entries", c(m("binding", 0, "visibility", 2, "texture", m()),
                 m("binding", 1, "visibility", 2, "sampler", m()), m("binding", 2, "visibility", 2, "buffer", m())))));
         check(a.errors.isEmpty(), "default bindings: " + a.errors);
         a = batch("", c("write", new Ref(999), 0, new byte[4]), c("lixo"), c("buffer"), c("buffer", 31, m("size", -1, "usage", 8)));
-        check(a.errors.size() >= 3, "comandos ruins: " + a.errors);
-        // validacao da placa (uso errado) volta como texto, e o processo continua
+        check(a.errors.size() >= 3, "bad commands: " + a.errors);
+        // a board validation error (wrong use) comes back as text, and the process goes on
         a = batch("", c("buffer", 32, m("size", 16, "usage", 0x20)), c("write", new Ref(32), 0, new byte[4]));
-        check(!a.errors.isEmpty(), "writeBuffer sem COPY_DST");
+        check(!a.errors.isEmpty(), "writeBuffer without COPY_DST");
         a = batch("", c("submit", c(c(c("b2b", new Ref(10), 0, new Ref(10), 0, 16)))));
-        check(!a.errors.isEmpty(), "copia para o mesmo buffer");
-        check(send("/b", new byte[] {'a', 9, 0, 0, 0}).status() == 400, "corpo quebrado");
-        check(send("/b?s=999x999", new byte[0]).status() == 400, "tamanho absurdo");
-        check(send("/ok", new byte[0]).status() == 200, "segue vivo");
+        check(!a.errors.isEmpty(), "copy to the same buffer");
+        check(send("/b", new byte[] {'a', 9, 0, 0, 0}).status() == 400, "broken body");
+        check(send("/b?s=999x999", new byte[0]).status() == 400, "absurd size");
+        check(send("/ok", new byte[0]).status() == 200, "still alive");
     }
 
     static void limits() throws Exception {
         var a = batch("", c("buffer", 40, m("size", 1 << 30, "usage", 8)));
-        check(a.errors.toString().contains("grande"), "buffer de 1 GB: " + a.errors);
+        check(a.errors.toString().contains("too big"), "buffer of 1 GB: " + a.errors);
         a = batch("", c("texture", 41, m("size", c(4096, 4096, 16), "format", "rgba8unorm", "usage", 4)));
-        check(a.errors.toString().contains("mem"), "teto de memoria: " + a.errors);
+        check(a.errors.toString().contains("mem"), "memory limit: " + a.errors);
         a = batch("", c("canvas", 42, 4000, 4000, "rgba8unorm"));
-        check(!a.errors.isEmpty(), "canvas enorme");
+        check(!a.errors.isEmpty(), "huge canvas");
         a = batch("", c("submit", c(c(pass(new Ref(4), c(c("pipeline", new Ref(3)), c("draw", 1e9)))))));
-        check(a.errors.toString().contains("grande"), "draw enorme: " + a.errors);
+        check(a.errors.toString().contains("too big"), "huge draw: " + a.errors);
     }
 
     static void timing() throws Exception {
@@ -229,7 +229,7 @@ final class GpuTest {
         var view = c("view", 200, new Ref(101), null);
         var draw = c("submit", c(c(pass(new Ref(200), c(c("pipeline", new Ref(3)), c("draw", 3))))));
         var r = send("/b?c=101&s=104x52,39x19&f=1", Wire.encode(c(view, draw)));
-        check(r.status() == 200, "quadro 640x480");
+        check(r.status() == 200, "frame 640x480");
         long best = Long.MAX_VALUE, bytes = 0;
         for (int i = 0; i < 30; i++) {
             long t = System.nanoTime();
@@ -237,7 +237,7 @@ final class GpuTest {
             best = Math.min(best, System.nanoTime() - t);
             bytes = r.body().length;
         }
-        System.out.printf("640x480 -> 104x52 e 39x19 letras: %.1f ms por quadro, %d bytes%n", best / 1e6, bytes);
+        System.out.printf("640x480 -> 104x52 and 39x19 letters: %.1f ms per frame, %d bytes%n", best / 1e6, bytes);
     }
 
     static void check(boolean ok, String what) {

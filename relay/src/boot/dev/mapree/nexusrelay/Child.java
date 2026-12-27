@@ -7,9 +7,9 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * O processo de conversao: nasce no primeiro pedido e sai quando fica parado ou
- * quando a entrada fecha (o que tambem acontece se o servidor morrer).
- * Pedido: "id caminho\n", ou "id caminho tamanho\n" + bytes do corpo. Resposta: "id status tamanho\n" + bytes.
+ * The conversion process: it starts with the first request and exits when it is idle or
+ * when its input closes (which also happens if the server dies).
+ * Request: "id path\n", or "id path size\n" + body bytes. Response: "id status size\n" + bytes.
  */
 public final class Child implements AutoCloseable {
     private final List<String> command;
@@ -17,7 +17,7 @@ public final class Child implements AutoCloseable {
     private final long idleMillis;
     private final Map<Long, CompletableFuture<Reply>> waiting = new HashMap<>();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> daemon(r, "nexus-relay-idle"));
-    private volatile Process process; // lido sem trava: escrever num processo travado segura a trava
+    private volatile Process process; // read without the lock: writing to a stuck process would hold the lock
     private long seq, lastUse;
 
     public Child(Path jar, Path cache) {
@@ -27,10 +27,10 @@ public final class Child implements AutoCloseable {
     Child(Path jar, Path cache, long idleMillis) {
         this(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Xmx320m", "-Xss1m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=4",
-                "-Dnexusrelay.cache=" + cache, "-cp", jar.toString(), Boot.class.getName(), "--pipe"), idleMillis, "conversor de v\u00eddeo");
+                "-Dnexusrelay.cache=" + cache, "-cp", jar.toString(), Boot.class.getName(), "--pipe"), idleMillis, Msg.of("video_converter", "video converter"));
     }
 
-    /** qualquer processo Java que fale o mesmo cano (o do Doom tambem) */
+    /** Any Java process that speaks the same pipe (the Doom one too) */
     Child(List<String> command, long idleMillis, String name) {
         this.command = command;
         this.name = name;
@@ -43,7 +43,7 @@ public final class Child implements AutoCloseable {
         return request(path, null);
     }
 
-    /** com corpo (a placa): a linha leva o tamanho e os bytes vem em seguida */
+    /** With a body (the card): the line carries the size and the bytes follow */
     public synchronized CompletableFuture<Reply> request(String path, byte[] body) {
         var f = new CompletableFuture<Reply>();
         try {
@@ -56,7 +56,7 @@ public final class Child implements AutoCloseable {
             if (body != null) out.write(body);
             out.flush();
         } catch (IOException e) {
-            f.complete(Reply.text(502, "O " + name + " n\u00e3o iniciou: " + e.getMessage()));
+            f.complete(Reply.text(502, Msg.of("process_not_started", "{name} did not start: {err}", "name", name, "err", e.getMessage())));
         }
         return f;
     }
@@ -107,7 +107,7 @@ public final class Child implements AutoCloseable {
                 lost = new ArrayList<>(waiting.values());
                 waiting.clear();
             }
-            lost.forEach(f -> f.complete(Reply.text(502, "O " + name + " parou")));
+            lost.forEach(f -> f.complete(Reply.text(502, Msg.of("process_stopped", "{name} stopped", "name", name))));
         }
     }
 
@@ -126,7 +126,7 @@ public final class Child implements AutoCloseable {
         }
     }
 
-    /** travou: nada de esperar a saida limpa */
+    /** Stuck: do not wait for a clean exit */
     void kill() {
         var p = process;
         if (p != null) p.destroyForcibly();

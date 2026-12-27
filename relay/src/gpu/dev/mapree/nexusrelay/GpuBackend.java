@@ -3,15 +3,15 @@ package dev.mapree.nexusrelay;
 import java.util.List;
 import java.util.Map;
 
-/** O que o processo da placa sabe fazer: executar um lote de comandos e ler o canvas. */
+/** What the board process can do: run a batch of commands and read the canvas. */
 interface GpuBackend {
     record Frame(int width, int height, byte[] rgb) {}
 
     String name();
 
-    /** devolve os erros (como o uncapturederror do WebGPU); reads recebe o que foi lido. Lanca se a placa morreu. */
+    /** returns the errors (like the WebGPU uncapturederror); reads receives what was read. Throws if the board died. */
     List<String> run(List<?> commands, Map<Integer, byte[]> reads);
 
-    /** o canvas em RGB; null: nao existe */
+    /** the canvas in RGB; null: it does not exist */
     Frame frame(int canvas);
 }

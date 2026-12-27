@@ -6,10 +6,10 @@ import java.nio.file.*;
 import java.util.Properties;
 
 /**
- * config/nexus-relay.properties. Sem gpu.url nem gpu.enabled=true nao ha placa.
- * url: outro relay, na maquina da placa; token: o segredo dos dois (nunca vai ao computador nem ao log);
- * jar: o nexus-gpu.jar; memory: MB de memoria de placa por sessao; heap: MB de heap do processo;
- * timeout: ms por pedido antes de matar o processo.
+ * config/nexus-relay.properties. Without gpu.url or gpu.enabled=true there is no card.
+ * url: another relay, on the card's machine; token: the secret of both (never sent to the computer or the log);
+ * jar: the nexus-gpu.jar; memory: MB of card memory per session; heap: MB of heap of the process;
+ * timeout: ms per request before the process is killed.
  */
 public record GpuConfig(boolean enabled, String url, String token, String jar, int sessions, int memory, int heap, int timeout) {
     public static GpuConfig load(Path file) {
@@ -20,7 +20,7 @@ public record GpuConfig(boolean enabled, String url, String token, String jar, i
         } catch (NoSuchFileException e) {
             return of(p);
         } catch (IOException | IllegalArgumentException e) {
-            System.out.println("nexus-relay: " + file + " inv\u00e1lido, placa desligada: " + e.getMessage());
+            System.out.println("nexus-relay: " + file + " is invalid, card off: " + e.getMessage());
             return of(new Properties());
         }
     }

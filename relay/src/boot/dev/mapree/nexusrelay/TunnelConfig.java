@@ -5,7 +5,7 @@ import java.io.InputStream;
 import java.nio.file.*;
 import java.util.Properties;
 
-/** config/nexus-relay.properties: sem o arquivo, ou sem tunnel.enabled=true, nao ha tunel. */
+/** config/nexus-relay.properties: without the file, or without tunnel.enabled=true, there is no tunnel. */
 public record TunnelConfig(boolean enabled, String cloudflared, String url, int port, int perComputer, int total, int maxBody, int rps) {
     public static final Path FILE = Path.of("config", "nexus-relay.properties");
 
@@ -16,7 +16,7 @@ public record TunnelConfig(boolean enabled, String cloudflared, String url, int 
                 p.load(in);
                 return of(p);
             } catch (IOException | IllegalArgumentException e) {
-                System.out.println("nexus-relay: " + file + " inv\u00e1lido, t\u00fanel desligado: " + e.getMessage());
+                System.out.println("nexus-relay: " + file + " is invalid, tunnel off: " + e.getMessage());
                 p.clear();
             }
         }

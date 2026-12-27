@@ -14,14 +14,14 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * Servidores HTTP de computadores publicados para fora do jogo. O computador abre um
- * tunel, pergunta pelo proximo pedido e responde; o pedido de fora so entra na fila
- * do computador que abriu aquele endereco. Pedidos do computador (handle):
+ * HTTP servers of computers published outside the game. The computer opens a
+ * tunnel, asks for the next request and answers; a request from outside only enters the queue
+ * of the computer that opened that address. Requests from the computer (handle):
  * <pre>
- * /tunnel/open?p=PORTA      "chave endereco"
- * /tunnel/next?k=CHAVE      200 "n\nMETODO\ncaminho\nnome: valor\n...\n\ncorpo", 204 nada, 410 fechou
- * /tunnel/reply?k=&amp;r=&amp;s=    corpo: "nome: valor\n...\n\ncorpo"
- * /tunnel/close?k=
+ * /tunnel/open?p=PORT       "key address"
+ * /tunnel/next?k=KEY       200 "n\nMETHOD\npath\nname: value\n...\n\nbody", 204 nothing, 410 closed
+ * /tunnel/reply?k=&amp;r=&amp;s=    body: "name: value\n...\n\nbody"
+ * /tunnel/close?k=KEY
  * </pre>
  */
 public final class Tunnels implements AutoCloseable {
@@ -58,7 +58,7 @@ public final class Tunnels implements AutoCloseable {
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("nexus-relay-tunnel").factory());
     private final List<CompletableFuture<?>> stopping = new ArrayList<>();
-    private HttpServer fixed; // endereco fixo: uma porta so, escolhida pelo dono
+    private HttpServer fixed; // fixed address: one port only, chosen by the owner
     private long seq;
 
     public Tunnels(TunnelConfig config, Consumer<String> log) {
@@ -77,7 +77,7 @@ public final class Tunnels implements AutoCloseable {
             try {
                 fixed = listen(config.port(), this::route);
             } catch (IOException e) {
-                log.accept("nexus-relay: porta " + config.port() + " do t\u00fanel n\u00e3o abriu: " + e.getMessage());
+                log.accept("nexus-relay: tunnel port " + config.port() + " did not open: " + e.getMessage());
             }
         }
     }
@@ -90,7 +90,7 @@ public final class Tunnels implements AutoCloseable {
         return fixed.getAddress().getPort();
     }
 
-    // ---- lado do computador ----
+    // ---- computer side ----
 
     public synchronized CompletableFuture<Reply> handle(long computer, String target, byte[] body) {
         int mark = target.indexOf('?');
@@ -98,7 +98,7 @@ public final class Tunnels implements AutoCloseable {
         var q = query(mark < 0 ? "" : target.substring(mark + 1));
         if (path.equals("/tunnel/open")) return open(computer, q.getOrDefault("p", ""));
         var t = byKey.get(q.getOrDefault("k", ""));
-        if (t == null || t.computer != computer) return done(404, "t\u00fanel fechado");
+        if (t == null || t.computer != computer) return done(404, Msg.of("tunnel_closed", "tunnel closed"));
         t.seen = System.currentTimeMillis();
         switch (path) {
             case "/tunnel/next": return next(t);
@@ -106,17 +106,17 @@ public final class Tunnels implements AutoCloseable {
             case "/tunnel/close":
                 close(t, "close");
                 return done(200, "ok");
-            default: return done(404, "nada aqui");
+            default: return done(404, Msg.of("nothing_here", "nothing here"));
         }
     }
 
     private CompletableFuture<Reply> open(long computer, String port) {
-        if (!config.enabled()) return done(403, "t\u00fanel desligado no servidor (tunnel.enabled)");
-        if (!port.matches("[1-9]\\d{0,4}")) return done(400, "porta inv\u00e1lida");
+        if (!config.enabled()) return done(403, Msg.of("tunnel_disabled", "tunnel is off on the server (tunnel.enabled)"));
+        if (!port.matches("[1-9]\\d{0,4}")) return done(400, Msg.of("invalid_port", "invalid port"));
         if (byKey.values().stream().filter(t -> t.computer == computer).count() >= config.perComputer()) {
-            return done(429, "limite de t\u00faneis deste computador");
+            return done(429, Msg.of("tunnel_limit_computer", "tunnel limit for this computer"));
         }
-        if (byKey.size() >= config.total()) return done(429, "limite de t\u00faneis do servidor");
+        if (byKey.size() >= config.total()) return done(429, Msg.of("tunnel_limit_server", "tunnel limit on the server"));
         var t = new Tunnel();
         t.computer = computer;
         t.key = hex(16);
@@ -125,7 +125,7 @@ public final class Tunnels implements AutoCloseable {
         t.filled = System.nanoTime();
         var opened = new CompletableFuture<Reply>();
         if (!config.url().isEmpty()) {
-            if (fixed == null) return done(502, "a porta do t\u00fanel n\u00e3o abriu no servidor");
+            if (fixed == null) return done(502, Msg.of("tunnel_port_not_open", "the tunnel port did not open on the server"));
             var base = config.url().replaceAll("/+$", "");
             byKey.put(t.key, t);
             opened(t, base.contains("*") ? base.replace("*", t.name) : base + "/" + t.name, port, opened);
@@ -133,7 +133,7 @@ public final class Tunnels implements AutoCloseable {
         }
         try {
             t.server = listen(0, x -> serve(x, t, target(x)));
-            t.cloudflared = new Cloudflared(config.cloudflared(), t.server.getAddress().getPort(), () -> close(t, "o cloudflared saiu"));
+            t.cloudflared = new Cloudflared(config.cloudflared(), t.server.getAddress().getPort(), () -> close(t, "cloudflared left"));
         } catch (IOException e) {
             if (t.server != null) t.server.stop(0);
             return done(502, e.getMessage());
@@ -141,12 +141,12 @@ public final class Tunnels implements AutoCloseable {
         byKey.put(t.key, t);
         t.cloudflared.url.orTimeout(OPEN_SECONDS, TimeUnit.SECONDS).whenCompleteAsync((url, error) -> {
             synchronized (this) {
-                if (error != null) { // o processo tambem pode ja ter saido e fechado o tunel
+                if (error != null) { // the process may also have exited and closed the tunnel already
                     log.accept("nexus-relay: cloudflared " + error.getMessage());
-                    close(t, "sem endere\u00e7o");
-                    opened.complete(Reply.text(502, "o cloudflared n\u00e3o deu um endere\u00e7o; veja se h\u00e1 internet"));
+                    close(t, "no address");
+                    opened.complete(Reply.text(502, Msg.of("tunnel_no_url", "the cloudflared gave no address; check the internet connection")));
                 } else if (t.closed) {
-                    opened.complete(Reply.text(410, "t\u00fanel fechado"));
+                    opened.complete(Reply.text(410, Msg.of("tunnel_closed", "tunnel closed")));
                 } else {
                     opened(t, url, port, opened);
                 }
@@ -158,7 +158,7 @@ public final class Tunnels implements AutoCloseable {
     private void opened(Tunnel t, String url, String port, CompletableFuture<Reply> answer) {
         t.url = url;
         t.seen = System.currentTimeMillis();
-        log.accept("nexus-relay: computador " + t.computer + " abriu o t\u00fanel " + url + " (porta " + port + ")");
+        log.accept("nexus-relay: computer " + t.computer + " opened tunnel " + url + " (port " + port + ")");
         answer.complete(Reply.text(200, t.key + " " + url));
     }
 
@@ -182,8 +182,8 @@ public final class Tunnels implements AutoCloseable {
 
     private CompletableFuture<Reply> reply(Tunnel t, String id, String status, byte[] body) {
         var p = t.pending.get(id);
-        if (p == null || p.id == null || p.answer.isDone()) return done(404, "pedido j\u00e1 respondido ou vencido");
-        int end = 0; // fim dos cabecalhos: a primeira linha vazia
+        if (p == null || p.id == null || p.answer.isDone()) return done(404, Msg.of("request_expired", "request already answered or expired"));
+        int end = 0; // end of the headers: the first empty line
         while (end < body.length && !(body[end] == '\n' && (end == 0 || body[end - 1] == '\n'))) end++;
         boolean ok = end < body.length && end <= MAX_HEADER_BYTES && status.matches("[2-5]\\d\\d");
         if (ok) {
@@ -196,71 +196,71 @@ public final class Tunnels implements AutoCloseable {
         boolean large = body.length - end - 1 > config.maxBody();
         if (!ok || large) {
             p.headers.clear();
-            p.answer.complete(Reply.text(502, "resposta recusada"));
-            return large ? done(413, "resposta grande demais") : done(400, "resposta inv\u00e1lida");
+            p.answer.complete(Reply.text(502, Msg.of("response_refused", "response refused")));
+            return large ? done(413, Msg.of("response_too_big", "response too big")) : done(400, Msg.of("invalid_response", "invalid response"));
         }
         p.answer.complete(new Reply(Integer.parseInt(status), Arrays.copyOfRange(body, end + 1, body.length), ""));
         return done(200, "ok");
     }
 
-    /** o computador foi desligado */
+    /** the computer was turned off */
     public synchronized void closeComputer(long computer) {
-        for (var t : List.copyOf(byKey.values())) if (t.computer == computer) close(t, "computador desligado");
+        for (var t : List.copyOf(byKey.values())) if (t.computer == computer) close(t, "computer turned off");
     }
 
     private synchronized void close(Tunnel t, String why) {
         if (t.closed) return;
         t.closed = true;
         byKey.remove(t.key);
-        t.pending.values().forEach(p -> p.answer.complete(Reply.text(502, "computador desligado")));
+        t.pending.values().forEach(p -> p.answer.complete(Reply.text(502, Msg.of("computer_off", "computer turned off"))));
         t.queue.clear();
-        if (t.poll != null) t.poll.complete(Reply.text(410, "t\u00fanel fechado"));
+        if (t.poll != null) t.poll.complete(Reply.text(410, Msg.of("tunnel_closed", "tunnel closed")));
         if (t.cloudflared != null) stopping.add(t.cloudflared.stop());
-        // para de aceitar na hora e espera ate 1 s pelas respostas em andamento
+        // stop accepting now and wait up to 1 s for the replies in progress
         if (t.server != null) workers.execute(() -> t.server.stop(1));
-        if (t.url != null) log.accept("nexus-relay: computador " + t.computer + " fechou o t\u00fanel " + t.url + " (" + why + ")");
+        if (t.url != null) log.accept("nexus-relay: computer " + t.computer + " closed tunnel " + t.url + " (" + why + ")");
     }
 
     private synchronized void reap() {
         long limit = System.currentTimeMillis() - idleMillis;
         for (var t : List.copyOf(byKey.values())) {
-            if (t.url != null && t.poll == null && t.seen < limit) close(t, "o computador parou de atender");
+            if (t.url != null && t.poll == null && t.seen < limit) close(t, "the computer stopped answering");
         }
     }
 
     @Override
     public synchronized void close() {
-        for (var t : List.copyOf(byKey.values())) close(t, "relay encerrado");
+        for (var t : List.copyOf(byKey.values())) close(t, "relay stopped");
         if (fixed != null) fixed.stop(0);
         timer.shutdownNow();
-        stopping.forEach(CompletableFuture::join); // o processo do jogo nao sai antes deles
+        stopping.forEach(CompletableFuture::join); // the game process does not exit before them
         stopping.clear();
     }
 
-    /** o lado do computador por HTTP, na porta do relay (sem o mod); o id e o que ele declara. Publico: o Relay vem de outro carregador de classes */
+    /** The computer's side over HTTP, on the relay port (without the mod); the id is what it declares. Public: Relay comes from another class loader */
     public void control(HttpExchange x) throws IOException {
         var target = target(x);
         var id = query(String.valueOf(x.getRequestURI().getRawQuery())).getOrDefault("id", "");
         var body = x.getRequestBody().readNBytes(config.maxBody() + MAX_HEADER_BYTES + 2);
-        var answer = id.matches("\\d{1,9}") ? handle(Long.parseLong(id), target, body) : done(400, "falta o id");
-        // responde depois, sem prender uma thread do relay enquanto espera
+        var answer = id.matches("\\d{1,9}") ? handle(Long.parseLong(id), target, body) : done(400, Msg.of("missing_id", "missing id"));
+        // reply later, without holding a relay thread while waiting
         answer.thenAcceptAsync(r -> {
             try (x) {
                 x.getResponseHeaders().set("Content-Type", "application/octet-stream");
                 send(x, r.status(), r.body());
             } catch (IOException ignored) {
-                // o computador desistiu
+                // the computer gave up
             }
         }, workers);
     }
 
-    // ---- lado de fora ----
+    // ---- outside ----
 
     private HttpServer listen(int port, com.sun.net.httpserver.HttpHandler handler) throws IOException {
         var server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 0);
         server.createContext("/", handler);
         server.setExecutor(workers);
-        // a thread do HttpServer herda o "daemon" de quem a inicia, e uma virtual sempre e
+        // the HttpServer thread inherits the "daemon" flag of whoever starts it, and a virtual one always is
         try {
             Thread.ofVirtual().start(server::start).join();
         } catch (InterruptedException e) {
@@ -269,7 +269,7 @@ public final class Tunnels implements AutoCloseable {
         return server;
     }
 
-    /** endereco fixo: acha o computador pelo subdominio ou pelo primeiro trecho do caminho */
+    /** fixed address: finds the computer by the subdomain or by the first segment of the path */
     private void route(HttpExchange x) throws IOException {
         var base = config.url().replaceAll("/+$", "");
         var target = target(x);
@@ -306,20 +306,20 @@ public final class Tunnels implements AutoCloseable {
                 }
             }
             if (count > MAX_HEADERS || size > MAX_HEADER_BYTES) {
-                fail(x, 431, "cabe\u00e7alhos demais");
+                fail(x, 431, Msg.of("too_many_headers", "too many headers"));
                 return;
             }
             var p = new Pending();
             var id = reserve(t, p);
             if (id == null) {
-                if (t == null || t.closed) fail(x, 502, "computador desligado");
-                else fail(x, 429, "pedidos demais");
+                if (t == null || t.closed) fail(x, 502, Msg.of("computer_off", "computer turned off"));
+                else fail(x, 429, Msg.of("too_many_requests", "too many requests"));
                 return;
             }
             try {
                 var body = x.getRequestBody().readNBytes(config.maxBody() + 1);
                 if (body.length > config.maxBody()) {
-                    fail(x, 413, "corpo grande demais");
+                    fail(x, 413, Msg.of("body_too_big", "body too big"));
                     return;
                 }
                 deliver(t, p, id, encode(id, x.getRequestMethod(), target, headers, body));
@@ -331,9 +331,9 @@ public final class Tunnels implements AutoCloseable {
                 }
                 send(x, r.status(), r.body());
             } catch (TimeoutException e) {
-                fail(x, 504, "o computador n\u00e3o respondeu");
+                fail(x, 504, Msg.of("computer_no_reply", "the computer did not reply"));
             } catch (InterruptedException | ExecutionException e) {
-                fail(x, 502, "o computador n\u00e3o respondeu");
+                fail(x, 502, Msg.of("computer_no_reply", "the computer did not reply"));
             } finally {
                 synchronized (this) {
                     t.pending.remove(id);
@@ -343,7 +343,7 @@ public final class Tunnels implements AutoCloseable {
         }
     }
 
-    /** a vaga do pedido, reservada antes de ler o corpo; null: tunel fechado ou pedidos demais */
+    /** the request's slot, reserved before reading the body; null: tunnel closed or too many requests */
     private synchronized String reserve(Tunnel t, Pending p) {
         if (t == null || t.closed) return null;
         long now = System.nanoTime();
@@ -359,7 +359,7 @@ public final class Tunnels implements AutoCloseable {
     private synchronized void deliver(Tunnel t, Pending p, String id, byte[] request) {
         p.id = id;
         p.request = request;
-        if (t.closed) return; // ja completado com 502
+        if (t.closed) return; // already completed with 502
         if (t.poll != null) {
             var poll = t.poll;
             t.poll = null;

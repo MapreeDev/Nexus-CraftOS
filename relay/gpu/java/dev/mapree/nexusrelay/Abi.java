@@ -8,17 +8,17 @@ import java.util.*;
 import java.util.regex.Pattern;
 
 /**
- * A ABI do wgpu-native lida dos proprios cabecalhos (webgpu.h e wgpu.h da versao fixada em deps.txt):
- * structs (com os deslocamentos do C), enums, bandeiras e funcoes. Nada de numero copiado a mao.
+ * The wgpu-native ABI is read from its own headers (webgpu.h and wgpu.h of the version pinned in deps.txt):
+ * structs (with the C offsets), enums, flags and functions. No number is copied by hand.
  */
 final class Abi {
-    /** tipo: 'p' ponteiro, 'i' 32 bits, 'h' 16, 'l' 64, 'f' float, 'd' double, 's' struct, 'v' nada */
+    /** kind: 'p' pointer, 'i' 32 bits, 'h' 16, 'l' 64, 'f' float, 'd' double, 's' struct, 'v' nothing */
     record Field(String name, char kind, String type, boolean pointer, long offset) {}
 
     record Struct(String name, List<Field> fields, long size, long align, MemoryLayout layout) {
         Field field(String n) {
             for (var f : fields) if (f.name.equals(n)) return f;
-            throw new IllegalStateException(name + " sem o campo " + n);
+            throw new IllegalStateException(name + " has no field " + n);
         }
     }
 
@@ -73,7 +73,7 @@ final class Abi {
         }
     }
 
-    /** "triangle-list", "TriangleList" e "rgba8unorm" contra o nome do C: so letras e digitos, sem caixa */
+    /** "triangle-list", "TriangleList" and "rgba8unorm" against the C name: only letters and digits, no case */
     static String plain(String s) {
         var b = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
@@ -93,7 +93,7 @@ final class Abi {
         return sum;
     }
 
-    /** uma declaracao "tipo nome" (campo ou argumento) */
+    /** a "type name" declaration (field or argument) */
     private Field field(String owner, String declaration, long offset) {
         boolean pointer = declaration.contains("*");
         var words = declaration.replace("*", " ").replaceAll("\\b(const|struct)\\b", " ").strip().split("\\s+");
@@ -114,7 +114,7 @@ final class Abi {
         var known = structs.get(name);
         if (known != null) return known;
         var body = bodies.get(name);
-        if (body == null) throw new IllegalStateException("struct desconhecida: " + name);
+        if (body == null) throw new IllegalStateException("unknown struct: " + name);
         var fields = new ArrayList<Field>();
         var layouts = new ArrayList<MemoryLayout>();
         long at = 0, align = 1;
@@ -150,7 +150,7 @@ final class Abi {
         return enums.containsKey(type) && !flags.contains(type);
     }
 
-    /** o valor de um nome do JavaScript num enum ou bandeira; null: nao existe */
+    /** the value of a JavaScript name in an enum or flag; null: it does not exist */
     Long value(String type, String name) {
         var v = enums.get(type);
         return v == null ? null : v.get(plain(name));
@@ -172,10 +172,10 @@ final class Abi {
         library = SymbolLookup.libraryLookup(path, Arena.global());
     }
 
-    /** chama a funcao; ponteiro e MemorySegment (null vale NULL), inteiro e Number */
+    /** calls the function; pointer is MemorySegment (null means NULL), integer is Number */
     Object call(String name, Object... args) {
         var fn = functions.get(name);
-        if (fn == null) throw new IllegalStateException("funcao desconhecida: " + name);
+        if (fn == null) throw new IllegalStateException("unknown function: " + name);
         var handle = linked.computeIfAbsent(name, this::link);
         var given = new Object[args.length];
         for (int i = 0; i < args.length; i++) {
@@ -202,13 +202,13 @@ final class Abi {
         var args = fn.args.stream().map(a -> a.kind == 's' ? struct(a.type).layout : layout(a.kind)).toArray(MemoryLayout[]::new);
         var descriptor = fn.ret == 'v' ? FunctionDescriptor.ofVoid(args)
                 : FunctionDescriptor.of(fn.ret == 's' ? struct(fn.retType).layout : layout(fn.ret), args);
-        var address = library.find(name).orElseThrow(() -> new IllegalStateException("a biblioteca nao tem " + name));
+        var address = library.find(name).orElseThrow(() -> new IllegalStateException("the library has no " + name));
         var handle = Linker.nativeLinker().downcallHandle(address, descriptor);
-        // devolver struct pede um alocador: as que usamos (WGPUFuture) sao descartadas
+        // returning a struct needs an allocator: the ones we use (WGPUFuture) are discarded
         return fn.ret == 's' ? MethodHandles.insertArguments(handle, 0, (SegmentAllocator) Arena.ofAuto()) : handle;
     }
 
-    /** um ponteiro de funcao C que chama target (struct por valor chega como MemorySegment) */
+    /** a C function pointer that calls target (a struct by value arrives as a MemorySegment) */
     MemorySegment callback(Object target, String method, String... arguments) {
         var layouts = new MemoryLayout[arguments.length];
         var types = new Class<?>[arguments.length];

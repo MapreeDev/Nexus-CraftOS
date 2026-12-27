@@ -3,18 +3,18 @@ package dev.mapree.nexusrelay;
 import java.util.*;
 
 /**
- * A musica do Doom: os lumps MIDI ou MUS do WAD tocados por vozes FM de dois operadores, como na placa
- * AdLib, com os instrumentos do lump GENMIDI do proprio WAD. Java puro; aproximacao propria do chip (sem
- * tremolo nem vibrato). Nao e thread-safe: quem usa e o DoomHost.
+ * Doom's music: the MIDI or MUS lumps of the WAD played by two-operator FM voices, as on the
+ * AdLib card, with the instruments of the WAD's own GENMIDI lump. Pure Java; our own approximation of the chip (no
+ * tremolo or vibrato). Not thread-safe: DoomHost is the user.
  */
 final class DoomMusic {
     private static final int RATE = 48000, VOICES = 18, EVENTS = 200_000, INSTRUMENTS = 175, SIZE = 36;
     private static final int OFF = 0, ON = 1, PROGRAM = 2, VOLUME = 3, EXPRESSION = 4, BEND = 5, ALL_OFF = 6;
-    private static final double[] SCALING = {0, 3, 1.5, 6}; // o nivel cai com a altura da nota
+    private static final double[] SCALING = {0, 3, 1.5, 6}; // the level drops with the note's pitch
     private static final double[] MULTIPLE = {0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 12, 12, 15, 15};
     private static final float[][] WAVES = new float[4][1024];
     private static final float SILENT = 1e-4f;
-    private static final float LOUD = 32; // uma voz cheia, na escala de -128 a 127 da mistura
+    private static final float LOUD = 32; // a full voice, on the mixer's -128 to 127 scale
 
     static {
         for (int i = 0; i < 1024; i++) {
@@ -26,14 +26,14 @@ final class DoomMusic {
         }
     }
 
-    /** at: amostra em que acontece */
+    /** at: the sample where it happens */
     private record Event(long at, int type, int channel, int a, int b) {}
 
     private static final class Operator {
         float[] wave;
         int phase, step, mult;
         float level, full, env, attack, decay, sustain, release;
-        double scaling; // KSL: dB por oitava
+        double scaling; // KSL: dB per octave
         boolean held, rising;
 
         float next(int shift) {
@@ -46,7 +46,7 @@ final class DoomMusic {
             } else if (env > sustain) {
                 env = Math.max(sustain, env * decay);
             } else if (!held) {
-                env *= release; // percussivo: passado o sustain, continua caindo
+                env *= release; // percussive: past the sustain, it keeps falling
             }
             float out = wave[((phase >>> 22) + shift) & 1023] * env * level;
             phase += step;
@@ -57,7 +57,7 @@ final class DoomMusic {
     private static final class Voice {
         final Operator modulator = new Operator(), carrier = new Operator();
         int channel = -1, key;
-        double pitch; // nota MIDI, sem a inclinacao do canal
+        double pitch; // MIDI note, without the channel's bend
         float feedback, last, before;
         boolean additive, down;
         long age;
@@ -81,7 +81,7 @@ final class DoomMusic {
         reset();
     }
 
-    /** o lump GENMIDI; sem ele nao ha musica */
+    /** the GENMIDI lump; without it there is no music */
     void bank(byte[] lump) {
         bank = lump.length >= 8 + INSTRUMENTS * SIZE && new String(lump, 0, 8).equals("#OPL_II#") ? lump : null;
     }
@@ -94,10 +94,10 @@ final class DoomMusic {
             if (starts(lump, "MThd")) midi(lump, found);
             else if (starts(lump, "MUS\u001a")) mus(lump, found);
         } catch (IndexOutOfBoundsException e) {
-            // lump cortado: toca o que deu para ler
+            // lump cut short: play what could be read
         }
         for (var e : found) end = Math.max(end, e.at);
-        found.sort(Comparator.comparingLong(Event::at)); // estavel: a ordem dentro da mesma marca fica
+        found.sort(Comparator.comparingLong(Event::at)); // stable: the order within the same tick is kept
         events = found;
     }
 
@@ -123,7 +123,7 @@ final class DoomMusic {
         master = Math.max(0, Math.min(127, v));
     }
 
-    /** ha o que ouvir agora */
+    /** is there anything to hear now */
     boolean active() {
         return playing && !paused && master > 0;
     }
@@ -138,7 +138,7 @@ final class DoomMusic {
         for (int i = 0; i < 16; i++) channels[i] = new Channel();
     }
 
-    /** soma n amostras na mistura */
+    /** adds n samples to the mix */
     void render(int[] sum, int n) {
         if (!playing || paused) return;
         for (int done = 0; done < n; ) {
@@ -162,7 +162,7 @@ final class DoomMusic {
             }
             done += (int) until;
             at += until;
-            // acabou: sem eventos, sem vozes e sem repetir
+            // done: no events, no voices, and not repeating
             if (next >= events.size() && !sounding && !(looping && end > 0)) {
                 playing = false;
                 return;
@@ -175,7 +175,7 @@ final class DoomMusic {
         float mod = m.next((int) ((v.last + v.before) * v.feedback));
         v.before = v.last;
         v.last = mod;
-        // a saida cheia do modulador desloca a fase do portador em 4 ciclos
+        // the full output of the modulator shifts the carrier's phase by 4 cycles
         return v.additive ? mod + v.carrier.next(0) : v.carrier.next((int) (mod * 4096));
     }
 
@@ -188,7 +188,7 @@ final class DoomMusic {
             case VOLUME -> c.volume = e.a;
             case EXPRESSION -> c.expression = e.a;
             case BEND -> {
-                c.bend = e.a / 4096.0; // -8192..8191: dois semitons para cada lado
+                c.bend = e.a / 4096.0; // -8192..8191: two semitones each way
                 for (var v : voices) if (v.channel == e.channel) tune(v, c.bend);
             }
             default -> {
@@ -229,7 +229,7 @@ final class DoomMusic {
             v.key = key;
             v.down = true;
             v.age = ++age;
-            // a segunda voz sai um pouco desafinada
+            // the second voice is slightly out of tune
             v.pitch = note + (i == 0 ? 0 : ((bank[base + 2] & 255) / 2 - 64) / 32.0);
             int connection = bank[at + 6] & 255, feedback = connection >> 1 & 7;
             v.additive = (connection & 1) != 0;
@@ -245,13 +245,13 @@ final class DoomMusic {
         Voice best = null;
         for (var v : voices) {
             if (v.channel < 0) return v;
-            // rouba a solta mais antiga; se todas apertadas, a mais antiga
+            // steal the oldest released voice; if all are held, the oldest
             if (best == null || (best.down && !v.down) || best.down == v.down && v.age < best.age) best = v;
         }
         return best;
     }
 
-    // 6 bytes: tremolo/sustenta/multiplo, ataque/decaimento, sustain/soltura, onda, escala, nivel
+    // 6 bytes: tremolo/sustain/multiple, attack/decay, sustain/release, wave, scaling, level
     private void start(Operator o, int at, float amplitude) {
         int flags = bank[at] & 255, ad = bank[at + 1] & 255, sr = bank[at + 2] & 255;
         o.wave = WAVES[bank[at + 3] & 3];
@@ -269,7 +269,7 @@ final class DoomMusic {
         o.mult = flags & 15;
     }
 
-    // fator por amostra para cair 96 dB no tempo da taxa (39 s na taxa 1, metade a cada passo)
+    // per-sample factor to fall 96 dB in the time of the rate (39 s at rate 1, half per step)
     private static float fall(int rate) {
         return rate == 0 ? 1 : (float) Math.pow(10, -96.0 / 20 / (39.28 / (1 << rate - 1) * RATE));
     }
@@ -296,7 +296,7 @@ final class DoomMusic {
 
     private static void midi(byte[] b, List<Event> out) {
         int tracks = number(b, 10, 2), division = number(b, 12, 2);
-        if (division <= 0 || division >= 0x8000) return; // tempo em SMPTE: o Doom nao usa
+        if (division <= 0 || division >= 0x8000) return; // SMPTE timing: Doom does not use it
         record Raw(long tick, int status, int a, int b) {}
         var raw = new ArrayList<Raw>();
         int at = 8 + number(b, 4, 4);
@@ -320,7 +320,7 @@ final class DoomMusic {
                             length = length << 7 | b[p] & 127;
                             if (b[p++] >= 0) break;
                         }
-                        // o fim da trilha tambem marca a duracao da musica
+                        // the end of the track also marks the length of the song
                         if (type == 0x51 && length == 3) raw.add(new Raw(tick, 0xFF, number(b, p, 3), 0));
                         if (type == 0x2F) raw.add(new Raw(tick, 0, 0, 0));
                         p += length;
@@ -330,11 +330,11 @@ final class DoomMusic {
                         int a = b[p++] & 127, second = kind == 0xC || kind == 0xD ? 0 : b[p++] & 127;
                         raw.add(new Raw(tick, status, a, second));
                     } else {
-                        break; // sem estado anterior: trilha estragada
+                        break; // no previous status: broken track
                     }
                 }
             } catch (IndexOutOfBoundsException e) {
-                // trilha cortada
+                // track cut short
             }
         }
         raw.sort(Comparator.comparingLong(Raw::tick));
@@ -355,7 +355,7 @@ final class DoomMusic {
                 case 0xB -> controller(out, when, channel, r.a, r.b);
                 case 0xC -> out.add(new Event(when, PROGRAM, channel, r.a, 0));
                 case 0xE -> out.add(new Event(when, BEND, channel, (r.a | r.b << 7) - 8192, 0));
-                case 0 -> out.add(new Event(when, OFF, 0, -1, 0)); // fim da trilha: so a marca de tempo
+                case 0 -> out.add(new Event(when, OFF, 0, -1, 0)); // end of the track: only the time mark
                 default -> {}
             }
         }
@@ -374,7 +374,7 @@ final class DoomMusic {
         Arrays.fill(velocity, 127);
         while (out.size() < EVENTS) {
             int head = b[p++] & 255, kind = head >> 4 & 7, channel = head & 15;
-            channel = channel == 15 ? 9 : channel == 9 ? 15 : channel; // percussao no 15 do MUS
+            channel = channel == 15 ? 9 : channel == 9 ? 15 : channel; // percussion is on 15 in MUS
             long when = Math.min(tick * RATE / 140, 3600L * RATE);
             switch (kind) {
                 case 0 -> out.add(new Event(when, OFF, channel, b[p++] & 127, 0));
@@ -385,7 +385,7 @@ final class DoomMusic {
                 }
                 case 2 -> out.add(new Event(when, BEND, channel, ((b[p++] & 255) - 128) * 64, 0));
                 case 3 -> {
-                    int number = b[p++] & 127; // 10 cala o canal, 11 solta as notas
+                    int number = b[p++] & 127; // 10 mutes the channel, 11 releases the notes
                     if (number == 10 || number == 11) out.add(new Event(when, ALL_OFF, channel, 0, 0));
                 }
                 case 4 -> {

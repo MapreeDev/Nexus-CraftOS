@@ -2,20 +2,20 @@ package dev.mapree.nexusrelay;
 
 import java.nio.file.Path;
 
-/** O jogo que roda dentro do processo do Doom: o de verdade (relay/doom) ou o falso dos testes. */
+/** The game that runs inside the Doom process: the real one (relay/doom) or the fake one used by the tests. */
 interface DoomGame {
-    /** o que o jogo pede ao host; chamado na thread do jogo */
+    /** what the game asks of the host; called on the game's thread */
     interface Io {
-        /** tela de 320x200 indices e a paleta de 256 cores em BGRA */
+        /** 320x200 screen of indices and the 256-color palette in BGRA */
         void frame(byte[] screen, byte[] palette);
 
-        /** a cada quadro, antes dele: "vida armadura municao" (vazio fora do jogo) e uma linha por item do menu */
+        /** on every frame, before it: "health armor ammo" (empty outside the game) and one line per menu item */
         void status(byte[] text);
 
-        /** -1: nenhuma tecla; senao pressionada << 8 | codigo do Doom */
+        /** -1: no key; otherwise pressed << 8 | Doom key code */
         int key();
 
-        /** lump DMX (efeito do WAD), volume de 0 a 127 */
+        /** DMX lump (a sound effect from the WAD), volume 0 to 127 */
         void soundStart(int channel, byte[] lump, int volume, int separation);
 
         void soundStop(int channel);
@@ -24,7 +24,7 @@ interface DoomGame {
 
         void soundParams(int channel, int volume, int separation);
 
-        /** o lump GENMIDI do WAD (os instrumentos) e cada musica (MIDI ou MUS), na thread do jogo */
+        /** the GENMIDI lump from the WAD (the instruments) and each song (MIDI or MUS), on the game's thread */
         void musicBank(byte[] lump);
 
         void musicSong(byte[] lump);
@@ -35,13 +35,13 @@ interface DoomGame {
 
         void musicPause(boolean on);
 
-        /** 0 a 127, o do menu do jogo */
+        /** 0 to 127, the game menu's volume */
         void musicVolume(int volume);
 
-        /** o jogo acabou de gravar um jogo salvo, por inteiro */
+        /** the game has just written a saved game, whole */
         void saved();
     }
 
-    /** volta quando o jogador sai pelo menu; home: a pasta onde o jogo grava */
+    /** returns when the player quits from the menu; home: the folder where the game writes */
     void run(Io io, Path home) throws Exception;
 }

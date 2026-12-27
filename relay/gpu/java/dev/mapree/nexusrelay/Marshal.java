@@ -8,13 +8,13 @@ import java.util.*;
 import java.util.function.BiFunction;
 
 /**
- * Um descritor do WebGPU (mapa vindo da pagina) para a struct C de mesmo nome: os campos tem os mesmos
- * nomes. Objetos so entram por {@link Wire.Ref}, e o resolvedor confere o tipo.
+ * A WebGPU descriptor (a map from the page) for the C struct of the same name: the fields have the same
+ * names. Objects only come in through {@link Wire.Ref}, and the resolver checks the type.
  */
 final class Marshal {
     private static final long UNDEFINED32 = 0xFFFFFFFFL;
     private static final int MAX_LIST = 1000;
-    /** o que o JavaScript assume quando o campo falta e zero nao serve */
+    /** what JavaScript assumes when the field is missing, where zero does not work */
     private static final Map<String, Object> DEFAULTS = Map.ofEntries(
             Map.entry("WGPUTextureDescriptor.mipLevelCount", 1), Map.entry("WGPUTextureDescriptor.sampleCount", 1),
             Map.entry("WGPUTextureDescriptor.dimension", "2d"), Map.entry("WGPUExtent3D.height", 1),
@@ -36,7 +36,7 @@ final class Marshal {
             Map.entry("WGPUTextureBindingLayout.sampleType", "float"), Map.entry("WGPUTextureBindingLayout.viewDimension", "2d"),
             Map.entry("WGPUStorageTextureBindingLayout.access", "write-only"),
             Map.entry("WGPUStorageTextureBindingLayout.viewDimension", "2d"));
-    /** structs dentro de outra que valem mesmo sem o descritor dizer nada */
+    /** structs inside another one that always apply, even when the descriptor says nothing */
     private static final Set<String> ALWAYS = Set.of("WGPUPrimitiveState", "WGPUMultisampleState", "WGPUStencilFaceState", "WGPUBlendComponent");
 
     private final Abi abi;
@@ -50,10 +50,10 @@ final class Marshal {
     }
 
     static IllegalArgumentException invalid(String what) {
-        return new IllegalArgumentException("descritor inv\u00e1lido: " + what);
+        return new IllegalArgumentException("invalid descriptor: " + what);
     }
 
-    /** uma struct nova, preenchida; value: Map, List (Color, Extent3D...) ou null (so os padroes) */
+    /** a new struct, filled; value: Map, List (Color, Extent3D...) or null (only the defaults) */
     MemorySegment build(String name, Object value) {
         var s = abi.struct(name);
         var out = arena.allocate(s.layout());
@@ -70,7 +70,7 @@ final class Marshal {
     private void view(MemorySegment view, String text) {
         if (text == null) {
             view.set(ValueLayout.ADDRESS, 0, MemorySegment.NULL);
-            view.set(ValueLayout.JAVA_LONG, 8, -1); // WGPU_STRLEN: sem texto
+            view.set(ValueLayout.JAVA_LONG, 8, -1); // WGPU_STRLEN: no text
         } else {
             var bytes = text.getBytes(StandardCharsets.UTF_8);
             view.set(ValueLayout.ADDRESS, 0, bytes.length == 0 ? MemorySegment.NULL : arena.allocateFrom(ValueLayout.JAVA_BYTE, bytes));
@@ -84,7 +84,7 @@ final class Marshal {
             var f = s.fields().get(i);
             if (f.name().equals("nextInChain") || f.name().equals("chain")) continue;
             var given = map.get(f.name());
-            // um par "xCount, const T *x"
+            // a pair "xCount, const T *x"
             if (f.kind() == 'l' && f.name().endsWith("Count") && i + 1 < s.fields().size() && s.fields().get(i + 1).pointer()) {
                 var array = s.fields().get(++i);
                 var list = list(array.name(), map.get(array.name()));
@@ -123,11 +123,11 @@ final class Marshal {
 
     private static List<?> list(String name, Object value) {
         if (value == null) return List.of();
-        // constants: {nome: valor} no JavaScript
+        // constants: {name: value} in JavaScript
         if (value instanceof Map<?, ?> m && name.equals("constants")) {
             value = m.entrySet().stream().map(e -> Map.of("key", e.getKey(), "value", e.getValue())).toList();
         }
-        // um mapa vazio e uma lista vazia sao a mesma tabela no Lua
+        // an empty map and an empty list are the same table in Lua
         if (value instanceof Map<?, ?> m && m.isEmpty()) return List.of();
         if (!(value instanceof List<?> l) || l.size() > MAX_LIST) throw invalid(name);
         return l;
@@ -139,7 +139,7 @@ final class Marshal {
         return handles.apply(type, r);
     }
 
-    /** vetor de handles, enums ou structs */
+    /** array of handles, enums or structs */
     private MemorySegment array(String type, List<?> list) {
         if (abi.isHandle(type)) {
             var out = arena.allocate(ValueLayout.ADDRESS, list.size());
@@ -175,7 +175,7 @@ final class Marshal {
 
     private void scalar(Abi.Struct s, Abi.Field f, MemorySegment out, Object given) {
         if (given == null) {
-            // um enum que falta numa struct presente vale "Undefined", que nem sempre e zero
+            // a missing enum in a present struct means "Undefined", which is not always zero
             var undefined = abi.isEnum(f.type()) ? abi.value(f.type(), "undefined") : null;
             if (undefined == null) return;
             given = undefined;
@@ -187,7 +187,7 @@ final class Marshal {
                 else out.set(ValueLayout.JAVA_DOUBLE, f.offset(), n.doubleValue());
             }
             case 'i' -> {
-                // depthBias e o unico com sinal
+                // depthBias is the only signed one
                 long v = f.type().equals("int32_t") && given instanceof Number n ? n.intValue() : integer(f.type(), given);
                 out.set(ValueLayout.JAVA_INT, f.offset(), (int) v);
             }

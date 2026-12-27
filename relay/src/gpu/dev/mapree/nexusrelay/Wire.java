@@ -5,17 +5,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
- * Os valores que vao e voltam entre o computador (src/nexus/gpu.lua) e o processo da placa. Um byte de
- * tipo e o conteudo; tamanhos em 4 bytes, little endian:
+ * The values that go and come back between the computer (src/nexus/gpu.lua) and the board process. One
+ * type byte and the content; sizes in 4 bytes, little endian:
  * <pre>
- * n t f          nada, verdadeiro, falso
- * d texto \0     numero
- * s|b tam bytes  texto (String, UTF-8) ou bytes (byte[])
- * a n valores    lista
- * m n (tam1 nome valor)*   mapa
- * r id           um objeto criado antes ({@link Ref})
+ * n t f          nothing, true, false
+ * d text \0      number
+ * s|b size bytes  text (String, UTF-8) or bytes (byte[])
+ * a n values     list
+ * m n (size1 name value)*   map
+ * r id           an object created earlier ({@link Ref})
  * </pre>
- * O que chega vem da pagina: nada aqui confia em tamanho nem em profundidade.
+ * What arrives comes from the page: nothing here trusts a size or a depth.
  */
 final class Wire {
     record Ref(int id) {}
@@ -37,7 +37,7 @@ final class Wire {
     }
 
     private static IllegalArgumentException bad() {
-        return new IllegalArgumentException("pedido inv\u00e1lido");
+        return new IllegalArgumentException("invalid request");
     }
 
     private int u8() {
@@ -149,7 +149,7 @@ final class Wire {
                     write(out, v);
                 });
             }
-            default -> throw new IllegalStateException("tipo " + value.getClass());
+            default -> throw new IllegalStateException("type " + value.getClass());
         }
     }
 }

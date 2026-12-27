@@ -9,9 +9,9 @@ import java.util.*;
 import java.util.function.Predicate;
 
 /**
- * Unico caminho de rede para enderecos vindos do jogador. So http e https; o nome e resolvido aqui,
- * todos os enderecos sao conferidos e a conexao vai para o IP conferido (o DNS nao tem segunda chance).
- * Cada redirecionamento passa pela mesma conferencia.
+ * The only network path for addresses that come from the player. Only http and https; the name is resolved here,
+ * every address is checked and the connection goes to the checked IP (DNS gets no second chance).
+ * Each redirect goes through the same check.
  */
 final class Net {
     static final long MAX_BYTES = 2L << 30;
@@ -39,31 +39,31 @@ final class Net {
         this(InetAddress::getAllByName, Net::isPublic);
     }
 
-    /** so para os testes, que precisam de um servidor local: nada de fora do pacote muda a regra */
+    /** only for the tests, which need a local server: nothing outside the package changes the rule */
     Net(Resolver resolver, Predicate<InetAddress> allowed) {
         this.resolver = resolver;
         this.allowed = allowed;
     }
 
-    /** endereco de internet: fora loopback, redes privadas, link-local, metadados de nuvem e reservados */
+    /** internet address: not loopback, private networks, link-local, cloud metadata or reserved */
     static boolean isPublic(InetAddress address) {
         byte[] b = address.getAddress();
         int a = b[0] & 255, c = b[1] & 255, d = b[2] & 255;
         if (address instanceof Inet4Address) {
             return !(a == 0 || a == 10 || a == 127 || a >= 224
-                    || a == 100 && c >= 64 && c < 128 // CGNAT (e os metadados da Alibaba)
-                    || a == 169 && c == 254 // link-local e metadados
+                    || a == 100 && c >= 64 && c < 128 // CGNAT (and the Alibaba metadata)
+                    || a == 169 && c == 254 // link-local and metadata
                     || a == 172 && c >= 16 && c < 32
                     || a == 192 && (c == 168 || c == 0 && (d == 0 || d == 2) || c == 88 && d == 99)
                     || a == 198 && (c == 18 || c == 19 || c == 51 && d == 100)
                     || a == 203 && c == 0 && d == 113
-                    || a == 168 && c == 63 && d == 129 && (b[3] & 255) == 16); // metadados do Azure
+                    || a == 168 && c == 63 && d == 129 && (b[3] & 255) == 16); // Azure metadata
         }
-        // IPv6: so o unicast global, menos os tuneis que carregam um IPv4 e a documentacao
+        // IPv6: only global unicast, minus the tunnels that carry an IPv4 and the documentation
         return (a & 0xE0) == 0x20 && !(a == 0x20 && c == 0x02) && !(a == 0x20 && c == 0x01 && (d == 0 && b[3] == 0 || d == 0x0D && (b[3] & 255) == 0xB8));
     }
 
-    /** endereco escrito numa pagina: o que o URI recusa vira %XX */
+    /** address written in a page: what URI refuses becomes %XX */
     static URI parse(String url) throws IOException {
         var out = new StringBuilder();
         for (byte x : url.strip().getBytes(StandardCharsets.UTF_8)) {
@@ -76,12 +76,12 @@ final class Net {
             var scheme = String.valueOf(uri.getScheme()).toLowerCase(Locale.ROOT);
             if ((scheme.equals("http") || scheme.equals("https")) && uri.getHost() != null && uri.getUserInfo() == null) return uri;
         } catch (URISyntaxException e) {
-            // cai no erro abaixo
+            // falls through to the error below
         }
-        throw new IOException("Endere\u00e7o n\u00e3o aceito (s\u00f3 http e https)");
+        throw new IOException(Msg.of("address_scheme_refused", "Address not accepted (only http and https)"));
     }
 
-    /** Referer como o padrao dos navegadores: pagina inteira na mesma origem, so a origem fora dela, nada de https para http */
+    /** Referer as browsers send it: the full page on the same origin, only the origin otherwise, never https to http */
     static String referer(String page, URI to) {
         try {
             var from = parse(page == null ? "" : page);
@@ -93,12 +93,12 @@ final class Net {
         }
     }
 
-    /** GET a partir do byte "from"; devolve a resposta final, ja sem redirecionamentos */
+    /** GET from byte "from"; returns the final response, already without redirects */
     Response get(String url, String page, long from) throws IOException {
         return get(url, page, from, -1);
     }
 
-    /** o mesmo, so ate o byte "to" (inclusive); -1 pede ate o fim */
+    /** the same, only up to byte "to" (inclusive); -1 asks for the end */
     Response get(String url, String page, long from, long to) throws IOException {
         var uri = parse(url);
         for (int i = 0; i <= REDIRECTS; i++) {
@@ -109,10 +109,10 @@ final class Net {
             try {
                 uri = parse(uri.resolve(parseReference(next)).toString());
             } catch (IllegalArgumentException e) {
-                throw new IOException("Endere\u00e7o n\u00e3o aceito no redirecionamento");
+                throw new IOException(Msg.of("redirect_refused", "Redirect address not accepted"));
             }
         }
-        throw new IOException("O site fez redirecionamentos demais");
+        throw new IOException(Msg.of("too_many_redirects", "The site redirected too many times"));
     }
 
     private static String parseReference(String s) {
@@ -127,10 +127,10 @@ final class Net {
         try {
             found = resolver.resolve(host);
         } catch (UnknownHostException e) {
-            throw new IOException("N\u00e3o achei o site " + host);
+            throw new IOException(Msg.of("site_not_found", "Could not find the site {host}", "host", host));
         }
         for (var a : found) {
-            if (!allowed.test(a)) throw new IOException("Endere\u00e7o privado ou reservado recusado: " + host);
+            if (!allowed.test(a)) throw new IOException(Msg.of("private_address_refused", "Private or reserved address refused: {host}", "host", host));
         }
         var socket = new Socket();
         boolean done = false;
@@ -140,7 +140,7 @@ final class Net {
             if (tls) {
                 var ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(socket, host, port, true);
                 var params = ssl.getSSLParameters();
-                params.setEndpointIdentificationAlgorithm("HTTPS"); // o certificado tem de ser do nome pedido
+                params.setEndpointIdentificationAlgorithm("HTTPS"); // the certificate must match the requested name
                 ssl.setSSLParameters(params);
                 socket = ssl;
                 ssl.startHandshake();
@@ -155,12 +155,12 @@ final class Net {
             socket.getOutputStream().write(request.append("\r\n").toString().getBytes(StandardCharsets.UTF_8));
             var in = new BufferedInputStream(socket.getInputStream(), 1 << 16);
             var status = line(in).split(" ", 3);
-            if (status.length < 2 || !status[0].startsWith("HTTP/")) throw new IOException("O site n\u00e3o respondeu em HTTP");
+            if (status.length < 2 || !status[0].startsWith("HTTP/")) throw new IOException(Msg.of("site_not_http", "The site did not answer in HTTP"));
             Map<String, String> headers = new HashMap<>();
             int size = 0;
             for (String h; !(h = line(in)).isEmpty(); ) {
                 size += h.length();
-                if (size > HEADERS) throw new IOException("Cabe\u00e7alhos grandes demais");
+                if (size > HEADERS) throw new IOException(Msg.of("headers_too_big", "The headers are too big"));
                 int colon = h.indexOf(':');
                 if (colon > 0) headers.put(h.substring(0, colon).toLowerCase(Locale.ROOT), h.substring(colon + 1).strip());
             }
@@ -171,7 +171,7 @@ final class Net {
             done = true;
             return new Response(code, headers, body, uri, socket);
         } catch (NumberFormatException e) {
-            throw new IOException("Resposta do site sem sentido");
+            throw new IOException(Msg.of("site_bad_response", "The site's response makes no sense"));
         } finally {
             if (!done) socket.close();
         }
@@ -180,14 +180,14 @@ final class Net {
     private static String line(InputStream in) throws IOException {
         var out = new StringBuilder();
         for (int c = in.read(); c != '\n'; c = in.read()) {
-            if (c < 0) throw new EOFException("O site fechou a conex\u00e3o");
-            if (out.length() > HEADERS) throw new IOException("Cabe\u00e7alhos grandes demais");
+            if (c < 0) throw new EOFException(Msg.of("site_closed", "The site closed the connection"));
+            if (out.length() > HEADERS) throw new IOException(Msg.of("headers_too_big", "The headers are too big"));
             if (c != '\r') out.append((char) c);
         }
         return out.toString();
     }
 
-    /** corpo com tamanho anunciado: acabar antes e erro (conexao caiu) */
+    /** body with an announced size: ending early is an error (connection dropped) */
     private static class Sized extends InputStream {
         private final InputStream in;
         long left;
@@ -207,7 +207,7 @@ final class Net {
         public int read(byte[] b, int off, int len) throws IOException {
             if (left == 0) return -1;
             int n = in.read(b, off, (int) Math.min(len, left));
-            if (n < 0) throw new EOFException("A conex\u00e3o caiu no meio do v\u00eddeo");
+            if (n < 0) throw new EOFException(Msg.of("connection_dropped", "The connection dropped in the middle of the video"));
             left -= n;
             return n;
         }
@@ -227,13 +227,13 @@ final class Net {
             if (end) return -1;
             if (left == 0) {
                 var size = line(in);
-                if (size.isEmpty()) size = line(in); // o fim do pedaco anterior
+                if (size.isEmpty()) size = line(in); // the end of the previous chunk
                 try {
                     left = Long.parseLong(size.split(";")[0].strip(), 16);
                 } catch (NumberFormatException e) {
-                    throw new IOException("Resposta do site sem sentido");
+                    throw new IOException(Msg.of("site_bad_response", "The site's response makes no sense"));
                 }
-                if (left < 0) throw new IOException("Resposta do site sem sentido");
+                if (left < 0) throw new IOException(Msg.of("site_bad_response", "The site's response makes no sense"));
                 if (left == 0) {
                     end = true;
                     return -1;

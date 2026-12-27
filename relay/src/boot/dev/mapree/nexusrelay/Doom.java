@@ -12,19 +12,19 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * Partidas de Doom: um processo Java por computador (nexus-doom.jar, GPL, a parte do relay).
- * Pedidos do computador (handle), presos a quem abriu:
+ * Doom games: one Java process per computer (nexus-doom.jar, GPL, the relay part).
+ * Requests from the computer (handle), tied to whoever opened them:
  * <pre>
- * /doom/open          a chave da partida
- * /doom/f?k=CHAVE&amp;... quadro (ver DoomHost)
- * /doom/k?k=CHAVE&amp;... teclas
- * /doom/close?k=CHAVE
+ * /doom/open          the game key
+ * /doom/f?k=KEY&amp;... frame (see DoomHost)
+ * /doom/k?k=KEY&amp;... keys
+ * /doom/close?k=KEY
  * </pre>
  */
 public final class Doom implements AutoCloseable {
     private static final Pattern TARGET = Pattern.compile("/doom/(f|k|close)\\?k=([0-9a-f]{32})((?:&[a-z]=[0-9a-z,]*){0,4})");
     private static final int MAX_PENDING = 8, SAVERS = 128;
-    private static final String CLOSED = "o jogo fechou";
+    private static final String CLOSED = Msg.of("doom_game_closed", "the game closed");
 
     private static final class Game {
         long computer, seen;
@@ -61,7 +61,7 @@ public final class Doom implements AutoCloseable {
         timer.scheduleWithFixedDelay(this::reap, every, every, TimeUnit.MILLISECONDS);
     }
 
-    /** pedido do mod: o id e o do computador no servidor, e os jogos salvos ficam guardados */
+    /** Request from the mod: the id is the computer's id on the server, and saved games are kept */
     public CompletableFuture<Reply> handle(long computer, String target) {
         return handle(computer, target, true);
     }
@@ -69,31 +69,31 @@ public final class Doom implements AutoCloseable {
     private synchronized CompletableFuture<Reply> handle(long computer, String target, boolean known) {
         if (target.equals("/doom/open")) return open(computer, known);
         var m = TARGET.matcher(target);
-        if (!m.matches()) return done(target.matches("(?s)/doom/(f|k|close)\\b.*") ? 400 : 404, "pedido inv\u00e1lido");
+        if (!m.matches()) return done(target.matches("(?s)/doom/(f|k|close)\\b.*") ? 400 : 404, Msg.of("invalid_request", "invalid request"));
         var g = games.get(m.group(2));
         if (g == null || g.computer != computer) return done(404, CLOSED);
         g.seen = System.currentTimeMillis();
         if (m.group(1).equals("close")) {
-            close(g, "o programa saiu");
+            close(g, "the program left");
             return done(200, "ok");
         }
         if (g.open && !g.child.running()) {
-            close(g, "o processo saiu");
+            close(g, "the process left");
             return done(410, CLOSED);
         }
-        if (g.pending >= MAX_PENDING) return done(429, "pedidos demais");
+        if (g.pending >= MAX_PENDING) return done(429, Msg.of("too_many_requests", "too many requests"));
         g.pending++;
         return g.child.request("/" + m.group(1) + "?" + m.group(3).replaceFirst("^&", "")).thenApply(r -> {
             synchronized (this) {
                 g.pending--;
                 g.seen = System.currentTimeMillis();
-                if (r.status() == 410 || r.status() == 502) close(g, "o jogo saiu");
+                if (r.status() == 410 || r.status() == 502) close(g, "the game left");
             }
             return r;
         });
     }
 
-    // a pasta dos jogos salvos deste computador; null: nesta partida eles nao ficam
+    // this computer's saved-games folder; null: in this game they are not kept
     private String saves(long computer) {
         var wad = Path.of(config.wad()).getFileName().toString().replaceFirst("\\.[^.]*$", "");
         var all = saves.resolve(wad);
@@ -102,11 +102,11 @@ public final class Doom implements AutoCloseable {
         try {
             Files.createDirectories(all);
             try (var kept = Files.list(all)) {
-                if (kept.count() >= SAVERS) throw new IOException("j\u00e1 h\u00e1 " + SAVERS + " computadores com jogo salvo em " + all);
+                if (kept.count() >= SAVERS) throw new IOException("already " + SAVERS + " computers with a saved game in " + all);
             }
             return Files.createDirectory(mine).toAbsolutePath().toString();
         } catch (IOException e) {
-            log.accept("nexus-relay: computador " + computer + " sem jogo salvo: " + e.getMessage());
+            log.accept("nexus-relay: computer " + computer + " has no saved game: " + e.getMessage());
             return null;
         }
     }
@@ -115,7 +115,7 @@ public final class Doom implements AutoCloseable {
         var problem = problem();
         if (problem != null) return done(config.enabled() ? 502 : 403, problem);
         closeComputer(computer);
-        if (games.size() >= config.sessions()) return done(429, "o Doom j\u00e1 est\u00e1 em uso (limite de " + config.sessions() + " partidas)");
+        if (games.size() >= config.sessions()) return done(429, Msg.of("doom_busy", "Doom is already in use (limit of {n} games)", "n", config.sessions()));
         var g = new Game();
         g.computer = computer;
         g.seen = System.currentTimeMillis();
@@ -129,7 +129,7 @@ public final class Doom implements AutoCloseable {
         command.addAll(List.of("-jar", config.jar(), config.wad()));
         g.child = new Child(command, Long.MAX_VALUE / 2, "Doom");
         games.put(g.key, g);
-        log.accept("nexus-relay: computador " + computer + " abriu o Doom");
+        log.accept("nexus-relay: computer " + computer + " opened Doom");
         g.pending++;
         return g.child.request("/ok").thenApply(r -> {
             synchronized (this) {
@@ -139,39 +139,39 @@ public final class Doom implements AutoCloseable {
                     g.open = true;
                     return Reply.text(200, g.key);
                 }
-                close(g, "n\u00e3o abriu");
-                return Reply.text(502, "o Doom n\u00e3o abriu; veja o log do servidor");
+                close(g, "did not open");
+                return Reply.text(502, Msg.of("doom_open_failed", "Doom did not open; see the server log"));
             }
         });
     }
 
-    /** o que falta, numa linha; null: pode abrir */
+    /** what is missing, in one line; null: it can open */
     private String problem() {
-        if (!config.enabled()) return "Doom desligado no servidor (doom.enabled em config/nexus-relay.properties)";
+        if (!config.enabled()) return Msg.of("doom_disabled", "Doom is off on the server (doom.enabled in config/nexus-relay.properties)");
         if (config.jar().isEmpty() || !Files.isRegularFile(Path.of(config.jar()))) {
-            return "falta o nexus-doom.jar: aponte doom.jar em config/nexus-relay.properties";
+            return Msg.of("doom_jar_missing", "nexus-doom.jar is missing: set doom.jar in config/nexus-relay.properties");
         }
         if (config.wad().isEmpty() || !Files.isRegularFile(Path.of(config.wad()))) {
-            return "falta o WAD: aponte doom.wad (ex.: freedoom1.wad) em config/nexus-relay.properties";
+            return Msg.of("doom_wad_missing", "the WAD is missing: set doom.wad (e.g. freedoom1.wad) in config/nexus-relay.properties");
         }
         return null;
     }
 
-    /** o computador foi desligado */
+    /** the computer was turned off */
     public synchronized void closeComputer(long computer) {
-        for (var g : List.copyOf(games.values())) if (g.computer == computer) close(g, "computador desligado");
+        for (var g : List.copyOf(games.values())) if (g.computer == computer) close(g, "computer turned off");
     }
 
     private synchronized void close(Game g, String why) {
         if (!games.remove(g.key, g)) return;
-        log.accept("nexus-relay: computador " + g.computer + " fechou o Doom (" + why + ")");
-        workers.execute(g.child::close); // fechar espera o processo sair
+        log.accept("nexus-relay: computer " + g.computer + " closed Doom (" + why + ")");
+        workers.execute(g.child::close); // closing waits for the process to exit
     }
 
     private synchronized void reap() {
         long limit = System.currentTimeMillis() - idleMillis;
         for (var g : List.copyOf(games.values())) {
-            if (g.open && g.seen < limit) close(g, "o computador parou de pedir");
+            if (g.open && g.seen < limit) close(g, "the computer stopped asking");
         }
     }
 
@@ -182,30 +182,30 @@ public final class Doom implements AutoCloseable {
     @Override
     public void close() {
         synchronized (this) {
-            for (var g : List.copyOf(games.values())) close(g, "relay encerrado");
+            for (var g : List.copyOf(games.values())) close(g, "relay stopped");
         }
         timer.shutdownNow();
-        workers.close(); // o processo do jogo nao sai antes dos filhos
+        workers.close(); // the game process does not exit before its children
     }
 
-    /** o lado do computador por HTTP, na porta do relay (sem o mod); o id e o que ele declara */
+    /** The computer's side over HTTP, on the relay port (without the mod); the id is what it declares */
     public void control(HttpExchange x) throws IOException {
         var u = x.getRequestURI();
         var query = String.valueOf(u.getRawQuery());
         var id = Pattern.compile("(?:^|&)id=(\\d{1,9})(?:&|$)").matcher(query);
-        // id e n sao do transporte (tunnel.lua); o resto e o pedido
+        // id and n belong to the transport (tunnel.lua), not the request; the rest is the request
         var rest = query.equals("null") ? "" : String.join("&", Arrays.stream(query.split("&"))
                 .filter(p -> !p.startsWith("id=") && !p.startsWith("n=")).toList());
         var answer = id.find() ? handle(Long.parseLong(id.group(1)), u.getRawPath() + (rest.isEmpty() ? "" : "?" + rest), false)
-                : done(400, "falta o id");
-        // responde depois, sem prender uma thread do relay enquanto espera
+                : done(400, Msg.of("missing_id", "missing id"));
+        // reply later, without holding a relay thread while waiting
         answer.thenAcceptAsync(r -> {
             try (x) {
                 x.getResponseHeaders().set("Content-Type", "application/octet-stream");
                 x.sendResponseHeaders(r.status(), r.body().length == 0 ? -1 : r.body().length);
                 x.getResponseBody().write(r.body());
             } catch (IOException ignored) {
-                // o computador desistiu
+                // the computer gave up
             }
         }, workers);
     }

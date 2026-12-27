@@ -9,8 +9,8 @@ import java.util.*;
 import java.util.jar.JarFile;
 
 /**
- * As dependencias ficam em libs/*.jar dentro do jar: o NeoForge nao as ve (sem
- * conflito de pacotes com outros mods) e so este processo Java as carrega.
+ * The dependencies live in libs/*.jar inside the jar: NeoForge does not see them (no
+ * package clash with other mods), and only this Java process loads them.
  */
 public final class Boot {
     public static void main(String[] args) throws Exception {

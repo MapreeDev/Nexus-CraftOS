@@ -5,10 +5,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Um video tocando: uma thread decodifica e converte pedacos, poucos a frente do jogador. */
+/** A video being played: a thread decodes and converts pieces, a few ahead of the player. */
 final class Session {
     static final int SECS = 2, GROUP = 10, AHEAD = 5;
-    private static final int AUDIO = 6000 * SECS; // DFPWM a 48 kHz = 6000 bytes/s
+    private static final int AUDIO = 6000 * SECS; // DFPWM at 48 kHz = 6000 bytes/s
 
     final Clip clip;
     volatile long used = System.currentTimeMillis();
@@ -51,7 +51,7 @@ final class Session {
                     notifyAll();
                 }
             }
-            if (k == 0) throw new IOException("v\u00eddeo sem dados");
+            if (k == 0) throw new IOException(Msg.of("video_no_data", "The video has no data"));
         } catch (Throwable e) {
             synchronized (this) {
                 error = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -65,7 +65,7 @@ final class Session {
         }
     }
 
-    // "quadros fps grupo bytes_de_som bytes_por_tamanho...\n" + som + blocos
+    // "frames fps group sound_bytes bytes_per_size...\n" + sound + blocks
     private byte[] chunk(Media video, byte[] sound) {
         List<byte[][]> frames = new ArrayList<>();
         while (frames.size() < Media.FPS * SECS && !video.frames.isEmpty()) frames.add(video.frames.poll());
@@ -95,7 +95,7 @@ final class Session {
             while (!chunks.containsKey(k) && end == null && !dead && System.currentTimeMillis() < limit) wait(1000);
             byte[] d = chunks.get(k);
             if (d != null) return new Reply(200, d, "application/octet-stream");
-            return Reply.text(end != null && error == null ? 410 : 502, error == null ? "fim" : error);
+            return Reply.text(end != null && error == null ? 410 : 502, error == null ? Msg.of("session_ended", "The video ended") : error);
         }
     }
 

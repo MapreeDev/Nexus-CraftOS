@@ -21,9 +21,9 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
-/** YouTube pelo NewPipeExtractor. So aceita IDs: nunca um endereco escolhido pelo jogador. */
+/** YouTube through NewPipeExtractor. Only accepts IDs: never an address chosen by the player. */
 final class YouTube {
-    static final String BLOQUEIO = "O YouTube pediu confirma\u00e7\u00e3o de que n\u00e3o \u00e9 um rob\u00f4. Tente de novo mais tarde.";
+    static final String BLOQUEIO = Msg.of("youtube_bot_check", "YouTube asked for confirmation that this is not a robot. Try again later.");
     static final Pattern ID = Pattern.compile("[\\w-]{11}");
 
     record Info(String title, int duration, String videoUrl, String audioUrl, String userAgent) implements Clip {
@@ -51,7 +51,7 @@ final class YouTube {
 
     private record Cached<T>(long until, T value) {}
 
-    // filmes abertos da Blender (CC BY), direto do site oficial: tocam mesmo com o YouTube recusando
+    // open movies from Blender (CC BY), straight from the official site: they play even when YouTube refuses
     private static final String B = "https://download.blender.org/";
     static final Map<String, Info> LIVRES = new LinkedHashMap<>();
 
@@ -93,7 +93,7 @@ final class YouTube {
                 video = only.getContent();
                 audio = sound == null ? null : sound.getContent();
             } else {
-                throw new IOException("O YouTube n\u00e3o ofereceu um formato que eu saiba tocar");
+                throw new IOException(Msg.of("youtube_no_format", "YouTube did not offer a format I know how to play"));
             }
             var info = new Info(s.getName(), (int) s.getDuration(), video, audio, null);
             if (VIDEOS.size() > 50) VIDEOS.clear();
@@ -104,7 +104,7 @@ final class YouTube {
         }
     }
 
-    // o maior ate 360p, preferindo H.264 (o AV1 nao tem decodificador nos nativos)
+    // the largest up to 360p, preferring H.264 (the natives have no AV1 decoder)
     private static VideoStream pick(List<VideoStream> all) {
         Comparator<VideoStream> h264 = Comparator.comparing(v -> String.valueOf(v.getCodec()).startsWith("avc"));
         return all.stream().filter(v -> direct(v) && height(v) <= 360 && !String.valueOf(v.getCodec()).startsWith("av01"))
@@ -156,7 +156,7 @@ final class YouTube {
         return out;
     }
 
-    /** c=canal ou p=playlist viram um endereco do youtube.com; null se nao for uma forma conhecida */
+    /** c=channel or p=playlist become a youtube.com address; null if it is not a known form */
     static String listUrl(Map<String, String> q) {
         var channel = CHANNEL.matcher(q.getOrDefault("c", ""));
         if (channel.matches()) return "https://www.youtube.com/" + channel.group(1) + URLEncoder.encode(channel.group(2), StandardCharsets.UTF_8);
@@ -187,11 +187,11 @@ final class YouTube {
         }
     }
 
-    // verificacao de robo: so avisa, sem contornar
+    // robot check: only reports it, does not get around it
     static IOException failure(Exception e) {
         if (e instanceof SignInConfirmNotBotException || e instanceof ReCaptchaException) return new IOException(BLOQUEIO);
         var m = String.valueOf(e.getMessage());
-        return new IOException("O YouTube falhou: " + m.substring(0, Math.min(180, m.length())));
+        return new IOException(Msg.of("youtube_failed", "YouTube failed: {err}", "err", m.substring(0, Math.min(180, m.length()))));
     }
 
     private static final class Http extends Downloader {
