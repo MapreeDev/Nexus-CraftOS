@@ -21,7 +21,10 @@ local pages = {
   ["https://site.test/frame"] = [[<title>Frame</title><p>aqui<iframe src="/player" allowfullscreen width=320 height=96></iframe>]],
   ["https://site.test/player"] = [[<video><source src="/hls/a.m3u8" type="application/vnd.apple.mpegurl"></video>]],
   ["https://site.test/nada"] = [[<title>Nada</title><p>aqui<iframe src="/vazio" allowfullscreen width=320 height=96></iframe>]],
-  ["https://site.test/vazio"] = [[<script>montar()</script>]],
+  ["https://site.test/vazio"] = [[<p>nada aqui]],
+  ["https://site.test/pede"] = [[<title>Pede</title><p>lista<script>fetch('/hls/pedida.m3u8')</script>]],
+  ["https://site.test/fora"] = [[<title>Fora</title><p>aqui<iframe src="/montado" allowfullscreen width=320 height=96></iframe>]],
+  ["https://site.test/montado"] = [[<title>Montado</title><p>dentro<script>var x = new XMLHttpRequest(); x.open('GET', '/v/montado.' + 'mpd'); x.send()</script>]],
   ["https://site.test/js"] = [[<title>JS</title><div id=c></div><script>var v = document.createElement('video'); v.width = 320; v.height = 96; v.src = '/js.mp4'; document.getElementById('c').appendChild(v)</script>]],
 }
 local fetched = {}
@@ -155,6 +158,21 @@ browse(function()
   typed("https://site.test/nada")
   touch("Tocar v\237deo")
   see("monta por script", "motivo em uma linha")
+  -- the address the page asked for by itself
+  typed("https://site.test/pede")
+  touch("Tocar v\237deo")
+  see("Filme")
+  eq(last("/open?"):match("^/open%?u=([^&]*)"), "https%3A%2F%2Fsite.test%2Fhls%2Fpedida.m3u8", "requested playlist")
+  send({"key", "backspace"})
+  -- player mounted by script inside an iframe: the browser opens it and runs it
+  typed("https://site.test/fora")
+  touch("Tocar v\237deo")
+  see("dentro", "player page opened")
+  touch("Tocar v\237deo")
+  see("Filme")
+  eq(last("/open?"):match("^/open%?u=([^&]*)"), "https%3A%2F%2Fsite.test%2Fv%2Fmontado.mpd", "request inside the player")
+  eq(last("/open?"):match("&r=([^&]*)"), "https%3A%2F%2Fsite.test%2Fmontado", "referer is the player")
+  send({"key", "backspace"})
   -- recusa do relay: aparece no player e fica na barra ao voltar
   refuse = "Este v\237deo tem DRM"
   typed("https://site.test/topo")

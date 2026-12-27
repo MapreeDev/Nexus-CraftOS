@@ -681,6 +681,7 @@ local function request(u, method, body, headers, cb)
   for k, x in pairs(headers or {}) do h[k] = x end
   local sends = method == "POST" or method == "PUT" or method == "PATCH" or method == "DELETE"
   u = u:gsub("#.*", "")
+  if W.isMedia(u) and nav.mod("media").saw(s.p, u, s.url) and not s.dirty then s.dirty = true os.queueEvent("web_js") end
   local ok = (sends or method == "GET" or method == "HEAD" or method == "OPTIONS") and u:match("^https?://")
     and pcall(http.request, {url = u, headers = h, body = sends and (body or "") or nil, method = method, binary = true, timeout = 8})
   if not ok then s.tasks[#s.tasks + 1] = function() cb(0, "", "", u) end os.queueEvent("web_js") return end
@@ -1011,7 +1012,7 @@ local function work(j)
     elseif j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
       setStatus("abrindo...")
       local b, kind, code, final
-      if not yt then b, kind, code, final = W.get(j.url, j.post)
+      if not yt then b, kind, code, final = W.get(j.url, j.post, nav.refs and nav.refs[j.url])
       elseif via then code, b = tv.get(via, id)
       else b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200 end
       if j.gen ~= gen then error(CANCEL, 0) end
@@ -1377,6 +1378,7 @@ function nav.play(target)
     return kind == "video" and id or nil
   end)
   if not found then return say(why) end
+  if found.open then nav.refs = {[found.open] = found.ref} return go(found.open) end
   local via = tv.find()
   if not via then return say("Sem v\237deo: falta o nexus-relay.jar") end
   setStatus("")
