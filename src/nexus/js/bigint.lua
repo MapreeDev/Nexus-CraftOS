@@ -4,7 +4,7 @@ return function(R)
 local getmetatable, setmetatable, tonumber, type = getmetatable, setmetatable, tonumber, type
 local floor, format, sub = math.floor, string.format, string.sub
 local TOPRIM, TN, throw = R.TOPRIM, R.TN, R.throw
-local B, W = 10000000, 7        -- base 1e7: o produto de dois cabe exato num double
+local B = 10000000              -- base 1e7: o produto de dois cabe exato num double
 local MAXLIMBS = 3000           -- ~21 mil algarismos: um expoente enorme nao trava o computador
 
 local data = setmetatable({}, {__mode = "k"})   -- objeto -> {neg, limbs do menor para o maior}

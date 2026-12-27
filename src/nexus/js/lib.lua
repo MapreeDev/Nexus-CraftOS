@@ -37,7 +37,6 @@ local wk = {}
 for _, n in ipairs{"iterator", "asyncIterator", "hasInstance", "toPrimitive", "toStringTag", "match", "matchAll", "replace", "search", "split", "species"} do
   wk[n] = newsym("Symbol." .. n)
 end
-R.symbols = wk
 local symIterator, symTag = wk.iterator, wk.toStringTag
 R.symIterator, R.symAsyncIterator, R.symHasInstance, R.symToPrimitive, R.symToStringTag = symIterator, wk.asyncIterator, wk.hasInstance, wk.toPrimitive, symTag
 
@@ -111,7 +110,6 @@ R.IteratorProto = IteratorProto
 def(IteratorProto, symIterator, 0, function(this) return this end)
 local VD = R.SHAPE{"value", "done"}
 local function result(v, done) return R.LIT(VD, {value = v, done = done}) end
-R.iterResult = result
 local STEP = {}
 local function iterProto(tag)
   local p = newobj(IteratorProto)
