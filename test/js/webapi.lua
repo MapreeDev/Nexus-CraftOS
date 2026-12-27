@@ -36,6 +36,7 @@ local cases = {
   {"eval", "window.zz=1;const i=eval;t(eval('1+2')===3&&i('var yy=zz+1; yy')===2&&window.yy===2&&eval('({a:1})').a===1&&eval(5)===5&&eval('if(1){}')===undefined&&(()=>{try{eval('(')}catch(e){return e instanceof SyntaxError}})())"},
   {"on demand, microtasks do not help", "let o='';Promise.resolve().then(()=>o+='m');new Blob([]);o+='s';setTimeout(()=>t(o==='sm'),0)"},
   {"selectors in long lists", "const u=document.createElement('ul');u.innerHTML='<li class=a>1</li>x<li>2</li><li class=a><b></b><i></i></li><li>4</li>';document.body.append(u);const q=s=>[...u.querySelectorAll(s)].map(e=>e.tagName+[...u.querySelectorAll('li')].indexOf(e.closest('li'))).join();const got=[q('li:nth-child(2)'),q('li.a ~ li'),q('li.a + li'),q('b + i'),q('li:last-child'),q('li.a b, li:first-child')].join(';');u.remove();t(got==='LI1;LI1,LI2,LI3;LI1,LI3;I2;LI3;LI0,B2')"},
+  {"client rects", "const p=document.querySelector('p'),d=document.createElement('div');setTimeout(()=>{const r=p.getClientRects();t(r.length===1&&r[0].width>0&&r.item(0)===r[0]&&r.item(1)===null&&d.getClientRects().length===0)},300)"},
   {"open navigates", "setTimeout(()=>open('/nova'),2000);t(true)"},
 }
 local html, got = {"<body><p>x</p>"}, {}

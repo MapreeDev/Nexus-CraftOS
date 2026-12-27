@@ -581,10 +581,18 @@ end
 method("insertAdjacentHTML", 2, function(n, w, s) adjacent(n, w, fromHtml(str(s))) end)
 method("insertAdjacentElement", 2, function(n, w, c) adjacent(n, w, incoming(c)) return c end)
 method("insertAdjacentText", 2, function(n, w, s) adjacent(n, w, {{text = str(s)}}) end)
-method("getBoundingClientRect", 0, function(n)
+local function box(n)
   local x, y, w, h = 0, 0, 0, 0
   if o.rect then x, y, w, h = o.rect(n) y = y - (o.scrollPos and o.scrollPos() or 0) end
-  return obj{x = x, y = y, left = x, top = y, width = w, height = h, right = x + w, bottom = y + h}
+  return obj{x = x, y = y, left = x, top = y, width = w, height = h, right = x + w, bottom = y + h}, w > 0 or h > 0
+end
+method("getBoundingClientRect", 0, function(n) return (box(n)) end)
+-- one box per element (inline fragments are not split); none when it is not drawn
+method("getClientRects", 0, function(n)
+  local r, drawn = box(n)
+  local l = array(drawn and {r} or {})
+  rawset(l, "item", fn("item", 1, function(_, i) return rawget(l, i) or NULL end))
+  return l
 end)
 method("focus", 0, function(n) if o.focus then o.focus(n) end end)
 method("blur", 0, function() if o.focus then o.focus() end end)
