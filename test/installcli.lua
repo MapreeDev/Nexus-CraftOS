@@ -214,7 +214,7 @@ drives.right = kept
 local asked = {}
 local function open(program, path)
   local env = setmetatable({shell = {getRunningProgram = function() return path end}, fs = fs,
-    loadfile = function(p) asked[#asked + 1] = p return function() return {t = tostring} end end}, {__index = _G})
+    loadfile = function(p) asked[#asked + 1] = p return function() return {t = tostring, release = function() end} end end}, {__index = _G})
   env._ENV = env
   local chunk = assert(load(files[program], "@" .. path, "t", env))
   if setfenv then setfenv(chunk, env) end

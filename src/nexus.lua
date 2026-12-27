@@ -20,6 +20,7 @@ while tries < 5 do
   local f, err = loadfile(NEXUS_DIR .. "/web.lua", nil, _ENV)
   if not f then printError(err) return end
   local ok, e = pcall(f, table.unpack(args))
+  assert(loadfile(NEXUS_DIR .. "/get.lua", nil, _ENV))().release() -- closed: its parts may leave a full disk
   if e == "Terminated" or ok and e ~= "update" and e ~= "reopen" then return end
   if e == "reopen" then -- already updated: just open again
     args = {}

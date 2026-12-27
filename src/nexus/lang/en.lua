@@ -34,6 +34,7 @@ return {
   ["get.downloading"] = "Downloading {part} (first time only)...",
   ["get.no_network_download"] = "No network to download {part}",
   ["get.no_network_update"] = "No network to update Nexus",
+  ["get.freed"] = "Freed {kb} KB (downloads again when needed): {parts}",
   ["get.no_space"] = "Not enough space for {part}: {kb} KB of free space needed",
   ["get.part_auth"] = "the game network check",
   ["get.part_doom"] = "Doom",

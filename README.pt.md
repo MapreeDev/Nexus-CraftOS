@@ -58,7 +58,7 @@ Um computador costuma ter 1 MB. O Nexus ocupa cerca de 360 KB. O resto é baixad
 | Verificação da rede do jogo | você aprova um site da rede do jogo | 3 KB |
 | Textos em português | você escolhe português | 15 KB |
 
-Se faltar rede ou espaço, a tela avisa e nada fica pela metade.
+Quando o disco enche, o Nexus apaga as partes que nenhum programa ou serviço em execução usa, começando pelas usadas há mais tempo, e avisa o que liberou. Elas são baixadas de novo quando precisar. Seus arquivos e dados salvos ficam. Se faltar rede ou espaço, a tela avisa e nada fica pela metade.
 
 ### Atualizar
 

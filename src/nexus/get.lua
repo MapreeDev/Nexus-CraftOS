@@ -106,14 +106,26 @@ function M.slim(text)
 end
 
 ---------------------------------------------------------------- on demand
-local function readManifest()
+local function read(path)
   local ok, text = pcall(function()
-    local f = fs.open(M.MANIFEST, "r")
+    local f = fs.open(path, "r")
     local s = f.readAll()
     f.close()
     return s
   end)
-  if not ok then return nil end
+  if ok then return text end
+end
+
+local function write(path, data)
+  local f = assert(fs.open(path, "wb"))
+  local ok, e = pcall(f.write, data)
+  pcall(f.close)
+  if not ok then error(e, 0) end
+end
+
+local function readManifest()
+  local text = read(M.MANIFEST)
+  if not text then return nil end
   local base, hashes = nil, {}
   for name, value in text:gmatch("(%S+) ?([^\n]*)") do
     if name == "base" then base = value else hashes[name] = value end
@@ -139,11 +151,111 @@ local function update(base, key)
   return "updated"
 end
 
-local function write(path, data)
-  local f = assert(fs.open(path, "wb"))
-  local ok, e = pcall(f.write, data)
-  pcall(f.close)
-  if not ok then error(e, 0) end
+---------------------------------------------------------------- room on a full disk
+-- the parts each running program uses, by its environment: only in memory, so a restart starts clean
+local env = _ENV or getfenv()
+local G = env._G or _G
+local function holders()
+  G.__nexus_parts = G.__nexus_parts or setmetatable({}, {__mode = "k"})
+  return G.__nexus_parts
+end
+
+-- the program that asked for parts ends: they are free to go
+function M.release() holders()[env] = nil end
+
+-- runs a command and ends its marks, also when it stops on an error or Ctrl+T
+function M.run(command, ...)
+  local ok, result = pcall(command, ...)
+  M.release()
+  if not ok then error(result, 0) end
+  return result
+end
+
+-- marks the part as in use and notes the order of use, the oldest first
+local function use(key)
+  local mine = holders()[env] or {}
+  holders()[env], mine[key] = mine, true
+  local order, last = {}, read(DIR .. "/used") or ""
+  if last:match("%S+$") == key then return end
+  for other in last:gmatch("%S+") do
+    if other ~= key then order[#order + 1] = other end
+  end
+  order[#order + 1] = key
+  pcall(write, DIR .. "/used", table.concat(order, " ")) -- a full disk loses only the order
+end
+
+-- what can leave the installation at root to make room, the least recently used first: {part=, files=}.
+-- Only files of `names` (the manifest) that no part in use needs: those of `keep`, of running programs
+-- and of the services of config.json. A shared file leaves with the part used last
+function M.removable(root, names, keep)
+  local dir = root .. "/nexus"
+  for _, mine in pairs(holders()) do
+    for key in pairs(mine) do keep[key] = true end
+  end
+  local config = read(dir .. "/config.json")
+  if config then
+    config, keep.node = config:gsub("\\/", "/"), true
+    for _, name in ipairs(names) do
+      if config:find(name:sub(#"nexus/" + 1), 1, true) then
+        for key in pairs(M.parts(name)) do keep[key] = true end
+      end
+    end
+  end
+  local rank, i = {}, 0
+  for key in (read(dir .. "/used") or ""):gmatch("%S+") do i = i + 1 rank[key] = i end
+  local here, installed = {}, {}
+  for _, name in ipairs(names) do
+    local parts = M.parts(name)
+    if next(parts) and fs.exists(root .. "/" .. name) then
+      here[#here + 1] = {name = name, parts = parts}
+      for key in pairs(parts) do
+        if name:find(M.PARTS[key].has) then installed[key] = true end
+      end
+    end
+  end
+  local function later(a, b)
+    if not b then return true end
+    if installed[a] ~= installed[b] then return installed[a] end
+    if (rank[a] or 0) ~= (rank[b] or 0) then return (rank[a] or 0) > (rank[b] or 0) end
+    return a > b
+  end
+  local groups, out = {}, {}
+  for _, file in ipairs(here) do
+    local owner, held = nil, false
+    for key in pairs(file.parts) do
+      held = held or keep[key]
+      if later(key, owner) then owner = key end
+    end
+    if not held then
+      if not groups[owner] then
+        groups[owner] = {part = owner, files = {}}
+        out[#out + 1] = groups[owner]
+      end
+      table.insert(groups[owner].files, file.name)
+    end
+  end
+  table.sort(out, function(a, b) return later(b.part, a.part) end)
+  return out
+end
+
+-- removes unused parts until `bytes` are free, and says what left; nothing leaves if that is not enough
+local function makeRoom(names, bytes, say)
+  local path = ROOT == "" and "/" or ROOT
+  local free = fs.getFreeSpace(path)
+  if free >= bytes then return true end
+  local groups, could = M.removable(ROOT, names, {["lang_" .. settings.get("nexus.lang", "en")] = true}), free
+  for _, group in ipairs(groups) do
+    for _, name in ipairs(group.files) do could = could + fs.getSize(ROOT .. "/" .. name) end
+  end
+  if could < bytes then return false end
+  local gone = {}
+  for _, group in ipairs(groups) do
+    if fs.getFreeSpace(path) >= bytes then break end
+    for _, name in ipairs(group.files) do fs.delete(ROOT .. "/" .. name) end
+    gone[#gone + 1] = t(M.PARTS[group.part].name)
+  end
+  say(t("get.freed", {kb = math.floor((fs.getFreeSpace(path) - free) / 1024), parts = table.concat(gone, ", ")}))
+  return fs.getFreeSpace(path) >= bytes
 end
 
 -- true (already there or downloaded), "updated" (all of Nexus was updated: reload) or nil and the reason
@@ -151,6 +263,8 @@ function M.need(key, say)
   local part = M.PARTS[key]
   local base, hashes = readManifest()
   if not base then return true end -- no list (src copied by hand): the files are all there
+  use(key)
+  say = say or print
   local missing = {}
   for name, hash in pairs(hashes) do
     if M.parts(name)[key] and not fs.exists(ROOT .. "/" .. name) then missing[#missing + 1] = {name = name, hash = hash} end
@@ -158,7 +272,7 @@ function M.need(key, say)
   if #missing == 0 then return true end
   table.sort(missing, function(a, b) return a.name < b.name end)
   local name = t(part.name)
-  ;(say or print)(t("get.downloading", {part = name}))
+  say(t("get.downloading", {part = name}))
   local size = 0
   for _, file in ipairs(missing) do
     local body, gone = fetch(base .. file.name)
@@ -167,11 +281,14 @@ function M.need(key, say)
     file.data = file.name:find("%.lua$") and M.slim(body) or body
     size = size + #file.data
   end
-  local free = fs.getFreeSpace(ROOT == "" and "/" or ROOT)
   local function full()
     return nil, t("get.no_space", {part = name, kb = math.ceil((size + 10000) / 1024)})
   end
-  if free < size + 10000 then return full() end
+  -- only now that the installed version proved downloadable may other parts leave
+  local names = {}
+  for file in pairs(hashes) do names[#names + 1] = file end
+  table.sort(names)
+  if not makeRoom(names, size + 10000, say) then return full() end
   -- each file goes in whole (written beside and swapped); if one fails, the ones that went in are removed
   for i, file in ipairs(missing) do
     local path = ROOT .. "/" .. file.name

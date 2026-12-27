@@ -204,6 +204,7 @@ manifest = table.concat(manifest, "\n") .. "\n"
 local size = #manifest
 for i in ipairs(FILES) do size = size + (got[i] and #got[i] or 0) end
 local need = size + 10000
+local dropped = {} -- parts nobody uses that leave a full disk
 
 ---------------------------------------------------------------- where
 local function present(path) return fs.exists(path) and fs.getSize(path) or 0 end
@@ -221,17 +222,41 @@ local function inspect(place)
     f.close()
   end
   for i, name in ipairs(FILES) do
-    if got[i] then old = old + present(root .. "/" .. name) end
+    if got[i] then old = old + present(root .. "/" .. name)
+    elseif dropped[name] and fs.exists(root .. "/" .. name) then place.gone[#place.gone + 1] = name end
   end
   for _, name in ipairs(place.gone) do old = old + present(root .. "/" .. name) end
   place.free, place.old = fs.getFreeSpace(path), old + present(root .. "/nexus/manifest")
   local capacity = fs.getCapacity(path)
+  place.why, place.small = nil, nil
   if fs.isReadOnly(path) then place.why = t("install.read_only")
   elseif capacity and capacity < need then place.why, place.small = t("install.too_small", {size = kb(capacity)}), true
   elseif place.free + place.old < need then place.why = t("install.no_space") end
 end
 inspect(computer)
 for _, d in ipairs(drives) do inspect(d) end
+-- an update that does not fit where Nexus already is: unused parts leave, the least recently used first
+-- (get.lua); they are still published, so they come back when asked for
+local freed = {}
+local here = not opts.to and not (ask and #drives > 0) and current
+for _, place in ipairs{computer, table.unpack(drives)} do
+  if place.root == here and place.why and fs.exists(here .. "/nexus/manifest") then
+    local keep = {["lang_" .. lang] = true}
+    if WANT then keep[WANT] = true end
+    for _, group in ipairs(G.removable(here, FILES, keep)) do
+      if not place.why then break end
+      for _, name in ipairs(group.files) do dropped[name] = true end
+      size = #manifest
+      for i, name in ipairs(FILES) do
+        if dropped[name] then got[i] = nil end
+        size = size + (got[i] and #got[i] or 0)
+      end
+      need = size + 10000
+      freed[#freed + 1] = t(G.PARTS[group.part].name)
+      inspect(place)
+    end
+  end
+end
 local function label(place) return place.side and t("install.disk", {name = place.side}) or t("install.this_computer") end
 
 local places, target = {computer}, nil
@@ -279,6 +304,11 @@ local function write(path, data)
   written[#written + 1] = path
 end
 print(t("install.installing", {where = label(target), size = kb(size)}))
+if freed[1] then
+  local bytes = 0
+  for name in pairs(dropped) do bytes = bytes + present(root .. "/" .. name) end
+  print(t("get.freed", {kb = math.floor(bytes / 1024), parts = table.concat(freed, ", ")}))
+end
 for _, name in ipairs(target.gone) do fs.delete(root .. "/" .. name) end
 for i, name in ipairs(FILES) do
   if got[i] then
