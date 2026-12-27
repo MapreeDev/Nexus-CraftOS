@@ -77,5 +77,51 @@ sent = {}
 open(2, "d")
 eq(replies(2)[1] and replies(2)[1].t, "k", "outro computador ainda conecta")
 
+-- so quem recebeu o pedido responde
+local answered
+sent = {}
+net.request({url = "http://pc2/"}, function(err, status) answered = err or status end)
+local asked = sent[1].msg.id
+local function answer(who) from(who, {v = 1, kind = "s", id = asked, seq = 1, n = 1, data = "", status = 200, headers = {}}) end
+answer(3)
+eq(answered, nil, "resposta de outro computador")
+answer(2)
+eq(answered, 200, "resposta do computador certo")
+
+-- tetos
+local many = {}
+for i = 1, 33 do many["h" .. i] = "v" end
+eq(fetch({url = "http://localhost/", headers = many}), "EINVAL", "cabecalhos demais")
+eq(fetch({url = "http://localhost/", headers = {a = ("x"):rep(9000)}}), "EINVAL", "cabecalhos grandes demais")
+eq(fetch({url = "http://localhost/", body = ("x"):rep(net.MAXBODY + 1)}), "EMSGSIZE", "corpo grande demais")
+eq(fetch({url = "http://localhost:81/"}), "ECONNREFUSED", "porta sem servidor neste computador")
+net.listen(82, function(_, reply) reply(200, {}, ("x"):rep(net.MAXBODY + 1)) end)
+eq(fetch({url = "http://localhost:82/"}), 500, "resposta grande demais")
+
+-- websocket: mensagem grande demais, confirmacao inventada
+local server, ended
+net.upgrade(80, function(conn) server = conn conn.on = {close = function(code) ended = code end} return true end)
+open(3, "g")
+eq(server:send(("x"):rep(net.MAXBODY + 1)), false, "envio grande demais")
+sent = {}
+server:send("oi")
+from(3, {v = 1, kind = "w", t = "k", id = "g", s = "c", ack = 99})
+from(3, {v = 1, kind = "w", t = "k", id = "g", s = "c", ack = "1"})
+now = now + 1100
+for i = 1, tid do net.event({"timer", i}) end
+eq(#replies(3) > 1, true, "confirmacao inventada nao apaga o que falta entregar")
+local seq = 1
+for _ = 1, net.MAXBODY / net.CHUNK + 1 do
+  seq = seq + 1
+  from(3, {v = 1, kind = "w", t = "d", id = "g", s = "c", seq = seq, bin = false, last = false, data = ("x"):rep(net.CHUNK)})
+end
+eq(ended, 1009, "mensagem recebida grande demais")
+-- conexao de outra aba deste computador: quem nao e o dono fica quieto
+local other = _ENV or getfenv()
+other.__nexus_conns["4:dela:s"] = true
+sent = {}
+from(4, {v = 1, kind = "w", t = "d", id = "dela", s = "c", seq = 1, bin = false, last = true, data = "x"})
+eq(#sent, 0, "conexao de outra aba")
+
 if fails > 0 then os.exit(1) end
 print("net OK")

@@ -181,7 +181,7 @@ const tests = {
     for (const bad of ['x', 'null', '[1]', '{"t":"send"}', { t: 'send', cid: 'k', to: BIA.uuid, text: '' }, { t: 'send', cid: 'k', to: BIA.uuid, text: 'x'.repeat(501) },
       { t: 'send', cid: 'k', to: 'ninguem', text: 'x' }, { t: 'send', cid: 'k', to: '__proto__', text: 'x' }, { t: 'send', cid: {}, to: BIA.uuid, text: 'x' },
       { t: 'group', name: 'n', members: 'bbbb-2' }, { t: 'group', name: '', members: [BIA.uuid] }, { t: 'read', conv: 'zz', seq: 1 }, { t: 'got', seq: -1 }, { t: 'toString' },
-      'x'.repeat(5000)]) await a.say(bad);
+      { t: 'send', cid: 'pad', to: BIA.uuid, text: 'quadro grande demais', pad: 'y'.repeat(5000) }, 'x'.repeat(5000)]) await a.say(bad);
     assert.equal(b.all('msg').length, 0);
     w.time += 60000;
     await a.say({ t: 'send', cid: 'n', to: BIA.uuid, text: 'a\u0000b\nc' });
@@ -240,6 +240,8 @@ const tests = {
     await b.say({ t: 'answer', ok: true });
     assert.deepEqual([a.last('talk').name, b.last('talk').name], ['Bia', 'Ana']);
     assert.ok(b2.last('end'), 'a outra tela para de tocar');
+    await b2.say({ t: 'hang' });
+    assert.equal(a.last('end'), undefined, 'so quem esta na chamada desliga');
     await a.say({ t: 'draft', text: 'o' });
     await a.say({ t: 'draft', text: 'oi' });
     assert.deepEqual(b.all('draft').map(d => d.text), ['o', 'oi']);
