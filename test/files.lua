@@ -1,7 +1,7 @@
 -- explorador de arquivos (sem navegador): lista, abre, mostra e toca do disco
 local W = dofile("src/nexus/webnet.lua")
 local disk = {["a.txt"] = "linha <1>\n", ["z"] = {}, ["disk"] = {["foto.png"] = "\137PNG", ["som.dfpwm"] = string.rep("x", 15000),
-  ["ani.bimg"] = "ANIM", ["desenho.nfp"] = "e e\n 1\n", ["pag.html"] = "<title>Oi</title>", ["f.mp4"] = "mp4", ["bin"] = "a\0b", ["a b&c.lua"] = "return 1"}}
+  ["ani.bimg"] = "ANIM", ["desenho.nfp"] = "e e\n 1\n", ["pag.html"] = "<title>Oi</title>", ["f.mp4"] = "mp4", ["mau.bimg"] = "MAU", ["bin"] = "a\0b", ["a b&c.lua"] = "return 1"}}
 local function node(p)
   local n = disk
   for part in p:gmatch("[^/]+") do if type(n) ~= "table" then return nil end n = n[part] end
@@ -19,6 +19,7 @@ fs = {
   end,
 }
 textutils = {unserialize = function(s)
+  if s == "MAU" then return {{{1, "0", "f"}}} end
   assert(s == "ANIM")
   return {version = "1.0.0", animated = true, secondsPerFrame = 0.5, palette = {[14] = {0x123456}},
     {{"AB", "00", "ee"}}, {{"C ", "1 ", " f"}}}
@@ -100,6 +101,11 @@ local function frame(c, j) local p = math.floor(j / c.grp) * (48 + c.grp * 36) +
 eq(frame(c, 0):sub(13, 24), " AB " .. "0000" .. "feef", "quadro 1: texto, frente, fundo")
 eq(frame(c, 1):sub(13, 24), " C  " .. "0100" .. "ffff", "quadro 2: transparente vira fundo")
 eq(c.data:sub(14 * 3 + 1, 14 * 3 + 3), "\18\52\86", "paleta do arquivo")
+
+-- .bimg quebrado (veio de outro computador) nao chega ao player: abre como texto
+local bad_url, bad = F.open("disk%2Fmau.bimg")
+eq(bad, nil, "bimg quebrado: sem fonte")
+eq(bad_url, "local/arquivo/disk%2Fmau.bimg", "bimg quebrado: abre o arquivo")
 
 local _, still = F.open("disk%2Fdesenho.nfp")
 ask(still, "/open?u=&s=4x4&t=0")
