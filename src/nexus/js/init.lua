@@ -314,7 +314,23 @@ end
 
 ---------------------------------------------------------------- ajudantes do codigo gerado
 H.GO, H.LEX, H.TY, H.SEL, H.PC, H.ERR = GO, LEX, type, select, pcall, error
-H.m_floor, H.m_ceil, H.m_abs, H.m_sqrt = math.floor, math.ceil, math.abs, math.sqrt
+-- Math.floor(numero) e companhia: atalho so enquanto o objeto Math e a funcao forem os de fabrica
+do
+  local floor, abs, sqrt = math.floor, math.abs, math.sqrt
+  for name, fast in pairs{
+    floor = function(x) if x == 0 or x - x ~= 0 then return x end return floor(x) end,
+    ceil = function(x) if x == 0 or x - x ~= 0 then return x end local r = -floor(-x) if r == 0 then return R.NZ end return r end,
+    abs = abs,
+    sqrt = function(x) if x < 0 then return R.NAN end return sqrt(x) end,
+  } do
+    local own = GO.Math[name]
+    H["m_" .. name] = function(x)
+      local M = GO.Math
+      if type(M) == "table" and rawget(M, name) == own then return fast(x) end
+      return R.call(R.G(M, name), M, x)
+    end
+  end
+end
 H.SETLEN, H.SETPROTO = R.setlen, R.setproto
 function H.GETPROTO(o)
   if type(o) == "table" and o ~= NULL then return R.protoOf(o) or NULL end

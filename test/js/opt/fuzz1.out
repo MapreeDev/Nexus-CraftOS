@@ -1,0 +1,187 @@
+'run0'
+-Infinity -Infinity undefined undefined false
+NaN
+'TypeError'
+'TypeError'
+'TypeError'
+'TypeError'
+NaN NaN false
+1
+0
+false Infinity
+NaN NaN false
+'TypeError'
+20 9 false
+NaN obj 0 undefined 115 1 115 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s'
+'run1'
+'0 12 003' 4 0 undefined false
+-Infinity
+NaN false
+false true
+false
+false
+0
+0
+0
+0
+-1
+'0'
+false false
+'TypeError'
+-Infinity '0x1f-Infinity'
+-1 -1 null -Infinity obj 1 obj 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2'
+'run2'
+'0ZZtrueZtruetrue3' 9 5 undefined false
+-0
+'TypeError'
+-0 -1 false
+10 4 false
+-5
+0 -1 false
+2147483648
+NaN
+NaN
+2147483649
+NaN
+NaN
+2147483650
+NaN
+NaN
+2147483651
+NaN
+NaN
+-0 5 2147483651 0 3 1 true 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s'
+'run3'
+12884901879 1.5 ' 12 ' undefined false
+false
+1
+true 'abc 12 '
+Infinity
+NaN
+NaN '0x1fNaN'
+0
+2.5 Infinity 2.5 NaN 115 1 true 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s,g1,g0,s,g1'
+'run4'
+'00x1f-Infinity-Infinity3' -Infinity 'abc' undefined false
+undefined
+false NaN
+false false
+true false
+'TypeError'
+'TypeError'
+'TypeError'
+NaN
+5
+NaN
+NaN NaN false
+0 115 false NaN 2 1 NaN 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s,g1,g0,s,g1,g1,g0,g2,g2,s,s'
+'run5'
+Infinity '0 12 12123' -0 undefined false
+true '0 12 '
+-0 -1 false
+-0
+4 1 false
+1
+0
+-0 -1 false
+-0 -1 false
+Infinity true
+'TypeError'
+-0 -0 ' 12 ' null 0 0 NaN 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s,g1,g0,s,g1,g1,g0,g2,g2,s,s,g1,g0,g0'
+'run6'
+'00x1f31313' 3 0 undefined false
+2147483647
+Infinity
+Infinity
+Infinity
+0 -1 false
+0 -1 false
+0 -1 false
+NaN NaN
+4294967294 2147483646 false
+'TypeError'
+Infinity
+false false
+'TypeError'
+NaN
+false false
+'TypeError'
+NaN
+false false
+'TypeError'
+NaN
+false false
+'TypeError'
+NaN
+NaN
+'TypeError'
+NaN undefined 0 NaN NaN undefined NaN 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s,g1,g0,s,g1,g1,g0,g2,g2,s,s,g1,g0,g0,g1,g0,va,va,va,va,va,g2,s,s,s,s,s,s,s,s'
+'run7'
+'00x1f003' 3 NaN undefined false
+NaN
+NaN '0NaN'
+2 0 false
+115
+NaN
+2 0 false
+-0 false
+'TypeError'
+115 2 0 3 -0 false obj 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s,g1,g0,s,g1,g1,g0,g2,g2,s,s,g1,g0,g0,g1,g0,va,va,va,va,va,g2,s,s,s,s,s,s,s,s,g1,g0,s,va,s,s'
+'run8'
+'00x1fNaNNaN3' '00x1fNaNNaN3' obj undefined false
+'boolean'
+8589934590 4294967294 false
+961 false
+961 false
+961 false
+961 false
+'TypeError'
+'TypeError'
+NaN NaN false
+null
+NaN
+4294967295 null NaN -7 obj -Infinity 'abc' 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s,g1,g0,s,g1,g1,g0,g2,g2,s,s,g1,g0,g0,g1,g0,va,va,va,va,va,g2,s,s,s,s,s,s,s,s,g1,g0,s,va,s,s,g1,g0,s,g2,va,ta,vb,va,va,ta,vb,va,va,ta,vb,va,va,ta,vb,va,va,vb,g1,g1,g1,g1,g1,g1,g1,g1'
+'run9'
+-4 6 obj undefined false
+230 114 false
+'TypeError'
+2 0 false
+'TypeError'
+1
+5
+1
+5
+1
+5
+1
+5
+NaN false
+undefined '3' 6 1 null 268435455 'abc' 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s,g1,g0,s,g1,g1,g0,g2,g2,s,s,g1,g0,g0,g1,g0,va,va,va,va,va,g2,s,s,s,s,s,s,s,s,g1,g0,s,va,s,s,g1,g0,s,g2,va,ta,vb,va,va,ta,vb,va,va,ta,vb,va,va,ta,vb,va,va,vb,g1,g1,g1,g1,g1,g1,g1,g1,g1,g0,g0,g2,g1,vb,s,g1,g2,g2,g2,g2'
+'run10'
+'00NaNNaN3' '00NaNNaN3' 2 undefined false
+false
+NaN
+obj
+undefined
+1
+'TypeError'
+false true
+NaN NaN false
+NaN undefined 0 1.6029715461565607e-33 false 268435455 'abc' 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s,g1,g0,s,g1,g1,g0,g2,g2,s,s,g1,g0,g0,g1,g0,va,va,va,va,va,g2,s,s,s,s,s,s,s,s,g1,g0,s,va,s,s,g1,g0,s,g2,va,ta,vb,va,va,ta,vb,va,va,ta,vb,va,va,ta,vb,va,va,vb,g1,g1,g1,g1,g1,g1,g1,g1,g1,g0,g0,g2,g1,vb,s,g1,g2,g2,g2,g2,vb,g1,g0,s,vb,g0,vb,vb,vb,vb,vb,vb,vb,vb,vb,g1,vb,vb,vb,vb,vb,vb,vb,vb,g1,vb,vb,vb,vb,vb,vb,vb,vb,g1,vb,vb,vb,vb,vb,vb,vb,vb,g1'
+'run11'
+6 5 115 undefined false
+'abc'
+9007199254740991
+false 'Infinityabc'
+'TypeError'
+0 false
+'TypeError'
+0
+'null 12 ' 2147483647
+'TypeError'
+-1
+false
+-2
+false
+'TypeError'
+undefined NaN -1 0 -2 268435455 115 's,g1,g0,vb,va,vb,va,g1,g1,s,s,s,s,g0,g1,g0,s,s,g2,g0,s,s,s,s,g0,g2,g0,g2,g0,s,g2,g2,g1,g0,vb,g2,g2,s,g2,g1,g2,s,g1,g0,s,g1,g1,g0,g2,g2,s,s,g1,g0,g0,g1,g0,va,va,va,va,va,g2,s,s,s,s,s,s,s,s,g1,g0,s,va,s,s,g1,g0,s,g2,va,ta,vb,va,va,ta,vb,va,va,ta,vb,va,va,ta,vb,va,va,vb,g1,g1,g1,g1,g1,g1,g1,g1,g1,g0,g0,g2,g1,vb,s,g1,g2,g2,g2,g2,vb,g1,g0,s,vb,g0,vb,vb,vb,vb,vb,vb,vb,vb,vb,g1,vb,vb,vb,vb,vb,vb,vb,vb,g1,vb,vb,vb,vb,vb,vb,vb,vb,g1,vb,vb,vb,vb,vb,vb,vb,vb,g1,g1,g0,g0,g0,s,vb'

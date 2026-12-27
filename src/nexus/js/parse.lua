@@ -1,6 +1,6 @@
 -- tokens -> AST. Corpos grandes de funcao ficam "lazy" (so as referencias sao colhidas)
 return function(R)
-local LAZY_MIN = 60
+local LAZY_MIN = 20
 local ASSIGN = {}
 for w in ("= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??="):gmatch("%S+") do ASSIGN[w] = true end
 local PREC = {["??"] = 1, ["||"] = 2, ["&&"] = 3, ["|"] = 4, ["^"] = 5, ["&"] = 6, ["=="] = 7, ["!="] = 7, ["==="] = 7, ["!=="] = 7,
@@ -121,6 +121,9 @@ function R.parser(K, tick)
     if lazy then
       local refs = {}
       local special = collect(start, close, refs)
+      -- todo uso do nome de um parametro, aqui dentro, e do parametro e nao de uma variavel de fora
+      for _, x in ipairs(fn.params or {}) do if x.t == "Id" then refs[x.name] = nil end end
+      if fn.params and fn.params.rest and fn.params.rest.t == "Id" then refs[fn.params.rest.name] = nil end
       -- arrows com this/arguments e metodos com super precisam do escopo do pai
       if special and fn.arrow then lazy = false
       elseif refs["super"] then lazy = false
