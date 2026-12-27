@@ -822,7 +822,7 @@ function reply(e)
   first(code, text, kind, got, computer)
 end
 -- limits on a page's scripts, in bytes
-local SCRIPT_MAX, SCRIPTS_MAX = 400000, 1000000
+local SCRIPT_MAX, SCRIPTS_MAX = 400000, 1500000
 local function fits(s, code, u, quiet)
   if #code > SCRIPT_MAX or s.total + #code > SCRIPTS_MAX then
     jslog("warn", "script too big: " .. tostring(u))
@@ -1044,10 +1044,13 @@ local function boot(s)
 end
 local function scripter()
   scripting = coroutine.running()
-  local drawn, timer = 0, nil
+  -- rest: ms without redrawing after a drawing, longer on pages that are slow to draw; an animation
+  -- must not take the whole computer
+  local drawn, rest, timer = 0, 200, nil
   while true do
     local e = {os.pullEvent()}
     reply(e)
+    if INPUT[e[1]] then rest = 200 end
     local s = js
     if s and not s.R and not s.booted then s.booted = true boot(s) end
     if s and s == js and s.R then
@@ -1064,9 +1067,9 @@ local function scripter()
         local nt = s.R.nextTimer()
         if nt and nt <= 0 then guard(function() s.R.runTimers() s.R.jobs() end) end
         if s == js and s.gpu then guard(s.gpu.pump) end
-        if s == js and s.dirty and os.epoch("utc") - drawn >= 200 and not video then
+        if s == js and s.dirty and os.epoch("utc") - drawn >= rest and not video then
           s.dirty = false
-          drawn = os.epoch("utc")
+          local began = os.epoch("utc")
           -- an error made the script swap the page for a notice: keep the one the server sent
           local broken = s.failed and s.size > 200 and letters(s.p.root) < s.size * 0.2
           if not broken then
@@ -1076,6 +1079,8 @@ local function scripter()
             -- the DOM has text but the screen is empty (all hidden, or the paint was lost)
             broken = s.failed and s.size > 200 and nav.blank(views[1])
           end
+          drawn = os.epoch("utc")
+          rest = max(200, min(1500, 3 * (drawn - began)))
           if broken and s == js then
             js = nil
             start{url = url, key = key, html = s.html, nojs = true}
