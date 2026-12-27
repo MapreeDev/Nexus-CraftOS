@@ -598,7 +598,8 @@ local function inlineMM(items)
       local n = big or #t.w
       cur = cur + pend + n * CW
       pend = 0
-      if t.nw then word = word + n * CW else word = word + (big or min(n, 24)) * CW end
+      -- unbroken text can still take small letters: they are what it needs at least
+      if t.nw then word = word + #t.w * CW else word = word + (big or min(n, 24)) * CW end
     elseif t.pad then cur = cur + pend + t.pad pend = 0 word = word + t.pad
     elseif t.atom or t.fl then
       local b = t.atom or t.fl
@@ -796,15 +797,23 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
   -- big title only when every word has letters in the font: they fit and do not become a wall
   local lv, key = false, nil
   for l = 3, 2, -1 do
-    local k, ok, total = l == 3 and "c3" or "c", true, 0
+    local k, ok, total, nw = l == 3 and "c3" or "c", true, 0, false
     for _, t in ipairs(its) do
       if t.w and level(t.b.s) then
         local c = t[k]
         if not c or c * CW > cw then ok = false break end
-        total = total + (c + l - 1) * CW
+        total, nw = total + (c + l - 1) * CW, nw or t.nw
       end
     end
-    if ok and total > 0 and total <= 3 * cw then lv, key = l, k break end
+    -- unbroken: the whole title has to fit its line
+    if ok and total > 0 and total <= (nw and cw + (l - 1) * CW + 0.5 or 3 * cw) then lv, key = l, k break end
+  end
+  -- a title too wide even in small letters wraps rather than run over its neighbours
+  local loose = false
+  if not lv then
+    local total = 0
+    for _, t in ipairs(its) do if t.w and t.nw and level(t.b.s) then total = total + (#t.w + 1) * CW end end
+    loose = total > cw + CW + 0.5
   end
   local tail -- rest of a cut word, for the next line
   while i <= n do
@@ -843,7 +852,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           isBig = lv and t[key]
           tw = (isBig or #t.w) * CW
           -- word stuck to another ("foo<b>bar</b>,") breaks together
-          if not t.nw then
+          if loose or not t.nw then
             local j, tot = i + 1, tw
             while its[j] and its[j].w and not its[j].keep do tot = tot + (lv and its[j][key] or #its[j].w) * CW j = j + 1 end
             if tot <= wmax and w + (sp and CW or 0) + tot > wmax and real and (sp or not (its[i - 1] and its[i - 1].w)) then break end
@@ -857,7 +866,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
         end
         local bsp = lv == 3 and sp and level(sp.b.s)
         local lead = sp and (bsp and 2 or 1) * CW or 0
-        if real and w + lead + tw > wmax and not (t.w and t.nw and (sp == nil or sp.nw)) then
+        if real and w + lead + tw > wmax and not (t.w and t.nw and not loose and (sp == nil or sp.nw)) then
           if t.keep then i = i + 1 end
           break
         end
