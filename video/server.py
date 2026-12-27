@@ -38,44 +38,41 @@ videos = {}                       # id -> (vale até, info); avançar/voltar nã
 def extract(vid):
     if vid in LIVRES: return dict(zip(("title", "duration", "url"), LIVRES[vid]))
     if vid in videos and time.time() < videos[vid][0]: return videos[vid][1]
-    info = json.loads(ytdlp("-J", "-f", "bv*[height<=240]+ba/b[height<=360]/wv*+ba/w", "https://www.youtube.com/watch?v=" + vid))
+    info = json.loads(ytdlp("-J", "-f", "bv*[height<=360]+ba/b[height<=360]/wv*+ba/w", "https://www.youtube.com/watch?v=" + vid))
     fim = [int(m[1]) for x in info.get("requested_formats") or [info] if (m := re.search(r"[?&/]expire[=/](\d+)", x.get("url", "")))]
     if len(videos) > 50: videos.clear()
     videos[vid] = (min(fim, default=time.time() + 600) - 300, info)
     return info
 
 # ---------- quadros ----------
-BAYER = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) - 7.5) * 1.6
+BAYER = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) - 7.5) * .56
 HEX = np.frombuffer(b"0123456789abcdef", np.uint8)
-AXIS = np.arange(32, dtype=np.float32) * 8 + 4
-GRID = np.stack(np.meshgrid(AXIS, AXIS, AXIS, indexing="ij"), -1).reshape(-1, 1, 3)
 W3 = np.array([3, 6, 1], np.float32)
+PAIRS = np.array([(i, j) for i in range(4) for j in range(i + 1, 4)])
 def encode(frames, w, h):
     """frames: (n, h*3, w*2, 3) uint8 -> paleta + n x h x (texto, frente, fundo)"""
     sample = frames[:: max(1, len(frames) // 3), ::2, ::2].reshape(-1, 3)
     sample = sample[:: max(1, len(sample) // 16000)][None]   # telas grandes: a paleta não precisa de tudo
-    pal = np.array(Image.fromarray(sample).quantize(16, kmeans=1).getpalette()[:48], np.float32)
+    pal = np.array(Image.fromarray(sample).quantize(16, kmeans=3).getpalette()[:48], np.float32)
     pal = np.pad(pal, (0, 48 - len(pal))).reshape(16, 3)
     pal = pal[np.argsort(-(pal @ np.array([.3, .59, .11])))]      # 0 = mais clara, f = mais escura
-    lut = (((GRID - pal[None]) ** 2) * W3).sum(-1).argmin(1).astype(np.uint8)
     n = len(frames)
-    f = frames.astype(np.float32) + np.tile(BAYER, (h * 3 // 4 + 1, w * 2 // 4 + 1))[: h * 3, : w * 2, None]
-    q = (np.clip(f, 0, 255).astype(np.uint16) >> 3)
-    idx = lut[(q[..., 0] << 10) | (q[..., 1] << 5) | q[..., 2]]
-    cell = lambda a: a.reshape(n, h, 3, w, 2, *a.shape[3:]).swapaxes(2, 3).reshape(n, h, w, 6, *a.shape[3:])
-    ci = cell(idx)
-    cnt = (ci[..., None] == np.arange(16, dtype=np.uint8)).sum(3)
-    a = cnt.argmax(-1)
-    np.put_along_axis(cnt, a[..., None], 0, -1)
-    b = np.where(cnt.max(-1) > 0, cnt.argmax(-1), a)
-    cf = cell(f)
-    d = lambda p: (((cf - pal[p][..., None, :]) ** 2) * W3).sum(-1)
-    on = d(b) < d(a)
-    flip = on[..., 5]                                              # o 6o ponto so existe invertendo
-    bits = ((on ^ flip[..., None])[..., :5] * np.array([1, 2, 4, 8, 16])).sum(-1).astype(np.uint8)
-    text = (128 + bits).astype(np.uint8)
-    out = np.stack([text, HEX[np.where(flip, a, b)], HEX[np.where(flip, b, a)]], 2)   # n,h,3,w
-    return pal.astype(np.uint8).tobytes() + out.tobytes()
+    f = np.clip(frames + np.tile(BAYER, (h * 3 // 4 + 1, w * 2 // 4 + 1))[: h * 3, : w * 2, None], 0, 255).astype(np.float32)
+    cell = f.reshape(n, h, 3, w, 2, 3).swapaxes(2, 3).reshape(-1, 6, 3)
+    # distância de cada um dos 6 pontos da célula às 16 cores
+    d = ((cell * cell * W3).sum(-1, keepdims=True) - 2 * (cell * W3) @ pal.T + (pal * pal * W3).sum(-1)).astype(np.float32)
+    # as 4 cores mais promissoras da célula, e delas o par com menor erro
+    votes = (d.argmin(-1)[..., None] == np.arange(16)).sum(1) * 1e6 - d.sum(1) / 6
+    best = np.argpartition(-votes, 4, -1)[:, :4]
+    db = np.take_along_axis(d, best[:, None], 2)
+    pair = PAIRS[np.stack([np.minimum(db[..., i], db[..., j]).sum(1) for i, j in PAIRS], -1).argmin(-1)]
+    a, b = np.take_along_axis(best, pair, 1).T
+    r = np.arange(len(cell))
+    on = d[r, :, b] < d[r, :, a]
+    flip = on[:, 5]                                                # o 6o ponto só existe invertendo
+    text = 128 + ((on ^ flip[:, None])[:, :5] * np.array([1, 2, 4, 8, 16])).sum(-1)
+    out = np.stack([text.astype(np.uint8), HEX[np.where(flip, a, b)], HEX[np.where(flip, b, a)]], 1)
+    return pal.astype(np.uint8).tobytes() + out.reshape(n, h, w, 3).swapaxes(2, 3).tobytes()
 
 # ---------- sessoes ----------
 sessions, lock = {}, threading.Lock()
