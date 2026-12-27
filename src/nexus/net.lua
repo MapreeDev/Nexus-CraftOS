@@ -24,9 +24,10 @@ local serial = 0
 G.__nexus_sessions = G.__nexus_sessions or {}
 local sessions = G.__nexus_sessions
 local hello, mine = {}, {} -- verificacoes em andamento e as que este programa fez
+local DIR = debug.getinfo(1, "S").source:match("^@(.*)/")
 local lib
 local function auth()
-  lib = lib or assert(loadfile("/nexus/auth.lua", nil, env))()
+  lib = lib or assert(loadfile(DIR .. "/auth.lua", nil, env))()
   return lib
 end
 
@@ -62,7 +63,6 @@ local function online()
   return any
 end
 
-local DIR = debug.getinfo(1, "S").source:match("^@(.*)/")
 local names
 function M.names()
   if not names then
@@ -666,7 +666,7 @@ function M.verify(server, players)
   if server == me or not players then return nil end
   if sessions[server] and not sessions[server].player then return true end
   if not online() then return nil, "sem modem" end
-  local got, fail = assert(loadfile("/nexus/get.lua", nil, env))().need("auth") -- so quem verifica baixa
+  local got, fail = assert(loadfile(DIR .. "/get.lua", nil, env))().need("auth") -- so quem verifica baixa
   if got ~= true then return nil, fail or "o Nexus foi atualizado" end
   -- um bilhete para este mesmo computador e aleatoriedade do servidor do jogo, que nunca sai daqui
   local seed, why = players.ticket(me, "")

@@ -17,7 +17,7 @@ end
 local BAD = "resposta inválida do relay"
 
 local function run()
-  local tunnel = assert(loadfile("/nexus/tunnel.lua", nil, _ENV))()
+  local tunnel = assert(loadfile((NEXUS_DIR or "/nexus") .. "/tunnel.lua", nil, _ENV))()
   local relay = tunnel.find("doom", nexus_doom)
   if not relay then return "Doom precisa do nexus-relay.jar (no servidor ou em nexus.tv)" end
   local waiting = {} -- marca do pedido -> tipo

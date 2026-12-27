@@ -130,6 +130,8 @@ local function launcher(installer, results)
   env.printError = env.print
   env.sleep = function() end
   env.log = log
+  env.shell = {getRunningProgram = function() return "nexus.lua" end}
+  env.fs = {combine = function(a, b) return a == "" and b or a .. "/" .. b end, getDir = function() return "" end}
   env.http = {get = function(o)
     eq(o, "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/install.lua", "endereco do instalador")
     if not installer then return nil, "sem rede" end

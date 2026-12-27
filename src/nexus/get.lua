@@ -1,6 +1,8 @@
 -- partes do Nexus que so alguns usam: baixadas na primeira vez que sao pedidas, sempre da mesma
 -- versao instalada. Usado tambem pelo install.lua (lista das partes e como o codigo e gravado).
-local M = {MANIFEST = "/nexus/manifest"}
+local DIR = NEXUS_DIR or "/nexus" -- set by the launcher: the installation may be on a disk
+local ROOT = DIR:gsub("/nexus$", "")
+local M = {MANIFEST = DIR .. "/manifest"}
 -- has: se um destes ja esta no disco, a parte esta em uso e a atualizacao a mantem
 M.PARTS = {
   node = {name = "o Node", has = "^nexus/node/", "^nexus/node/", "^nexus/js/", "^nexus/tunnel%.lua$", "^nexus/auth%.lua$"},
@@ -146,7 +148,7 @@ function M.need(key, say)
   if not base then return true end -- sem lista (src copiado a mao): os arquivos estao todos ai
   local missing = {}
   for name, hash in pairs(hashes) do
-    if M.parts(name)[key] and not fs.exists("/" .. name) then missing[#missing + 1] = {name = name, hash = hash} end
+    if M.parts(name)[key] and not fs.exists(ROOT .. "/" .. name) then missing[#missing + 1] = {name = name, hash = hash} end
   end
   if #missing == 0 then return true end
   table.sort(missing, function(a, b) return a.name < b.name end)
@@ -159,21 +161,21 @@ function M.need(key, say)
     file.data = file.name:find("%.lua$") and M.slim(body) or body
     size = size + #file.data
   end
-  local free = fs.getFreeSpace("/")
+  local free = fs.getFreeSpace(ROOT == "" and "/" or ROOT)
   local function full()
     return nil, ("Falta espa\231o para %s: precisa de %d KB livres"):format(part.name, math.ceil((size + 10000) / 1024))
   end
   if free < size + 10000 then return full() end
   -- cada arquivo entra inteiro (grava ao lado e troca); se um falhar, saem os que entraram
   for i, file in ipairs(missing) do
-    local path = "/" .. file.name
+    local path = ROOT .. "/" .. file.name
     local ok = pcall(function()
       write(path .. ".new", file.data)
       fs.move(path .. ".new", path)
     end)
     if not ok then
       fs.delete(path .. ".new")
-      for j = 1, i - 1 do fs.delete("/" .. missing[j].name) end
+      for j = 1, i - 1 do fs.delete(ROOT .. "/" .. missing[j].name) end
       return full()
     end
   end

@@ -1,5 +1,5 @@
 -- web: navegador com HTML e CSS de verdade, no computador e nos monitores
-local DIR = "/nexus"
+local DIR = NEXUS_DIR or "/nexus"
 -- rede do jogo (ws/http em pcN): no lugar do http do CraftOS, que nao enxerga outros computadores
 local net = assert(loadfile(DIR .. "/net.lua", nil, _ENV))()
 local http = net.wrap(http)
@@ -433,7 +433,7 @@ local function imager()
       if dirty then for _, v in ipairs(views) do if v.page then v.page.strip = nil end end onAll(body) dirty = false end
       if did then
         note("pronto")
-        pcall(function() local f = fs.open("/nexus/tempos.log", "w") f.write(table.concat(notes, "\n")) f.close() end) -- disco cheio nao derruba
+        pcall(function() local f = fs.open(DIR .. "/tempos.log", "w") f.write(table.concat(notes, "\n")) f.close() end) -- disco cheio nao derruba
       end
       os.queueEvent("web_pics")
     end
@@ -551,7 +551,7 @@ local function jslog(level, text)
   note("js " .. level .. ": " .. tostring(text))
   jslines[#jslines + 1] = level .. ": " .. tostring(text):sub(1, 1000)
   if #jslines > 50 then table.remove(jslines, 1) end
-  pcall(function() local file = fs.open("/nexus/js.log", "w") file.write(table.concat(jslines, "\n")) file.close() end)
+  pcall(function() local file = fs.open(DIR .. "/js.log", "w") file.write(table.concat(jslines, "\n")) file.close() end)
 end
 -- letras de texto na pagina
 local function letters(n)
