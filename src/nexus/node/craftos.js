@@ -42,5 +42,8 @@ for (const op of ['remove', 'start', 'stop', 'restart']) {
   craftos.services[op] = async name => { await services(op, String(name)); };
 }
 
+// one line for the player at this computer: on the Nexus bar (never on monitors) from a service, else in the terminal
+craftos.notify = text => native.notify ? native.notify(String(text)) : console.log(String(text));
+
 native.craftos(craftos);
 module.exports = craftos;

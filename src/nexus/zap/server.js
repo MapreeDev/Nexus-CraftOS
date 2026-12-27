@@ -37,7 +37,7 @@ const clean = (s, max) => {
 const count = n => Number.isInteger(n) && n >= 0;
 
 function createApp({ http, WebSocketServer, fs, path, players, dir, lang = 'en', now = Date.now, random = Math.random,
-  log = console.log, setTimeout: after = setTimeout, clearTimeout: stop = clearTimeout }) {
+  log = console.log, notify = log, setTimeout: after = setTimeout, clearTimeout: stop = clearTimeout }) {
   const ui = TEXT[has(TEXT, lang) ? lang : 'en'];
   // ===== disk: two alternating copies; a power cut in the middle only damages the one being written.
   // New messages and read marks go to a journal: the copies are rewritten only when it fills up =====
@@ -142,11 +142,11 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, lang = 'en',
     let here = [];
     try { here = await players.using() || []; } catch (e) { log('Zap: no players: ' + (e.code || e.message)); }
     pending = null;
-    if (here.length > 1) return log(ui.one_person);
+    if (here.length > 1) return notify(ui.one_person);
     if (!here.length) return;
     const code = ('00000' + Math.floor(random() * 1e6)).slice(-6);
     pending = { uuid: here[0].uuid, name: here[0].name, code, until: now() + CODE_MS, tries: 5 };
-    log(fill(ui.login_code, { name: pending.name, code }));
+    notify(fill(ui.login_code, { name: pending.name, code }));
   }
   players.on('using', offer);
   players.on('join', refresh);
@@ -405,7 +405,7 @@ if (require.main === module) {
   const { server } = createApp({
     http: require('http'), WebSocketServer: require('ws').WebSocketServer, fs: require('fs'), path,
     players: require('craftos').players, dir: process.argv[3] || path.join(__dirname, 'dados'),
-    lang,
+    lang, notify: require('craftos').notify,
   });
   const port = Number(process.argv[2]) || 80;
   server.on('error', e => {

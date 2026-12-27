@@ -8,7 +8,7 @@ On the server computer (with the `nexus-relay` mod in the game): `zap` (or `zap 
 
 That computer is now the server: `zap` writes a [service](../../docs/node.md#services) in `/nexus/config.json`, and every time Nexus opens there, Zap starts in the background. With Nexus already open (another tab), `zap` leaves it there and returns. `zap off` undoes it. The computer's boot does not change, and computers that only use Zap start no server.
 
-In the background, what the server would print on screen, **including sign-in codes**, goes to `nexus/logs/zap.log`.
+In the background, what the server would print on screen goes to `nexus/logs/zap.log`. Sign-in codes appear on the bottom bar of Nexus, on the screen of the server computer only (never on a monitor, never in the log).
 
 When it starts, Zap registers the name `zap.local`. If the name already belongs to another computer, it warns and keeps going on `http://pcID:port`. Without the mod, `zap.local` can be spoofed by another computer on the network.
 
@@ -16,7 +16,7 @@ When it starts, Zap registers the name `zap.local`. If the name already belongs 
 
 - **With a ticket** (mod with `players.ticket`/`redeem`): the browser asks "Sign in to pc1 as Name?" and, once approved, you are in. Only the screen of that computer accepts it, by a click.
 - **Verified connection**: after approval, the page reconnects, and the server knows who you are through the game's own [network](../../README.md#game-network-what-is-verified), with no secret stored; the old tokens stop working.
-- **With a code** (no ticket, or refused): open the screen of the server computer and type the code it shows (or, in the background, writes to `nexus/logs/zap.log`) into the page. The code is valid for 2 minutes, works once, and only comes out when a single person is at the screen.
+- **With a code** (no ticket, or refused): open the screen of the server computer and type the code it shows into the page. The code is valid for 2 minutes, works once, and only comes out when a single person is at the screen.
 
 ## What the identity guarantees, and what it does not
 

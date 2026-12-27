@@ -168,6 +168,35 @@ do
   close(W, C)
 end
 
+---------------------------------------------------------------- a line for the player
+do
+  local W = S.world()
+  local C = W.computer(1, {files = {
+    [CONFIG] = '{"services": {"bell": {"run": "/bell.js"}}}',
+    ["/bell.js"] = "require('craftos').notify('code 123456')",
+  }})
+  local monitor = {}
+  local function row(s) monitor[#monitor + 1] = s end
+  local function none() end
+  local p = {getSize = function() return 60, 20 end, write = row, blit = row, getPaletteColour = function() return 0, 0, 0 end}
+  for _, k in ipairs{"setTextScale", "setCursorPos", "setCursorBlink", "setTextColor", "setBackgroundColor", "setPaletteColour", "clear", "clearLine", "scroll"} do p[k] = none end
+  C.browser("local/home")
+  local P = C.env.peripheral
+  local names, has, wrap = P.getNames, P.hasType, P.wrap
+  P.getNames = function() local l = names() l[#l + 1] = "top" return l end
+  P.hasType = function(n, t) if n == "top" then return t == "monitor" end return has(n, t) end
+  P.wrap = function(n) if n == "top" then return p end return wrap(n) end
+  W.run(3000)
+  S.has(C.screen(), "code 123456", "notify shows on the computer's own screen")
+  S.eq(#monitor > 0, true, "the monitor is drawn")
+  S.eq(table.concat(monitor):find("123456", 1, true), nil, "but others looking at the monitor do not see it")
+  S.eq((C.files["/nexus/logs/bell.log"] or ""):find("123456", 1, true), nil, "nor does the log keep it")
+  W.run(125000)
+  S.eq(C.screen():find("123456", 1, true), nil, "it goes away")
+  close(W, C)
+  S.has(script(W, C, "require('craftos').notify('hi there')"), "hi there\n", "outside a service it is a normal line")
+end
+
 ---------------------------------------------------------------- nothing registered
 do
   local W = S.world()

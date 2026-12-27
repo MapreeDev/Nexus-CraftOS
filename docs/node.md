@@ -58,6 +58,10 @@ await services.remove('web')               // writes config.json and stops it
 
 `zap` adds the entry above, so that computer, and only that one, is the server: with Nexus open it starts Zap in the background, otherwise it runs it on screen, and next time Nexus starts it. `zap off` removes the entry. Computers that never ran `zap` are only clients. A second server on the same port says so and exits.
 
+### A line for the player
+
+`require('craftos').notify(text)` shows one line for 2 minutes on the bottom bar of Nexus, on the computer's own screen: never on a monitor and never in the log, so it may be private. In a program that is not a service it is a normal line in the terminal.
+
 ## Hardware
 
 `require('craftos')` bridges to the computer's Lua APIs (`peripheral`, `redstone`, `term`, `turtle`, `rednet`, `gps`, `os`, `settings`, `textutils`, `window`, `http`, `shell` and the others). What the computer lacks is `undefined`.

@@ -222,11 +222,18 @@ local function sandbox(log, folder)
   return own
 end
 
--- runs the manager until Nexus closes (M.halt); say shows one line to the player
-function M.run(say)
+-- runs the manager until Nexus closes (M.halt); say shows one line to the player,
+-- notify one that only who is at the computer may read (nil takes it away)
+function M.run(say, notify)
   local shared = G.__nexus_services
   local running, waiting, fails = {}, {}, {}
   local own = logger("services")
+  local note -- timer that takes the player's line away
+  local function tell(text)
+    if note then os.cancelTimer(note) end
+    note = os.startTimer(120)
+    notify(text)
+  end
   -- with its count: an event may have nil in the middle
   local function event(...) return {n = select("#", ...), ...} end
 
@@ -267,7 +274,7 @@ function M.run(say)
     local task = {restart = e.restart, since = os.epoch("utc"), log = logger(name)}
     task.co = co.create(function()
       local scope = sandbox(task.log, fs.getDir(path))
-      local node = assert(loadfile(DIR .. "/node/init.lua", nil, scope))(DIR, {env = e.env, slice = M.SLICE, budget = M.BUDGET})
+      local node = assert(loadfile(DIR .. "/node/init.lua", nil, scope))(DIR, {env = e.env, slice = M.SLICE, budget = M.BUDGET, notify = tell})
       return node({path, unpack(e.args)})
     end)
     running[name] = task
@@ -308,6 +315,9 @@ function M.run(say)
   while true do
     local e = event(os.pullEventRaw())
     if e[1] == "nexus_services" then commands()
+    elseif e[1] == "timer" and e[2] == note then
+      note = nil
+      notify()
     elseif e[1] == "timer" and e[2] == boot then
       local entries, names, problems = config()
       for _, problem in ipairs(problems) do own(problem .. "\n") end

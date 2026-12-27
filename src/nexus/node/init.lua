@@ -1,5 +1,5 @@
 -- minimal Node.js host for the JS engine: modules, event loop, console and access to CraftOS
-local DIR, service = ... -- service (node/services.lua): {env, slice, budget} of a background one
+local DIR, service = ... -- service (node/services.lua): {env, slice, budget, notify} of a background one
 local env = _ENV or getfenv()
 local t = assert(loadfile(DIR .. "/i18n.lua", nil, env))(DIR).t
 local co, unpack = coroutine, table.unpack or unpack
@@ -777,6 +777,7 @@ return function(args)
   end
   R.S(native, "argv", arr(argv))
   R.S(native, "env", obj(service and service.env))
+  if service then R.S(native, "notify", fn(function(s) service.notify(R.TOS(s)) end)) end
   local ok, e = pcall(function()
     guard(start)
     loop()

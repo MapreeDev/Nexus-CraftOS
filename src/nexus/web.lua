@@ -182,6 +182,8 @@ local function chrome(v)
   local zoom = v.w >= 26 and " -  " .. pad(v.zoom .. "%", 4) .. "  + " or ""
   local mid = pad(" ^  v  " .. E.show(st), v.w - #pos - 1 - #zoom)
   line(v, v.h, mid .. pos .. " " .. zoom, light, dark)
+  -- may be private: never on a monitor
+  if nav.note and not v.touch then line(v, v.h, " " .. E.show(nav.note), light, dark) end
   F.caret(v)
 end
 local function setPalette(v, st)
@@ -1611,7 +1613,10 @@ function nav.serve()
     -- a fault here costs the services, never the browser
     why = select(2, pcall(function()
       nav.services = assert(loadfile(DIR .. "/node/services.lua", nil, _ENV))(DIR)
-      nav.services.run(setStatus)
+      nav.services.run(setStatus, function(text)
+        nav.note = text
+        drawBars()
+      end)
     end))
   end
   setStatus(tostring(why))
