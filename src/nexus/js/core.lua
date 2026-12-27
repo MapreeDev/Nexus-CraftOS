@@ -217,14 +217,15 @@ local function copyShape(s)
   for i = 1, s.n do local k = s[i] if k ~= false then d.n = d.n + 1 d[d.n] = k d.has[k] = d.n end end
   return d
 end
+-- only a new shape (or a dictionary) needs to know: most keys follow an existing transition
+local function isint(k) return type(k) == "string" and k:find("^%d+$") ~= nil end
 local function addkey(o, k)
   local s = rawget(o, false) or EMPTY
   if s.has[k] then return end
-  local isint = type(k) == "string" and k:find("^%d+$") ~= nil
   if s.dict then
     local n = s.n + 1
     s.n, s[n], s.has[k] = n, k, n
-    if isint then s.int = true end
+    if isint(k) then s.int = true end
     return
   end
   local nx = s.next[k]
@@ -233,7 +234,7 @@ local function addkey(o, k)
       rawset(o, false, copyShape(s))
       return addkey(o, k)
     end
-    nx = {n = s.n + 1, has = {}, next = {}, int = s.int or isint}
+    nx = {n = s.n + 1, has = {}, next = {}, int = s.int or isint(k)}
     for i = 1, s.n do nx[i] = s[i] nx.has[s[i]] = i end
     nx[nx.n], nx.has[k] = k, nx.n
     s.next[k] = nx
