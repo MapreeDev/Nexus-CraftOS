@@ -137,7 +137,11 @@ local function launcher(installer, results)
     if not installer then return nil, "sem rede" end
     return {readAll = function() return installer end, close = function() end}
   end}
+  local lf = loadfile
+  env.settings = {get = function() end}
   env.loadfile = function(p)
+    if p == "/nexus/i18n.lua" then return lf("src/nexus/i18n.lua") end
+    if p == "/nexus/lang/en.lua" then return lf("src/nexus/lang/en.lua") end
     eq(p, "/nexus/web.lua", "abre o navegador")
     return function(...)
       runs[#runs + 1] = select("#", ...)

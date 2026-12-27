@@ -1386,7 +1386,7 @@ function nav.language()
   local old = i18n.lang()
   local new = old == "pt" and "en" or "pt"
   settings.set("nexus.lang", new) -- before the download: an update along the way installs the new one
-  local why = nav.part("lang_" .. new)
+  local why = new ~= "en" and nav.part("lang_" .. new)
   if why and not nav.reopen then
     settings.set("nexus.lang", old)
     return setStatus(why)

@@ -101,22 +101,7 @@ local function choose(title, options, selected, foot)
   end
 end
 
----------------------------------------------------------------- language
-local lang = opts.lang or (settings.get("nexus.lang") == "pt" and "pt" or "en")
-if ask then
-  lang = LANGS[choose("Language / Idioma", {{"English"}, {"Portugu\234s"}}, lang == "pt" and 2 or 1, {})]
-end
-if lang ~= "en" and lang ~= "pt" then error("Unknown language: " .. tostring(lang), 0) end
-local I, texts = module("nexus/i18n.lua"), module("nexus/lang/" .. lang .. ".lua")
-local function t(key, values)
-  local text = texts[key] or key
-  return values and I.format(text, values) or text
-end
-
 ---------------------------------------------------------------- what is installed
-local function ours(name)
-  return (name == "nexus.lua" or name == "node.lua" or name == "doom.lua" or name == "zap.lua" or name:match("^nexus[%./][%w%._/%-]*$")) and not name:find("..", 1, true)
-end
 -- disks in drives; the root of the computer is ""
 local drives = {}
 for _, side in ipairs(peripheral.getNames()) do
@@ -133,6 +118,23 @@ if not current then
   end
 end
 
+---------------------------------------------------------------- language
+local saved = settings.get("nexus.lang")
+-- whoever had Nexus before it had languages was reading Portuguese; a new installation is in English
+local lang = opts.lang or (saved == "pt" or saved == "en") and saved or current and "pt" or "en"
+if ask then
+  lang = LANGS[choose("Language / Idioma", {{"English"}, {"Portugu\234s"}}, lang == "pt" and 2 or 1, {})]
+end
+if lang ~= "en" and lang ~= "pt" then error("Unknown language: " .. tostring(lang), 0) end
+local I, texts = module("nexus/i18n.lua"), module("nexus/lang/" .. lang .. ".lua")
+local function t(key, values)
+  local text = texts[key] or key
+  return values and I.format(text, values) or text
+end
+
+local function ours(name)
+  return (name == "nexus.lua" or name == "node.lua" or name == "doom.lua" or name == "zap.lua" or name:match("^nexus[%./][%w%._/%-]*$")) and not name:find("..", 1, true)
+end
 ---------------------------------------------------------------- download
 -- the list of files is src/files.txt; only paths inside Nexus are accepted
 local FILES, listed = {}, {}
@@ -310,9 +312,7 @@ printError(%q)
   end
 end
 
-if ask or opts.lang then
-  settings.set("nexus.lang", lang)
-  pcall(settings.save) -- full disk: the choice holds until the computer restarts
-end
+settings.set("nexus.lang", lang)
+pcall(settings.save) -- full disk: the choice holds until the computer restarts
 print(t("install.done"))
 if root ~= "" then print(t("install.keep_disk")) end

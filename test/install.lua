@@ -91,10 +91,10 @@ list = published
 assert(run())
 local G = assert(loadfile("src/nexus/get.lua"))()
 local function optional(name) return next(G.parts(name)) ~= nil end
-for _, name in ipairs{"nexus/gpu.lua", "nexus/webgpu.lua", "nexus/screen.lua", "nexus/js/init.lua", "nexus/js/intl.lua", "nexus/js/dom.lua", "nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html", "nexus/lang/en.lua", "nexus/lang/pt.lua"} do
+for _, name in ipairs{"nexus/gpu.lua", "nexus/webgpu.lua", "nexus/screen.lua", "nexus/js/init.lua", "nexus/js/intl.lua", "nexus/js/dom.lua", "nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html", "nexus/lang/pt.lua"} do
   assert(optional(name), "falhou: deveria ser sob demanda: " .. name)
 end
-for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "zap.lua", "nexus/web.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua", "nexus/i18n.lua"} do
+for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "zap.lua", "nexus/web.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua", "nexus/i18n.lua", "nexus/lang/en.lua"} do
   assert(not optional(name), "falhou: faz parte do nucleo: " .. name)
 end
 -- enxugar nao muda o programa nem a linha dos erros
@@ -106,7 +106,7 @@ for _, name in ipairs(all) do
   local want = real("src/" .. name)
   if name:find("%.lua$") then same(G.slim(want), want, name) end
   local got = disk["/" .. name]
-  if optional(name) and name ~= "nexus/lang/en.lua" then assert(not got, "falhou: instalou o que e sob demanda: " .. name)
+  if optional(name) then assert(not got, "falhou: instalou o que e sob demanda: " .. name)
   else
     n = n + 1
     assert(got == (name:find("%.lua$") and G.slim(want) or want), "falhou: faltou ou mudou " .. name)
@@ -154,7 +154,9 @@ assert(not ok and tostring(why):find("disk full") and not disk["/nexus/version.l
 full = nil
 
 ---------------------------------------------------------------- sob demanda
-local function get() return assert(loadfile("src/nexus/get.lua"))() end
+local host = loadfile -- the installed files are read from src/
+loadfile = function(p, ...) return host((p:gsub("^/nexus", "src/nexus")), ...) end
+local function get() return assert(host("src/nexus/get.lua"))() end
 local function fresh() disk, order, offline, full, fail, fail404, changed, FREE = {}, {}, false, nil, nil, nil, {}, 1e6 install() order = {} end
 local function node_files() local c = 0 for k in pairs(disk) do if k:find("^/nexus/node/") or k:find("^/nexus/js/") or k == "/nexus/tunnel.lua" or k == "/nexus/auth.lua" then c = c + 1 end end return c end
 local said = {}
@@ -162,14 +164,14 @@ local function say(s) said[#said + 1] = s end
 fresh()
 offline = true
 local ok, why = get().need("node", say)
-assert(not ok and why:find("rede") and node_files() == 0, "falhou: sem rede: " .. tostring(why))
+assert(not ok and why:find("No network to download Node", 1, true) and node_files() == 0, "falhou: sem rede: " .. tostring(why))
 assert(said[1] and said[1]:find("Node"), "falhou: nao avisou que ia baixar")
 offline, FREE = false, 5000
 ok, why = get().need("node", say)
-assert(not ok and why:find("espa") and why:find("KB") and node_files() == 0, "falhou: sem espaco: " .. tostring(why))
+assert(not ok and why:find("Not enough space for Node", 1, true) and why:find("KB") and node_files() == 0, "falhou: sem espaco: " .. tostring(why))
 FREE, full = 1e6, "nexus/node/ws.js"
 ok, why = get().need("node", say)
-assert(not ok and why:find("espa") and node_files() == 0, "falhou: disco cheio no meio deixou pedacos: " .. tostring(why) .. node_files())
+assert(not ok and why:find("space") and node_files() == 0, "falhou: disco cheio no meio deixou pedacos: " .. tostring(why) .. node_files())
 for k in pairs(disk) do assert(not k:find("%.new$"), "falhou: sobrou " .. k) end
 full = nil
 assert(get().need("node", say) == true and node_files() == 29, "falhou: Node sob demanda: " .. node_files())

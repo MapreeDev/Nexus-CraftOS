@@ -123,7 +123,7 @@ reset()
 events = {look(function() see("Language / Idioma") see("1  English") see("2  Portugu\234s") end, char("2"))}
 assert(install())
 assert(prefs["nexus.lang"] == "pt", "failed: language not saved")
-assert(files["nexus/lang/pt.lua"] and not files["nexus/lang/en.lua"], "failed: only the chosen language")
+assert(files["nexus/lang/pt.lua"] and files["nexus/lang/en.lua"], "failed: the chosen language and the reserve")
 see("Pronto! Digite: nexus")
 assert(not find("Onde instalar"), "failed: no drive, no question:\n" .. text())
 -- again: the saved language is selected, and Enter keeps it
@@ -145,6 +145,18 @@ assert(prefs["nexus.lang"] == "en", "failed: click")
 reset()
 events = {function() error("Terminated", 0) end}
 assert(not install() and next(files) == nil, "failed: wrote after Ctrl+T")
+
+---------------------------------------------------------------- an installation from before the languages
+reset()
+running, files["nexus/web.lua"] = "nexus.lua", "old"
+assert(install()) -- the update button: who had Nexus read Portuguese and goes on reading it
+assert(prefs["nexus.lang"] == "pt" and files["nexus/lang/pt.lua"] and files["nexus/lang/en.lua"], "failed: the old installation changed language")
+reset()
+files["nexus/web.lua"], events = "old", {key("enter")}
+assert(install() and prefs["nexus.lang"] == "pt", "failed: the old installation is not offered Portuguese first")
+reset()
+running = "startup.lua"
+assert(install("base/") and prefs["nexus.lang"] == "en" and not files["nexus/lang/pt.lua"], "failed: a new installation is English")
 
 ---------------------------------------------------------------- where
 reset()
@@ -202,14 +214,14 @@ drives.right = kept
 local asked = {}
 local function open(program, path)
   local env = setmetatable({shell = {getRunningProgram = function() return path end}, fs = fs,
-    loadfile = function(p) asked[#asked + 1] = p return function() end end}, {__index = _G})
+    loadfile = function(p) asked[#asked + 1] = p return function() return {t = tostring} end end}, {__index = _G})
   env._ENV = env
   local chunk = assert(load(files[program], "@" .. path, "t", env))
   if setfenv then setfenv(chunk, env) end
   chunk()
   return env.NEXUS_DIR
 end
-assert(open("disk/nexus.lua", "disk/nexus.lua") == "/disk/nexus" and asked[1] == "/disk/nexus/web.lua", "failed: " .. tostring(asked[1]))
+assert(open("disk/nexus.lua", "disk/nexus.lua") == "/disk/nexus" and asked[1] == "/disk/nexus/i18n.lua" and asked[2] == "/disk/nexus/web.lua", "failed: " .. tostring(asked[1]))
 
 ---------------------------------------------------------------- nobody at the screen
 -- the update button: the launcher on the disk runs the installer with no arguments
@@ -226,10 +238,12 @@ NEXUS_DIR = "/disk/nexus"
 assert(install("base/", "files"))
 assert(files["disk/nexus/files.lua"] and not files["nexus/files.lua"], "failed: part on the disk")
 -- a part asked for later goes to the disk too
+loadfile = function(p, _, env) return load(assert(files[norm(p)], "failed: not installed: " .. p), "@" .. p, "t", env) end
 files["disk/nexus/tv.lua"] = nil
 local G = assert(load(real("src/nexus/get.lua"), "@get.lua", "t", _ENV))()
 assert(G.MANIFEST == "/disk/nexus/manifest", G.MANIFEST)
 assert(G.need("video", function() end) == true and files["disk/nexus/tv.lua"] and not files["nexus/tv.lua"], "failed: on demand")
+loadfile = native
 -- arguments
 reset()
 running = "startup.lua"

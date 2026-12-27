@@ -3,21 +3,25 @@
 local DIR = NEXUS_DIR or "/nexus" -- set by the launcher: the installation may be on a disk
 local ROOT = DIR:gsub("/nexus$", "")
 local M = {MANIFEST = DIR .. "/manifest"}
+local texts -- loaded on first message: the installer reads this file before there is anything on disk
+local function t(key, args)
+  texts = texts or assert(loadfile(DIR .. "/i18n.lua", nil, _ENV))(DIR)
+  return texts.t(key, args)
+end
 -- has: se um destes ja esta no disco, a parte esta em uso e a atualizacao a mantem
 M.PARTS = {
-  node = {name = "o Node", has = "^nexus/node/", "^nexus/node/", "^nexus/js/", "^nexus/tunnel%.lua$", "^nexus/auth%.lua$"},
+  node = {name = "get.part_node", has = "^nexus/node/", "^nexus/node/", "^nexus/js/", "^nexus/tunnel%.lua$", "^nexus/auth%.lua$"},
   -- the engine comes with Node too; dom.lua is what only a page with scripts needs
-  js = {name = "o JavaScript", has = "^nexus/js/dom%.lua$", "^nexus/js/"},
-  doom = {name = "o Doom", has = "^nexus/doom%.lua$", "^nexus/doom%.lua$", "^nexus/tunnel%.lua$", "^nexus/screen%.lua$"},
-  gpu = {name = "a placa de v\237deo", has = "^nexus/gpu%.lua$", "^nexus/gpu%.lua$", "^nexus/webgpu%.lua$", "^nexus/screen%.lua$", "^nexus/tunnel%.lua$"},
-  webp = {name = "o leitor de WebP", has = "^nexus/engine/webp", "^nexus/engine/webp"},
-  auth = {name = "a verifica\231\227o da rede do jogo", has = "^nexus/auth%.lua$", "^nexus/auth%.lua$"},
-  video = {name = "o player de v\237deo", has = "^nexus/tv%.lua$", "^nexus/tv%.lua$"},
-  zap = {name = "o Zap", has = "^nexus/zap/", "^nexus/zap/"},
-  files = {name = "o explorador de arquivos", has = "^nexus/files%.lua$", "^nexus/files%.lua$"},
-  -- only the language chosen is kept on disk
-  lang_en = {name = "the English texts", has = "^nexus/lang/en%.lua$", "^nexus/lang/en%.lua$"},
-  lang_pt = {name = "os textos em portugu\234s", has = "^nexus/lang/pt%.lua$", "^nexus/lang/pt%.lua$"},
+  js = {name = "get.part_js", has = "^nexus/js/dom%.lua$", "^nexus/js/"},
+  doom = {name = "get.part_doom", has = "^nexus/doom%.lua$", "^nexus/doom%.lua$", "^nexus/tunnel%.lua$", "^nexus/screen%.lua$"},
+  gpu = {name = "get.part_gpu", has = "^nexus/gpu%.lua$", "^nexus/gpu%.lua$", "^nexus/webgpu%.lua$", "^nexus/screen%.lua$", "^nexus/tunnel%.lua$"},
+  webp = {name = "get.part_webp", has = "^nexus/engine/webp", "^nexus/engine/webp"},
+  auth = {name = "get.part_auth", has = "^nexus/auth%.lua$", "^nexus/auth%.lua$"},
+  video = {name = "get.part_video", has = "^nexus/tv%.lua$", "^nexus/tv%.lua$"},
+  zap = {name = "get.part_zap", has = "^nexus/zap/", "^nexus/zap/"},
+  files = {name = "get.part_files", has = "^nexus/files%.lua$", "^nexus/files%.lua$"},
+  -- English is the reserve and part of the core; the other language only when chosen
+  lang_pt = {name = "get.part_lang_pt", has = "^nexus/lang/pt%.lua$", "^nexus/lang/pt%.lua$"},
 }
 
 -- partes a que um arquivo pertence; nenhuma = nucleo
@@ -129,7 +133,7 @@ end
 -- a publicada mudou: o instalador atualiza tudo, ja com a parte pedida
 local function update(base, key)
   local script = fetch((base:gsub("src/$", "")) .. "install.lua")
-  if not script then return nil, "Sem rede para atualizar o Nexus" end
+  if not script then return nil, t("get.no_network_update") end
   local ok, e = pcall(assert(load(script, "@install.lua", "t", _ENV)), base, key)
   if not ok then return nil, tostring(e) end
   return "updated"
@@ -153,18 +157,19 @@ function M.need(key, say)
   end
   if #missing == 0 then return true end
   table.sort(missing, function(a, b) return a.name < b.name end)
-  ;(say or print)("Baixando " .. part.name .. " (so na primeira vez)...")
+  local name = t(part.name)
+  ;(say or print)(t("get.downloading", {part = name}))
   local size = 0
   for _, file in ipairs(missing) do
     local body, gone = fetch(base .. file.name)
     if gone or body and M.hash(body) ~= file.hash then return update(base, key) end
-    if not body then return nil, "Sem rede para baixar " .. part.name end
+    if not body then return nil, t("get.no_network_download", {part = name}) end
     file.data = file.name:find("%.lua$") and M.slim(body) or body
     size = size + #file.data
   end
   local free = fs.getFreeSpace(ROOT == "" and "/" or ROOT)
   local function full()
-    return nil, ("Falta espa\231o para %s: precisa de %d KB livres"):format(part.name, math.ceil((size + 10000) / 1024))
+    return nil, t("get.no_space", {part = name, kb = math.ceil((size + 10000) / 1024)})
   end
   if free < size + 10000 then return full() end
   -- cada arquivo entra inteiro (grava ao lado e troca); se um falhar, saem os que entraram

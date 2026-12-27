@@ -2,13 +2,14 @@
 -- uso: nexus [site ou busca]      Ctrl+T sai
 local args = {...}
 NEXUS_DIR = "/" .. fs.combine(fs.getDir(shell.getRunningProgram()), "nexus") -- here or on a disk
+local t = assert(loadfile(NEXUS_DIR .. "/i18n.lua", nil, _ENV))(NEXUS_DIR).t
 local INSTALL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/install.lua"
 
 -- roda o instalador publicado; ele baixa tudo antes de gravar
 local function update()
-  print("Atualizando o Nexus...")
+  print(t("launcher.updating"))
   local r, err = http.get(INSTALL)
-  if not r then error("Sem o instalador: " .. tostring(err), 0) end
+  if not r then error(t("launcher.no_installer", {err = tostring(err)}), 0) end
   local src = r.readAll()
   r.close()
   assert(load(src, "@install.lua", "t", _ENV))()
@@ -28,13 +29,13 @@ while tries < 5 do
     if why == "Terminated" then return end
     if not done then
       printError(why)
-      print("Continua a versao instalada")
+      print(t("launcher.keeping_installed"))
       sleep(3)
     end
   else
     tries = tries + 1
     printError(e)
-    print("Abrindo de novo em 3s (Ctrl+T cancela)")
+    print(t("launcher.reopening"))
     sleep(3)
   end
 end
