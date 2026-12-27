@@ -73,7 +73,16 @@ end
 
 list = published
 assert(run())
-for _, name in ipairs(all) do n = n + 1 assert(disk["/" .. name] == real("src/" .. name), "faltou " .. name) end
+-- gravado sem recuo e sem comentario: mesmo bytecode, com as mesmas linhas nos erros
+local before, after = 0, 0
+for _, name in ipairs(all) do
+  n = n + 1
+  local want, got = real("src/" .. name), assert(disk["/" .. name], "faltou " .. name)
+  if not name:find("%.lua$") then assert(got == want, "o instalador mudou " .. name)
+  else assert(string.dump(assert(load(got, "=x"))) == string.dump(assert(load(want, "=x"))), "o instalador mudou " .. name) end
+  before, after = before + #want, after + #got
+end
+assert(after < before * 0.9, "instalado sem enxugar: " .. after .. " de " .. before)
 assert(#order == n and not disk["/files.txt"], "gravou a mais")
 assert(order[#order] == "/nexus/version.lua", "version.lua nao foi o ultimo")
 assert(peak > 1 and peak <= 8, "downloads em paralelo: " .. peak)
@@ -81,4 +90,4 @@ assert(peak > 1 and peak <= 8, "downloads em paralelo: " .. peak)
 -- instalacao interrompida na gravacao: a versao antiga fica, e o botao volta a aparecer
 die = order[math.floor(n / 2)]
 assert(not run() and not disk["/nexus/version.lua"], "version.lua gravado antes da hora")
-out("INSTALL OK", n .. " arquivos")
+out("INSTALL OK", n .. " arquivos", before .. " -> " .. after .. " bytes")

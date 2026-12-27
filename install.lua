@@ -22,6 +22,32 @@ end
 if not versioned then error("files.txt incompleto", 0) end
 FILES[#FILES + 1] = VERSION -- por ultimo: instalacao interrompida continua oferecendo a atualizacao
 
+-- o disco do computador e pequeno: tira recuo e linhas de comentario, menos dentro de texto longo.
+-- a quebra de linha fica, para os erros apontarem a linha do codigo original
+local function slim(text)
+  local out, close, joined = {}, nil, false
+  for line in (text .. "\n"):gmatch("(.-)\n") do
+    local from = 1
+    if not close and not joined then
+      line = line:gsub("^%s+", "")
+      if line:find("^%-%-") and not line:find("^%-%-%[=*%[") then line = "" end
+    end
+    joined = line:sub(-1) == "\\"
+    while true do
+      if close then
+        local _, e = line:find(close, from, true)
+        if not e then break end
+        close, from = nil, e + 1
+      end
+      local _, e, eq = line:find("%[(=*)%[", from)
+      if not e then break end
+      close, from = "]" .. eq .. "]", e + 1
+    end
+    out[#out + 1] = line
+  end
+  return (table.concat(out, "\n"):gsub("\n+$", "\n"))
+end
+
 -- baixa tudo (ate 8 de uma vez) antes de gravar: uma falha no meio nao estraga a versao instalada
 local got, size, old, nxt = {}, 0, 0, 0
 local function worker()
@@ -30,6 +56,7 @@ local function worker()
     local i = nxt
     print(("Baixando %d/%d %s"):format(i, #FILES, FILES[i]))
     got[i] = download(FILES[i])
+    if FILES[i]:find("%.lua$") then got[i] = slim(got[i]) end
   end
 end
 local workers = {}
