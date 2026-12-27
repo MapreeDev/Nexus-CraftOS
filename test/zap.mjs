@@ -228,6 +228,16 @@ const tests = {
     await a.say({ t: 'call', to: BIA.uuid });
     assert.equal(a.last('end').why, 'fora do Zap');
   },
+  async 'conexoes sem vinculo nao ocupam todas as vagas'() {
+    const w = world(); await tick();
+    const a = await w.join(ANA);
+    const idle = Array.from({ length: 40 }, () => w.connect());
+    assert.equal(a.closed, false, 'quem ja entrou fica');
+    assert.equal(idle[0].closed, true, 'a mais antiga sem vinculo sai');
+    assert.equal(idle.at(-1).closed, false);
+    const b = await w.join(BIA);
+    assert.equal(b.closed, false);
+  },
   async 'entrega a pagina'() {
     const w = world(); await tick();
     assert.match(w.get('/').body, /client\.js/);

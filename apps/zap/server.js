@@ -270,7 +270,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     if (raw.length > MAXFRAME) return;
     try { m = JSON.parse(raw); } catch (e) { return; }
     if (!m || typeof m.t !== 'string') return;
-    const owner = s.uuid ? limits[s.uuid] || (limits[s.uuid] = {}) : s;
+    const owner = s.uuid ? limits[s.uuid] || (limits[s.uuid] = {}) : s.limits || (s.limits = {});
     if (!take(owner, 'all', 60, 10)) return m.t === 'send' ? fail(s, 'rate', m.cid) : undefined;
     const table = s.uuid ? commands : anonymous;
     if (!has(table, m.t)) return;
@@ -288,7 +288,12 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     res.end(fs.readFileSync(path.join(__dirname, page[0])));
   });
   new WebSocketServer({ server, maxPayload: 8192 }).on('connection', s => {
-    if (sockets.size >= MAXSOCKETS) return s.close();
+    if (sockets.size >= MAXSOCKETS) {
+      const idle = Array.from(sockets).find(x => !x.uuid);
+      if (!idle) return s.close();
+      sockets.delete(idle);
+      idle.close();
+    }
     sockets.add(s);
     s.on('error', () => s.terminate());
     s.on('message', data => {
