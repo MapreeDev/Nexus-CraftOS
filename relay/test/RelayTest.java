@@ -16,9 +16,45 @@ public final class RelayTest {
         requests();
         session(fix);
         child(jar);
+        standalone(jar);
         WebTest.all(fix);
         E2E.run(fix);
         System.out.println("OK");
+    }
+
+    /** java -jar nexus-relay.jar porta: os canais do tunel e do Doom respondem (aqui, desligados) */
+    static void standalone(Path jar) throws Exception {
+        int port;
+        try (var free = new java.net.ServerSocket(0)) {
+            port = free.getLocalPort();
+        }
+        var dir = Files.createTempDirectory("solto");
+        var p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar",
+                jar.toAbsolutePath().toString(), "" + port).directory(dir.toFile()).redirectErrorStream(true)
+                .redirectOutput(dir.resolve("log").toFile()).start();
+        try {
+            var http = java.net.http.HttpClient.newHttpClient();
+            for (var path : new String[] {"/tunnel/open?p=1&id=1", "/doom/open?id=1"}) {
+                var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + path))
+                        .timeout(java.time.Duration.ofSeconds(5)).build();
+                java.net.http.HttpResponse<String> response = null;
+                for (int i = 0; response == null; i++) {
+                    try {
+                        response = http.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+                    } catch (java.io.IOException e) {
+                        if (i == 100) throw e;
+                        Thread.sleep(100);
+                    }
+                }
+                Thread.sleep(300); // o main termina de registrar os canais
+                response = http.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+                check(response.statusCode() == 403 && response.body().contains("desligado"),
+                        "relay solto " + path + ": " + response.statusCode() + " " + response.body() + Files.readString(dir.resolve("log")));
+            }
+        } finally {
+            p.destroy();
+            p.waitFor();
+        }
     }
 
     static void check(boolean ok, String what) {
