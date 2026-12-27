@@ -353,7 +353,7 @@ local function fit(edges, from, to)
   k[max(n, 2)] = edges[#edges]
   n = #k
   local knots, scale = {}, (to - from) / max(k[n] - k[1], 0.01)
-  local function stroke(w) return w <= 2.5 and max(1, floor(w + 0.25)) end
+  local function stroke(w) return w <= 2.5 and max(1, floor(w + 0.501)) end
   for i = 1, n do
     local at = from + floor((k[i] - k[1]) * scale + 0.501)
     local w = i == 2 and i < n and stroke(k[2] - k[1])
@@ -383,8 +383,16 @@ local function hint(polys, SS, width)
     boxes[#boxes + 1] = b
   end
   table.sort(boxes, function(a, b) return a[1] < b[1] end)
+  -- heights that nearly coincide (baseline, x-height with overshoot) are one line
   table.sort(ys)
-  local down = fit(ys, floor(ys[1] + 0.5), floor(ys[#ys] + 0.5))
+  local down, i = {}, 1
+  while i <= #ys do
+    local j, sum = i, ys[i]
+    while ys[j + 1] and ys[j + 1] - ys[j] <= 0.3 do j = j + 1 sum = sum + ys[j] end
+    local to = floor(sum / (j - i + 1) + 0.5)
+    for k = i, j do down[k] = {ys[k], to} end
+    i = j + 1
+  end
   -- subpaths that share columns (a letter and its hole) move together
   local i, right = 1, -1e9
   while i <= #boxes do
@@ -393,9 +401,10 @@ local function hint(polys, SS, width)
     local xs = {}
     for k = i, j do for e = 5, #boxes[k] do xs[#xs + 1] = boxes[k][e] end end
     table.sort(xs)
-    -- same width wherever the letter falls, without drifting more than one point from its place
-    local from = max(floor(xs[1] + 0.5), right + 1)
-    local knots = fit(xs, from, min(width, from + floor(last - xs[1] + 0.25), floor(last + 0.501) + 1))
+    -- width rounded down, the same wherever the letter falls, so that the gaps fit; a lone stem keeps its stroke
+    local from, w = max(floor(xs[1] + 0.5), right + 1), last - xs[1]
+    w = w <= 2.5 and max(1, floor(w + 0.501)) or floor(w + 0.25)
+    local knots = fit(xs, from, min(width, from + w))
     for k = i, j do
       local p = boxes[k].p
       for q = 1, #p - 1, 2 do p[q], p[q + 1] = along(knots, p[q]), along(down, p[q + 1] / SS) * SS end
