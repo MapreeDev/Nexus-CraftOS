@@ -267,6 +267,7 @@ end
 M.color = parseColor
 
 -- gradiente linear -> {ang=, stops={{cor,pos}..}} ; demais imagens -> nil
+-- pos = px|funcao(comprimento da linha do gradiente), resolvida na pintura
 function M.gradient(s)
   local fn, body = s:match("^%-?[%a%-]-(l?i?n?e?a?r?%-gradient)(%b())")
   if not s:find("linear-gradient", 1, true) then return nil end
@@ -290,14 +291,14 @@ function M.gradient(s)
     local p = split(trim(a[k]), " ")
     local c = p[1] and parseColor(p[1])
     if c and c ~= "current" then
-      local pos = p[2] and p[2]:match("^([%-%d%.]+)%%$")
-      stops[#stops + 1] = {c, pos and tonumber(pos) / 100}
+      stops[#stops + 1] = {c, p[2] and M.len(p[2])}
     end
   end
   if #stops == 0 then return nil end
+  local function part(f) return function(len) return f * len end end
   stops[1][2] = stops[1][2] or 0
-  stops[#stops][2] = stops[#stops][2] or 1
-  for k = 2, #stops - 1 do if not stops[k][2] then stops[k][2] = (k - 1) / (#stops - 1) end end
+  stops[#stops][2] = stops[#stops][2] or part(1)
+  for k = 2, #stops - 1 do stops[k][2] = stops[k][2] or part((k - 1) / (#stops - 1)) end
   return {ang = ang, stops = stops}
 end
 -- ===== fonte dos titulos grandes (propria): 1 digito base 32 por linha de pontos =====

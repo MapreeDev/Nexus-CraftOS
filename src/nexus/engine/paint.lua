@@ -181,18 +181,26 @@ function M.paint(root, cols, T0, T1, getimg)
     local dx, dy = math.sin(rad), -math.cos(rad)
     local W, Hh = w * CW, hh * CH
     local len = math.abs(W * dx) + math.abs(Hh * dy)
-    local st, memo = g.stops, {}
+    local st, memo, last = {}, {}, 0
+    for i, s in ipairs(g.stops) do -- posicao em fracao; nunca antes da parada anterior
+      local p = s[2]
+      if type(p) == "function" then p = p(len) end
+      p = len > 0 and p / len or 0
+      last = i == 1 and p or max(last, p)
+      st[i] = {s[1], last}
+    end
     return function(u, x, y)
       local px, py = (x - 0.5 - x1) * CW - W / 2, (y - 0.5 - y1) * CH - Hh / 2
       local t = len > 0 and (px * dx + py * dy) / len + 0.5 or 0
-      t = floor(max(0, min(1, t)) * 12 + 0.5) / 12
-      local k = u * 16 + rnd(t * 12)
+      t = max(0, min(1, t))
+      local i, n = 0, #st
+      while i < n and t > st[i + 1][2] do i = i + 1 end -- trecho pelo t exato: corte seco fica no lugar
+      t = floor(t * 12 + 0.5) / 12
+      local k = u * 4096 + i * 16 + rnd(t * 12)
       local v = memo[k]
       if v then return v end
-      local a, b = st[1], st[#st]
-      for i = 1, #st - 1 do if t >= st[i][2] and t <= st[i + 1][2] then a, b = st[i], st[i + 1] break end end
-      if t <= st[1][2] then b = st[1] a = b elseif t >= st[#st][2] then a = st[#st] b = a end
-      local q = b[2] > a[2] and (t - a[2]) / (b[2] - a[2]) or 0
+      local a, b = st[max(i, 1)], st[min(i + 1, n)]
+      local q = b[2] > a[2] and max(0, min(1, (t - a[2]) / (b[2] - a[2]))) or 0
       local c1, c2 = a[1], b[1]
       local al = c1[4] + (c2[4] - c1[4]) * q
       local c = {}

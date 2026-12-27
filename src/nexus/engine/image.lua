@@ -1,4 +1,4 @@
--- image: JPEG e PNG -> {w=, h=, px={0xRRGGBB...}, a={0..1}|nil}
+-- image: JPEG e PNG (WebP em webp.lua) -> {w=, h=, px={0xRRGGBB...}, a={0..1}|nil}
 -- JPEG sai em 1/4 do tamanho usando so as 4 primeiras frequencias de cada bloco:
 -- 1 ponto da imagem = 1 ponto do monitor (4 px), sem fazer a transformada inteira
 local M = {}
@@ -464,6 +464,7 @@ end
 function M.kind(s)
   if s:sub(1, 2) == "\255\216" then return "jpeg" end
   if s:sub(2, 4) == "PNG" then return "png" end
+  if s:sub(1, 4) == "RIFF" and s:sub(9, 12) == "WEBP" then return "webp" end
   if s:sub(1, 1000):find("<svg", 1, true) or s:sub(1, 300):find("<?xml", 1, true) then return "svg" end
 end
 return M

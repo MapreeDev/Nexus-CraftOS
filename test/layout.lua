@@ -92,4 +92,15 @@ local ih E.strip(E.render(p,{cols=20,rows=20}),1,8,function(_,_,h) ih=h end) eq(
 -- selo e valor absolutos na mesma linha nao se encavalam (letra nossa e mais larga)
 pg,s=page("<style>body{margin:0}div{position:relative;height:24px;width:160px}span{position:absolute;top:0;font-size:8px;white-space:nowrap}.a{left:96px}.b{right:0}</style><div><span class=a>Aberto</span><span class=b>R$ 800,00</span></div>",20)
 eq(s.text[1]:find("Aberto R$ 800,00",1,true)~=nil,true,"selo antes do valor: "..s.text[1])
+-- gradiente com parada em calc() e "0": corte seco, sem degrade (abas do MediaWiki)
+pg,s=page("<style>body{margin:0}div{height:24px;width:160px;background:linear-gradient(to right,#f00 calc(100% - 40px),transparent 0)}</style><div></div>",20)
+local function red(x) return s.pal[tonumber(s.bg[1]:sub(x,x),16)+1]==0xff0000 end
+eq(red(1) and red(8) and red(15),true,"cor cheia ate o corte") eq(red(16) or red(20),false,"depois do corte nada")
 print(fails==0 and "APARENCIA OK" or fails.." falhas")
+-- link/botao so com icone de mascara (que nao desenhamos) mostra o nome escondido
+local I="<style>body{margin:0}.i{display:inline-block;width:20px;height:20px;background:#000;mask-image:url(x.svg)}.h{position:absolute;clip:rect(1px,1px,1px,1px)}</style>"
+eq(first(I.."<a href=/s title=Pesquisar><span class=i></span>\n <span class=h>Busca</span></a>"):sub(1,5),"Busca","icone: texto escondido")
+eq(first(I.."<a href=/s title=Pesquisar><span class=i></span></a>"):sub(1,9),"Pesquisar","icone: titulo")
+eq(first(I.."<a href=/s title=Pesquisar><span class=i></span>ir</a>"):find("Pesquisar"),nil,"com texto visivel fica como esta")
+eq(first(I.."<a href=/s title=Pesquisar><span class=i></span><span style=display:none>oculto</span><script>x()</script></a>"):sub(1,9),"Pesquisar","icone: sem display:none")
+print(fails==0 and "ICONE OK" or fails.." falhas")

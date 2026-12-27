@@ -64,6 +64,7 @@ end
 -- desenha as linhas a..b da pagina
 function M.strip(pg, a, b, getimg, va, vb) return P.quantize(P.paint(pg.fr, pg.w, a, b, getimg), va, vb) end
 M.I = use("image")
+M.W = use("webp", dir)
 M.resample = P.resample
 M.S = use("svg", V, D)
 -- bytes -> imagem no tamanho pedido
@@ -71,6 +72,7 @@ function M.decode(s, w, h, tw, th, color, tick)
   local k = M.I.kind(s)
   if k == "svg" then return M.S.draw(s, w, h, tw, th, color, tick) end
   if not k then return nil, "formato" end
+  if k == "webp" then return M.W(s, tick, tw) end
   return M.I[k](s, tick, tw)
 end
 return M

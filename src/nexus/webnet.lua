@@ -158,7 +158,7 @@ function M.get(url, post)
   r.close()
   local pic = kind:match("^image/([%w%-%.]+)")
   if pic then
-    if not (pic == "png" or pic == "jpeg" or pic == "jpg" or pic == "svg") then return nil, "formato de imagem sem suporte (" .. pic .. ")" end
+    if not (pic == "png" or pic == "jpeg" or pic == "jpg" or pic == "svg" or pic == "webp") then return nil, "formato de imagem sem suporte (" .. pic .. ")" end
     local src = url:gsub("&", "&amp;"):gsub('"', "&quot;"):gsub("<", "&lt;")
     return '<style>body{margin:0;background:#111}img{display:block;margin:0 auto;max-width:100%}</style><title>' .. (src:match("([^/?]+)[^/]*$") or "imagem")
       .. '</title><img src="' .. src .. '">', "text/html", code, url

@@ -166,12 +166,44 @@ local function copy(s) local t = {} for k, v in pairs(s) do t[k] = v end return 
 function M.build(root, bk, tk)
   tick = tk or tick
   local ord = 0
+  local masks = 0 -- caixas mascaradas ja montadas: sem nenhuma nova, nem olha o link
   local styles = {}
   -- um estilo tipado por estilo da cascata; quem for alterar faz copy() antes
   local function styleOf(d)
     local s = styles[d]
     if not s then s = typed(d) styles[d] = s end
     return s
+  end
+  -- numera os irmaos para os seletores (nth-child, +, ~)
+  local function siblings(n)
+    local sib = {}
+    for _, c in ipairs(n.children) do if c.tag then sib[#sib + 1] = c c.sib = sib c.idx = #sib end end
+  end
+  -- texto do elemento sem o que esta em display:none (conta o escondido so visualmente)
+  local function textOf(n, d, vars)
+    siblings(n)
+    local t = {}
+    for _, k in ipairs(n.children) do
+      if k.text then t[#t + 1] = k.text
+      else
+        local kd, kv = C.compute(bk, k, d, vars)
+        if kd.display ~= "none" then t[#t + 1] = textOf(k, kd, kv) end
+      end
+    end
+    return table.concat(t)
+  end
+  -- true: ha icone mascarado e mais nada visivel; false: ha conteudo; nil: vazia
+  local function icons(b)
+    local found = b.s.masked
+    for _, k in ipairs(b.kids) do
+      if k.repl or k.text and k.text:find("%S") then return false end
+      if k.kids then
+        local r = icons(k)
+        if r == false then return false end
+        found = found or r
+      end
+    end
+    return found
   end
   local kidsOf
   -- ::before/::after viram uma caixa com o texto de "content"
@@ -193,13 +225,13 @@ function M.build(root, bk, tk)
     -- enfeite absoluto sem texto costuma ser uma pelicula por cima do conteudo
     if txt == "" and (cs.pos == "absolute" or cs.pos == "fixed") then return end
     ord = ord + 1
+    if cs.masked then masks = masks + 1 end
     local b = {s = cs, ord = ord, link = link, kids = {}}
     if txt ~= "" then b.kids[1] = {text = txt, s = cs, ord = ord, link = link} end
     out[#out + 1] = b
   end
   function kidsOf(n, d, vars, s, link, out)
-    local sib = {}
-    for _, c in ipairs(n.children) do if c.tag then sib[#sib + 1] = c c.sib = sib c.idx = #sib end end
+    siblings(n)
     local item = 0
     for _, c in ipairs(n.children) do
       ord = ord + 1
@@ -226,6 +258,8 @@ function M.build(root, bk, tk)
           end
           if not (cs.op == 0 or cs.gone) then
             local b = {n = c, s = cs, ord = ord, link = link, kids = {}}
+            local before = masks
+            if cs.masked then masks = masks + 1 end
             if c.tag == "a" and c.attrs.href then b.link = c.attrs.href end
             if c.tag == "label" then b.link = c end -- o toque no label vai para o campo
             if c.tag == "button" then
@@ -293,6 +327,12 @@ function M.build(root, bk, tk)
               if bk.pe.after then pseudo(c, cd, cv, "after", b.link, b.kids) end
             end
             if cs.masked and #b.kids == 0 and at["aria-label"] then b.kids[1] = {text = at["aria-label"], s = cs, ord = ord, link = b.link} end
+            -- controle que ficou so com icones: mostra o nome acessivel
+            if masks > before and (c.tag == "a" and at.href or c.tag == "button") and icons(b) then
+              local t = at["aria-label"] or trim((textOf(c, cd, cv):gsub("%s+", " ")))
+              if t == "" then t = at.title end
+              if t then b.kids = {{text = t, s = b.s, ord = ord, link = b.link}} end
+            end
             if cs.disp == "list-item" and cs.lst and cs.lst ~= "none" then
               item = item + 1
               local mk = cs.lst == "decimal" and (item .. ".") or (cs.lst == "circle" and "o" or "\7")
