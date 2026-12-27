@@ -45,10 +45,11 @@ O [NexusNet](nexusnet/README.md) mant√©m uma pasta `/shared` igual em todos os c
 
 ## Node
 
-`node arquivo.js [args]`, `node -e "cÛdigo"` ou sÛ `node` (REPL; `.exit` sai, Ctrl+T encerra) rodam JavaScript no computador, sem DOM. O motor È o mesmo do navegador.
+`node arquivo.js [args]`, `node -e "c√≥digo"` ou s√≥ `node` (REPL; `.exit` sai, Ctrl+T encerra) rodam JavaScript no computador, sem DOM. O motor √© o mesmo do navegador.
 
-- `require` e `import`, `node_modules` e `package.json` (sÛ `main` e `type`), mÛdulos `events`, `path`, `fs`, `util`, `assert`, `url`, `querystring`, `os`, `timers`, `process`, `buffer`, `http`/`https` e `fetch`.
-- O CC: Tweaked n„o escuta TCP. `server.listen(8080)` atende pela rede do jogo (modem com ou sem fio): o endereÁo È `http://pcN:8080/`, com N = id do computador, e o navegador Nexus abre esse endereÁo. `localhost` funciona sem modem. Corpo de atÈ 256 KB.
+- `require` e `import`, `node_modules` e `package.json` (s√≥ `main` e `type`), m√≥dulos `events`, `path`, `fs`, `util`, `assert`, `url`, `querystring`, `os`, `timers`, `process`, `buffer`, `http`/`https` e `fetch`.
+- O CC: Tweaked n√£o escuta TCP. `server.listen(8080)` atende pela rede do jogo (modem com ou sem fio): o endere√ßo √© `http://pcN:8080/`, com N = id do computador, e o navegador Nexus abre esse endere√ßo. `localhost` funciona sem modem. Corpo de at√© 256 KB.
+- WebSocket: `WebSocket` global (no Node e nas p√°ginas) e `require('ws')` com `new WebSocketServer({server})` ou `{port}`. Em `ws://pcN:porta` vai pela rede do jogo, em ordem, com reenvio, ping e queda detectada; na internet usa o `http.websocket` do CraftOS. Mensagem de at√© 256 KB.
 - Fora: `net`/`tls`, `child_process`, `cluster`, streams completos, `npm install`, WebAssembly, `import ... with {}`.
 
 ## Desenvolver
