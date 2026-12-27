@@ -280,8 +280,9 @@ function M.build(root, bk, tk)
     if a then txt = n.attrs[a] or "" end
     local cs = styleOf(pd)
     if cs.op == 0 or cs.gone then return end
-    -- enfeite absoluto sem texto costuma ser uma pelicula por cima do conteudo
-    if txt == "" and (cs.pos == "absolute" or cs.pos == "fixed") then return end
+    -- enfeite absoluto sem texto costuma ser uma pelicula por cima do conteudo; fino e colorido e um risco (aba ativa)
+    local rule = cs.bg and type(cs.h) == "number" and cs.h <= 3
+    if txt == "" and (cs.pos == "absolute" or cs.pos == "fixed") and not rule then return end
     ord = ord + 1
     if cs.masked then masks = masks + 1 end
     local b = {s = cs, ord = ord, link = link, kids = {}, pe = which}

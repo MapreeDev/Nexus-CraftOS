@@ -413,6 +413,7 @@ function M.paint(root, cols, T0, T1, getimg)
     local x1, y1, x2, y2 = rnd(x / CW), rnd(y / CH), rnd((x + f.w) / CW), rnd((y + f.h) / CH)
     if x2 == x1 and f.w * Z >= 3 then x2 = x1 + 1 end
     if y2 == y1 and f.h * Z >= 6 then y2 = y1 + 1 end
+    if f.h * Z <= 3 then y2 = y1 end -- risco (sublinhado de aba, separador): nunca uma faixa de uma linha inteira
     if f.b.repl and f.h * Z >= 6 and f.h * Z <= 20 then y1 = floor((y + f.h / 2) / CH) y2 = y1 + 1 end -- na linha do meio dele
     local field, texted = false, false
     if not s.hid then
@@ -424,7 +425,9 @@ function M.paint(root, cols, T0, T1, getimg)
       local function back()
         if bgc and x2 > x1 then
           if y2 == y1 and f.h > 0 and bgc[4] * op > 0.05 then
-            for p = max(x1 + 1, 1), min(x2, cols) do edge(p, y1 + 1, TOP, bgc, clip, op) end -- linha fina feita com fundo
+            local row, set = y1 + 1, TOP
+            if row > clip[4] then row, set = y1, BOT end -- no pe de uma caixa que corta
+            for p = max(x1 + 1, 1), min(x2, cols) do edge(p, row, set, bgc, clip, op) end -- linha fina feita com fundo
           else
             local fn, solid, opq = flat(bgc, op)
             -- campo de uma linha com a cor da pagina: escurece para aparecer

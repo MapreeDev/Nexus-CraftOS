@@ -175,3 +175,11 @@ do local _, q = page([[<style>body{margin:0}.g{height:21px}.w{display:flex;box-s
 local y for i, t in ipairs(q.text) do if t:find("Go to") then y = i end end
 eq(blocks(q.text[y - 1] or "") + blocks(q.text[y + 1] or ""), 0, "sem pedaco de borda fora da linha do texto") eq(blocks(q.text[y]) <= 2, true, "sem risco entre as letras") end
 print(fails==0 and "MOLDURA OK" or fails.." falhas")
+-- aba ativa: o ::after absoluto de 2px e o sublinhado, nao uma pelicula
+do local _, q = page([[<style>body{margin:0}a{position:relative;display:inline-block;height:24px;width:80px}a::after{content:"";position:absolute;left:0;right:0;bottom:-6px;height:2px;background:#fd8c73}</style><a>Code</a>]], 20)
+eq(blocks(q.text[3] or "") >= 8, true, "risco sob a aba") end
+print(fails==0 and "ABA OK" or fails.." falhas")
+-- risco na borda de baixo de uma caixa que corta (barra de abas com overflow hidden) continua visivel
+do local _, q = page([[<style>body{margin:0}nav{height:48px;overflow:hidden}div{height:46px}hr{margin:0;border:0;height:2px;background:#fd8c73}</style><nav><div></div><hr></nav>]], 20)
+eq(blocks(q.text[4] or ""), 20, "risco na ultima linha da caixa") end
+print(fails==0 and "CORTE OK" or fails.." falhas")
