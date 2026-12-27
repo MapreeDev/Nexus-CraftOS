@@ -804,6 +804,7 @@ local function boot(s)
     local q = now[i]
     if not q then
       guard(D.loaded)
+      note("scripts prontos")
       s.loaded = true
       return
     end
