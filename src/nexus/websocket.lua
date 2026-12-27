@@ -61,7 +61,7 @@ class WebSocket {
     else if (ArrayBuffer.isView(data)) ok = this._conn.send(raw(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)), true);
     else if (typeof Blob === 'function' && data instanceof Blob) return data.arrayBuffer().then(b => this.send(b));
     else ok = this._conn.send(String(data), false);
-    if (!ok) throw new Error('mensagem grande demais');
+    if (!ok) throw new Error('mensagem grande demais ou fila de envio cheia');
   }
   close(code, reason) {
     if (code !== undefined && code !== 1000 && !(code >= 3000 && code <= 4999)) throw new Error('InvalidAccessError: invalid close code ' + code);

@@ -147,7 +147,7 @@ function M.world()
     }
     local color = 1
     env.term = {setTextColor = function(c) color = c end, getTextColor = function() return color end,
-      isColor = function() return true end, getSize = function() return 51, 19 end}
+      isColor = function() return true end, getSize = function() return 51, 19 end, getCursorPos = function() return 1, 1 end, setCursorPos = function() end}
     env.colors = setmetatable({white = 1, red = 16384, yellow = 16, lightGray = 256, lime = 32}, {__index = function() return 1 end})
     env.keys = setmetatable({}, {__index = function(_, k) return k end})
     env.write = function(s) C.out[#C.out + 1] = s C.colors[#C.colors + 1] = {color, s} end

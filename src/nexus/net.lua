@@ -122,6 +122,7 @@ local function pump(c)
   while #c.unacked < W_.WINDOW and c.queue[c.head] do
     local f = c.queue[c.head]
     c.queue[c.head], c.head = nil, c.head + 1
+    c.queued = c.queued - #(f.data or "")
     c.seq = c.seq + 1
     f.seq = c.seq
     if not c.unacked[1] then c.since = now() end
@@ -131,7 +132,7 @@ local function pump(c)
 end
 local function push(c, f)
   c.tail = c.tail + 1
-  c.queue[c.tail] = f
+  c.queue[c.tail], c.queued = f, c.queued + #(f.data or "")
   pump(c)
 end
 
@@ -139,7 +140,7 @@ local Conn = {}
 Conn.__index = Conn
 function Conn:send(data, binary)
   if self.state ~= "open" then return false end
-  if #data > M.MAXBODY then return false end
+  if #data > M.MAXBODY or self.queued + #data > W_.MAXQUEUE then return false end
   local n = math.max(1, math.ceil(#data / M.CHUNK))
   for i = 1, n do push(self, {t = "d", bin = binary and true or false, last = i == n, data = data:sub((i - 1) * M.CHUNK + 1, i * M.CHUNK)}) end
   return true
@@ -156,7 +157,7 @@ end
 
 local function newConn(peer, id, side, on)
   local c = setmetatable({peer = peer, id = id, side = side, on = on, state = "connecting", key = peer .. ":" .. id .. ":" .. side,
-    queue = {}, head = 1, tail = 0, unacked = {}, seq = 0, got = 0, ahead = {}, parts = {}, size = 0,
+    queue = {}, queued = 0, head = 1, tail = 0, unacked = {}, seq = 0, got = 0, ahead = {}, parts = {}, size = 0,
     tries = 0, heard = now(), sent = now(), since = now()}, Conn)
   conns[c.key], taken[c.key], nconns = c, true, nconns + 1
   arm()
@@ -433,7 +434,17 @@ function M.close(port)
   ports[port], servers[port] = nil, nil
   return true
 end
-function M.stop() for port in pairs(servers) do M.close(port) end end
+function M.stop()
+  for port in pairs(servers) do M.close(port) end
+  -- quem sai avisa o outro lado, que nao precisa esperar o ping
+  for _, c in pairs(conns) do
+    control(c.peer, "r", c.id, c.side, {code = "ECONNRESET"})
+    taken[c.key] = nil
+  end
+  conns, nconns = {}, 0
+  for _, c in pairs(web) do if c.ws then pcall(c.ws.close) end end
+  web = {}
+end
 
 -- o = {url, method, headers, body, timeout (s)}; cb(erro) ou cb(nil, status, headers, body), sempre depois
 function M.request(o, cb)

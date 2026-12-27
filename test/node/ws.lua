@@ -35,4 +35,34 @@ b.gone = true
 W.run(60000)
 S.has(server.text(), "saiu pc3 1006 1", "queda detectada")
 S.has(line(a), "foi-pc3", "a outra pagina segue")
+
+-- rajada, fila cheia, lixo pelo modem, e o programa que sai fecha os sockets na hora
+W = S.world()
+local srv = W.computer(1, {files = {["/s.js"] = [[
+const { WebSocketServer } = require('ws')
+new WebSocketServer({ port: 1 }).on('connection', ws => {
+  const got = []
+  ws.on('message', d => got.push(String(d)))
+  ws.on('close', code => console.log('fechou', code, got.length, got.slice(0, 300).every((v, i) => v === String(i))))
+})
+]]}})
+local cli = W.computer(2, {files = {["/c.js"] = [[
+const ws = new WebSocket('ws://pc1:1')
+ws.onopen = () => {
+  for (let i = 0; i < 300; i++) ws.send(String(i))
+  const big = 'x'.repeat(250000)
+  try { for (let i = 0; i < 8; i++) ws.send(big + i) } catch (e) { console.log('fila cheia') }
+  setTimeout(() => process.exit(0), 50)
+}
+]]}})
+srv.node("/s.js")
+W.run(100)
+cli.node("/c.js")
+for _ = 1, 3 do W.run(10) end
+for _, m in ipairs{{v = 1, kind = "w"}, {v = 1, kind = "w", t = "d", id = "z", s = "c", seq = "1"}, {v = 1, kind = "w", t = "o", id = "z", s = "c", seq = 1, port = "1"},
+  {v = 1, kind = "w", t = "k", id = {}, s = "c"}} do srv.push("rednet_message", 2, m, "nxh1") end
+W.run(1000)
+S.has(cli.text(), "fila cheia", "envio tem limite")
+S.has(srv.text(), "fechou 1006", "saida do cliente avisa o servidor sem esperar o ping")
+S.has(srv.text(), " true", "ordem da rajada")
 S.done("WS")
