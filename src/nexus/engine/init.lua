@@ -105,9 +105,11 @@ local function book(p, key, tick, st)
   bk.dep = p.dep
   C.add(bk, UA, true)
   local css = {}
+  -- a sheet that comes again further on adds nothing here: the last copy wins (@layer counts the first)
+  local last = {}
+  for i, s in ipairs(p.sheets) do css[i] = s.css if C.media(s.media) then last[s.css] = i end end
   for i, s in ipairs(p.sheets) do
-    css[i] = s.css
-    if C.media(s.media) then C.add(bk, s.css) end
+    if C.media(s.media) and (last[s.css] == i or s.css:find("@layer", 1, true)) then C.add(bk, s.css) end
   end
   bk.scoped = p.root.scoped
   if bk.scoped then shadowSheets(bk, p.root, p.dep.gen) end -- the shadow sheets live in the tree

@@ -12,6 +12,8 @@ local CLOSED_BY = {
 -- as in a browser, a quote opens a value only right after "="
 local function tagEnd(s, i)
   while true do
+    local _, z = s:find('^[^=>]*="[^"]*"', i) -- the usual attribute, in one step
+    while z do i = z + 1 _, z = s:find('^[^=>]*="[^"]*"', i) end
     local a = s:find("[=>]", i)
     if not a then return nil end
     if s:sub(a, a) == ">" then return a end
@@ -29,11 +31,17 @@ end
 local function attributes(s, ent, js)
   local t, i = {}, 1
   while true do
-    local a, b, name = s:find("([^%s=/\"'<>]+)", i)
-    if not a then break end
+    -- the usual attribute, in one step; the rest takes the long way
+    local a, b, name, v = s:find('^%s*([^%s=/"\'<>]+)="([^"]*)"', i)
+    local eq
+    if not a then
+      a, b, name = s:find("([^%s=/\"'<>]+)", i)
+      if not a then break end
+      v = ""
+      local _, q = s:find("^%s*=%s*", b + 1)
+      eq = q
+    end
     name = name:lower()
-    local _, eq = s:find("^%s*=%s*", b + 1)
-    local v = ""
     if eq then
       local q = s:sub(eq + 1, eq + 1)
       if q == '"' or q == "'" then

@@ -555,7 +555,7 @@ end
 function M.book(used, tick, hot)
   return {used = used, hot = hot or {}, tick = tick or function() end, layers = {}, nlayer = 0, order = 0,
     byClass = {}, byId = {}, byTag = {}, byAttr = {}, any = {}, initial = {}, noInherit = {}, count = 0, seen = 0,
-    stack = {}, on = {}, anc = {{}, {}, {}}, share = {}, inline = {}, pe = {},
+    stack = {}, on = {}, anc = {{}, {}, {}}, share = {}, inline = {}, pe = {}, memo = {sel = {}, media = {}, supports = {}},
     dep = {up = {}, side = {}, upside = {}}, typed = {}}
 end
 local function layerId(bk, name)
@@ -584,6 +584,22 @@ local function nextStop(s, i)
   end
 end
 local addRules
+-- the same selector, @media or @supports comes up again and again in a sheet: each is worked out once per reading
+local function once(bk, kind, text, work, ...)
+  local memo = bk.memo[kind]
+  local v = memo[text]
+  if v == nil then v = work(text, ...) or false memo[text] = v end
+  return v
+end
+-- plain selector (no list, no functions) with a class the page does not have: the whole rule can be skipped
+local function idle(bk, pre)
+  local used = bk.used
+  if not used or pre:find("[,%(%[\\&]") then return false end
+  for w in pre:gmatch("%.([%w_%-\128-\255]+)") do
+    if not used.classes[w] then miss(used, w) return true end
+  end
+  return false
+end
 local function block(bk, s, sels, layer)
   local i, decls, n = 1, nil, 0
   while true do
@@ -608,8 +624,8 @@ local function block(bk, s, sels, layer)
       if pre:sub(1, 1) == "@" then
         local at, q = pre:match("^@([%w%-]+)%s*(.*)$")
         local go, ly = false, layer
-        if at == "media" then go = M.media(q)
-        elseif at == "supports" then go = supports(q)
+        if at == "media" then go = once(bk, "media", q, M.media)
+        elseif at == "supports" then go = once(bk, "supports", q, supports)
         elseif at == "layer" then go = true ly = layerId(bk, q ~= "" and q or "anon" .. bk.nlayer)
         elseif at == "container" then
           go = true
@@ -626,6 +642,7 @@ local function block(bk, s, sels, layer)
           block(bk, s:sub(p + 1, e - 1), sels, ly)
           if outer then bk.cq = nil else bk.cq = cq end
         end
+      elseif idle(bk, pre) then bk.seen = bk.seen + 1
       else
         bk.seen = bk.seen + 1
         local keep = {}
@@ -638,7 +655,7 @@ local function block(bk, s, sels, layer)
           else keep[#keep + 1] = q end
         end
         local good = {}
-        for _, q in ipairs(keep) do if compile(q, bk.used) then good[#good + 1] = q end end
+        for _, q in ipairs(keep) do if once(bk, "sel", q, compile, bk.used) then good[#good + 1] = q end end
         if #good > 0 then block(bk, s:sub(p + 1, e - 1), good, layer) end
       end
     end
@@ -646,7 +663,7 @@ local function block(bk, s, sels, layer)
 end
 function addRules(bk, sels, decls, layer)
   for _, q in ipairs(sels) do
-    local sel = compile(q, bk.used)
+    local sel = once(bk, "sel", q, compile, bk.used)
     -- the page's rules win over those the shadow puts on the host and on its children
     local layer = bk.sk and (sel.slotted or sel[1].host) and layer - 10 or layer
     bk.order = bk.order + 1
@@ -680,7 +697,8 @@ function addRules(bk, sels, decls, layer)
 end
 -- sk: the sheet is from a shadow tree, and it only applies to elements with the same sheets
 function M.add(bk, css, ua, sk)
-  css = css:gsub("/%*.-%*/", ""):gsub("<!%-%-", ""):gsub("%-%->", "")
+  if css:find("/*", 1, true) then css = css:gsub("/%*.-%*/", "") end
+  if css:find("<!--", 1, true) or css:find("-->", 1, true) then css = css:gsub("<!%-%-", ""):gsub("%-%->", "") end
   bk.sk = sk
   block(bk, css, nil, ua and 0 or 90) -- 0 = browser default; 90 = outside @layer
   bk.sk = nil
