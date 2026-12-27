@@ -6,7 +6,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 
-const { createApp, MAXFILE } = createRequire(import.meta.url)('../apps/zap/server.js');
+const { createApp, MAXFILE } = createRequire(import.meta.url)('../src/nexus/zap/server.js');
 const tick = () => new Promise(r => setImmediate(r));
 
 const ANA = { uuid: 'aaaa-1', name: 'Ana' }, BIA = { uuid: 'bbbb-2', name: 'Bia' }, CAIO = { uuid: 'cccc-3', name: 'Caio' };

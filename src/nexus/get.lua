@@ -8,6 +8,7 @@ M.PARTS = {
   webp = {name = "o leitor de WebP", has = "^nexus/engine/webp", "^nexus/engine/webp"},
   auth = {name = "a verifica\231\227o da rede do jogo", has = "^nexus/auth%.lua$", "^nexus/auth%.lua$"},
   video = {name = "o player de v\237deo", has = "^nexus/tv%.lua$", "^nexus/tv%.lua$"},
+  zap = {name = "o Zap", has = "^nexus/zap/", "^nexus/zap/"},
   files = {name = "o explorador de arquivos", has = "^nexus/files%.lua$", "^nexus/files%.lua$"},
 }
 

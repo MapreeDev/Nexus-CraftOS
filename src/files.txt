@@ -52,4 +52,8 @@ nexus/version.lua
 nexus/web.lua
 nexus/webnet.lua
 nexus/websocket.lua
+nexus/zap/client.html
+nexus/zap/client.js
+nexus/zap/server.js
 node.lua
+zap.lua

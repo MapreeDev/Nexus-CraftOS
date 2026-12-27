@@ -12,7 +12,7 @@ local function download(name)
   return body
 end
 local function ours(name)
-  return (name == "nexus.lua" or name == "node.lua" or name == "doom.lua" or name:match("^nexus[%./][%w%._/%-]*$")) and not name:find("..", 1, true)
+  return (name == "nexus.lua" or name == "node.lua" or name == "doom.lua" or name == "zap.lua" or name:match("^nexus[%./][%w%._/%-]*$")) and not name:find("..", 1, true)
 end
 
 -- a lista de arquivos vem de src/files.txt; so entram caminhos dentro do Nexus

@@ -100,7 +100,7 @@ end
 
 -- W = M.world(); W.computer(id, {files=, modem=}) ; W.run(limite_ms)
 function M.world()
-  local W = {now = 1000000, internet = {}, computers = {}}
+  local W = {now = 1000000, internet = {}, computers = {}, hosts = {}}
   local timers, tid = {}, 0
   function W.computer(id, o)
     o = o or {}
@@ -133,6 +133,9 @@ function M.world()
       hasType = function(_, t) return t == "modem" end,
     }
     env.rednet = {
+      host = function(protocol) W.hosts[protocol] = id end,
+      unhost = function(protocol) if W.hosts[protocol] == id then W.hosts[protocol] = nil end end,
+      lookup = function(protocol) assert(next(C.open), "modem fechado") return W.hosts[protocol] end,
       open = function(side) assert(C.modem, "No such modem: " .. side) C.open[side] = true end,
       isOpen = function() return next(C.open) ~= nil end,
       send = function(to, msg, proto)

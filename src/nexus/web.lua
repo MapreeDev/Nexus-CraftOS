@@ -13,7 +13,10 @@ local floor, max, min = math.floor, math.max, math.min
 local VERSION = dofile(DIR .. "/version.lua")
 local VERSION_URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/src/nexus/version.lua"
 local newer -- versao publicada, quando maior que a instalada
-local function home() return assert(loadfile(DIR .. "/home.lua", nil, _ENV))(VERSION, newer) end
+local function home(zap)
+  os.queueEvent("web_scout") -- procura de novo quem tem Zap (scout)
+  return assert(loadfile(DIR .. "/home.lua", nil, _ENV))(VERSION, newer, zap)
+end
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 local function errorHtml(url, msg)
   return '<title>Erro</title><style>body{margin:16px;background:#1c1917;color:#fafaf9}h3{color:#f87171}a{background:#ff9233;color:#1c1917;padding:8px;display:inline-block}</style><h3>N\227o consegui abrir</h3><p>'
@@ -1018,7 +1021,7 @@ local function work(j)
       if why then html = errorHtml(j.url, why)
       else html, images, own = nav.mod("files").page(j.url) end
       for u, d in pairs(images or {}) do bytes[u] = d end
-    elseif j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
+    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
       setStatus("abrindo...")
       -- pagina da rede do jogo: diz se veio conferida (net.verify)
       local b, kind, code, final
@@ -1469,8 +1472,19 @@ drawAll()
 local arg1 = table.concat({...}, " ")
 url = arg1 ~= "" and address(arg1) or "local/home"
 go(url, true)
+-- o Zap so aparece na pagina inicial quando ha um servidor na rede; a busca leva 2 s, fora da carga
+local function scout()
+  while true do
+    local zap = net.find("nexus-zap")
+    if zap ~= nav.zap then
+      nav.zap = zap
+      if url == "local/home" and not F.active() then go(url, true) end
+    end
+    os.pullEvent("web_scout")
+  end
+end
 local function asker() identity.run(function() return js end, body) end
-local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker)
+local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker, scout)
 for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end

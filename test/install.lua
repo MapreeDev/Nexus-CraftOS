@@ -72,7 +72,7 @@ FREE = 1000
 refused("gravou sem espaco")
 FREE = 1e6
 for _, bad in ipairs{"nexus/../startup.lua", "startup.lua", "/nexus/web.lua", "nexusx.lua", "nexus/a b.lua",
-  "nexus/a:b.lua", "nexus\\..\\x", "rom/nexus/x.lua"} do
+  "nexus/a:b.lua", "zapx.lua", "nexus\\..\\x", "rom/nexus/x.lua"} do
   list = published .. bad .. "\n"
   assert(refused("aceitou " .. bad):find("files.txt", 1, true), "erro sem explicar: " .. bad)
 end
@@ -85,10 +85,10 @@ list = published
 assert(run())
 local G = assert(loadfile("src/nexus/get.lua"))()
 local function optional(name) return next(G.parts(name)) ~= nil end
-for _, name in ipairs{"nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua"} do
+for _, name in ipairs{"nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html"} do
   assert(optional(name), "falhou: deveria ser sob demanda: " .. name)
 end
-for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "nexus/web.lua", "nexus/js/init.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua"} do
+for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "zap.lua", "nexus/web.lua", "nexus/js/init.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua"} do
   assert(not optional(name), "falhou: faz parte do nucleo: " .. name)
 end
 -- enxugar nao muda o programa nem a linha dos erros

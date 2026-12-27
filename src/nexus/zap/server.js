@@ -380,8 +380,17 @@ if (require.main === module) {
   const path = require('path');
   const { server } = createApp({
     http: require('http'), WebSocketServer: require('ws').WebSocketServer, fs: require('fs'), path,
-    players: require('craftos').players, dir: path.join(__dirname, 'dados'),
+    players: require('craftos').players, dir: process.argv[3] || path.join(__dirname, 'dados'),
   });
   const port = Number(process.argv[2]) || 80;
-  server.listen(port, () => console.log('Zap em http://localhost:' + port + ' (de outro computador: http://pcID:' + port + ')'));
+  server.listen(port, () => {
+    const { os, rednet } = require('craftos');
+    console.log('Zap em http://localhost:' + port + ' (de outro computador: http://pc' + os.getComputerID() + ':' + port + ')');
+    if (port !== 80) return;
+    // o navegador mostra o Zap na pagina inicial enquanto o servidor se anuncia
+    try {
+      rednet.host('nexus-zap', 'pc' + os.getComputerID());
+      process.on('exit', () => rednet.unhost('nexus-zap'));
+    } catch (e) { console.log('Zap: sem anuncio na rede: ' + e.message); }
+  });
 }

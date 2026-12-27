@@ -524,6 +524,12 @@ function M.event(e)
 end
 
 ---------------------------------------------------------------- servidor e cliente
+-- computador da rede do jogo que anuncia o protocolo (rednet.host), ou nil; espera ate 2 s
+function M.find(protocol)
+  if not online() then return nil end
+  local ok, id = pcall(rednet.lookup, protocol)
+  return ok and id or nil
+end
 -- handler(req, reply) atende HTTP; M.upgrade acrescenta o WebSocket na mesma porta
 function M.listen(port, handler)
   if ports[port] then return "EADDRINUSE" end

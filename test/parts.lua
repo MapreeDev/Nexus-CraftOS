@@ -2,9 +2,9 @@
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
-local manifest = "base http://base/src/\nnexus/doom.lua 1:1\nnexus/tunnel.lua 1:1\nnexus/node/init.lua 1:1\n"
+local manifest = "base http://base/src/\nnexus/doom.lua 1:1\nnexus/tunnel.lua 1:1\nnexus/node/init.lua 1:1\nnexus/zap/server.js 1:1\n"
 fs = {
-  exists = function(p) return not (p == "/nexus/doom.lua" or p:find("^/nexus/node/")) end,
+  exists = function(p) return not (p == "/nexus/doom.lua" or p:find("^/nexus/node/") or p:find("^/nexus/zap/")) end,
   getFreeSpace = function() return 1e6 end, isDir = function() return false end, list = function() return {} end,
   open = function(p) if p == "/nexus/manifest" then return {readAll = function() return manifest end, close = function() end} end
     return {write = function() end, close = function() end} end,
@@ -13,7 +13,7 @@ http.get = function() return nil, "Could not connect" end
 http.request = function() return true end
 
 -- comandos: sem rede, dizem o que faltou e nao quebram
-for _, cmd in ipairs{"src/node.lua", "src/doom.lua"} do
+for _, cmd in ipairs{"src/node.lua", "src/doom.lua", "src/zap.lua"} do
   local said = {}
   local env = setmetatable({printError = function(s) said[#said + 1] = s end, print = function() end}, {__index = _G})
   env._ENV = env
