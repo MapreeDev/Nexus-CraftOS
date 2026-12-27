@@ -1,12 +1,11 @@
 -- NexusNet: servidor central para trocar dados entre computadores (CC: Tweaked).
--- Servidor:     nexusnet server
--- Dispositivos: nexusnet help
+-- Um computador e o LAB; os outros o encontram sozinhos pelo modem.
 -- Em programas: local net = require("/nexusnet").connect()
 
 -- Aumente a cada publicacao: os computadores so trocam por um numero maior.
 -- As operacoes "list" e "program" nao podem mudar, senao versoes antigas
--- deixam de conseguir se atualizar.
-local VERSION = 2
+-- (a 2 pega o codigo pelo modem) deixam de conseguir se atualizar.
+local VERSION = 3
 local URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/nexusnet/nexusnet.lua"
 local UPDATE_EVERY = 300            -- segundos entre buscas de versao nova
 local HOME = "/server/nexusnet.lua" -- onde o instalador coloca o programa
@@ -18,6 +17,8 @@ local SHARED = "/shared"            -- pasta compartilhada
 local SHARE_ID = "/nexusnet.share"  -- servidor: identidade da pasta
 local BASE = "/nexusnet.sync"       -- cliente: estado da ultima sincronizacao
 local LOG = "/nexusnet.log"
+local STATUS = "/nexusnet.status"   -- lido pela pagina do NexusNet no navegador
+local LAB = "lab"                   -- rede usada quando ninguem escolhe outra
 local SYNC_EVERY = 2                -- segundos entre sincronizacoes
 local TIMEOUT = 3       -- segundos esperando resposta
 local HEARTBEAT = 30    -- intervalo do aviso de "estou online"
@@ -128,6 +129,13 @@ local function logLine(text)
     end
 end
 
+local lastStatus
+local function setStatus(text)
+    if text == lastStatus then return end
+    lastStatus = text
+    pcall(writeTable, STATUS, { text = text })
+end
+
 ------------------------------------------------------------- atualizacao
 
 local function versionOf(text)
@@ -167,17 +175,21 @@ local function upgrade(text, entry, cfg, opts)
     writeFile(opts.self, old)
 end
 
--- Espera ate existir versao nova na internet e devolve o codigo dela
+-- Codigo publicado, se for mais novo. Vem sempre da internet, nunca do LAB:
+-- um computador estranho fingindo ser o LAB nao consegue mandar programa.
+local function fetchUpdate()
+    if not http then return nil end
+    local ok, res = pcall(http.get, URL)
+    if not ok or not res then return nil end
+    local text = res.readAll() or ""
+    res.close()
+    return wanted(versionOf(text)) and text or nil
+end
+
 local function waitForUpdate()
     while true do
-        if http then
-            local ok, res = pcall(http.get, URL)
-            if ok and res then
-                local text = res.readAll() or ""
-                res.close()
-                if wanted(versionOf(text)) then return text end
-            end
-        end
+        local text = fetchUpdate()
+        if text then return text end
         sleep(UPDATE_EVERY)
     end
 end
@@ -213,11 +225,19 @@ local function ask(label, default, mask)
     return v
 end
 
+local function autoConfig(role)
+    return {
+        network = LAB, pass = "", role = role,
+        name = os.getComputerLabel() or ("pc" .. os.getComputerID()),
+    }
+end
+
+-- So para quem quer rede propria ou senha
 local function configure()
     local old = readTable(CFG) or {}
     print("Use a MESMA rede e senha em todos os computadores.")
     local cfg = {
-        network = ask("Nome da rede", old.network or "casa"),
+        network = ask("Nome da rede", old.network or LAB),
         name = ask("Nome deste computador", old.name or os.getComputerLabel() or ("pc" .. os.getComputerID())),
         pass = ask("Senha (vazio = sem senha)", nil, "*"),
         role = old.role,
@@ -234,7 +254,7 @@ Client.__index = Client
 
 local function connect(cfg)
     cfg = cfg or readTable(CFG)
-    if not cfg then error("Rode primeiro: nexusnet config", 0) end
+    cfg = cfg or autoConfig("client")
     openModems()
     return setmetatable({ cfg = cfg, seq = math.random(1, 1000000000), inbox = {} }, Client)
 end
@@ -249,7 +269,7 @@ end
 -- Devolve true, dados  ou  nil, erro
 function Client:request(op, fields)
     if not self:find() then
-        return nil, "servidor '" .. self.cfg.network .. "' nao encontrado"
+        return nil, "LAB nao encontrado (rede '" .. self.cfg.network .. "')"
     end
     self.seq = self.seq + 1
     local req = fields or {}
@@ -272,7 +292,7 @@ function Client:request(op, fields)
         end
     end
     self.server = nil -- procura de novo na proxima vez
-    return nil, "servidor nao respondeu"
+    return nil, "LAB nao respondeu"
 end
 
 function Client:set(key, value) return self:request("set", { key = key, value = value }) end
@@ -409,8 +429,17 @@ local function runClient(cfg, opts)
     local net = connect(cfg)
     local failed = failureCounter(opts)
     local last
+    local nextFetch = 0
+    setStatus("Procurando o LAB...")
     while true do
         local ok, log, err, version = pcall(syncOnce, net)
+        if ok and log then
+            setStatus("Conectado ao LAB (ID " .. tostring(net.server) .. ")")
+        elseif not ok and log ~= "Terminated" then
+            setStatus("Erro: " .. tostring(log))
+        elseif ok then
+            setStatus("Sem LAB: " .. tostring(err))
+        end
         local text = not ok and "ERRO " .. tostring(log)
             or not log and "ERRO " .. tostring(err)
             or table.concat(log, "\n")
@@ -418,11 +447,11 @@ local function runClient(cfg, opts)
         last = text
         if ok then failed(nil) else failed(log) end
 
-        if ok and version and wanted(version) then
-            local got, program = pcall(net.query, net, "program")
-            if got and program and versionOf(program) == version then
-                upgrade(program, "runClient", cfg, opts)
-            end
+        -- O LAB so avisa que ha versao nova
+        if ok and version and wanted(version) and os.clock() >= nextFetch then
+            nextFetch = os.clock() + 60
+            local got, program = pcall(fetchUpdate)
+            if got and program then upgrade(program, "runClient", cfg, opts) end
         end
         pcall(sleep, SYNC_EVERY)
     end
@@ -435,6 +464,14 @@ local function serve(cfg, opts)
     openModems()
     local db = readTable(DB) or {}
     local devices = {}
+
+    local function showDevices()
+        local names = {}
+        for _, d in pairs(devices) do names[#names + 1] = d.name end
+        table.sort(names)
+        setStatus(#names == 0 and "LAB ligado, nenhum PC conectado ainda"
+            or "LAB ligado. PCs: " .. table.concat(names, ", "))
+    end
 
     local function online(d) return os.clock() - d.seen < ONLINE end
 
@@ -464,6 +501,7 @@ local function serve(cfg, opts)
         writeTable(SHARE_ID, share)
     end
     checkShare()
+    showDevices()
 
     -- So altera se o cliente conhece a versao atual
     local function current(m)
@@ -547,7 +585,9 @@ local function serve(cfg, opts)
             else
                 local d = devices[id] or {}
                 devices[id] = d
+                local new = d.name ~= m.name
                 d.name, d.seen = m.name, os.clock()
+                if new then showDevices() end
                 if m.op == "hello" then d.listen = d.seen end
                 ok, data = pcall(ops[m.op], m, id)
             end
@@ -621,21 +661,28 @@ local function isOurs(path)
 end
 
 -- disk: configuracao que veio no disquete, se for o caso
+-- role: "lab" ou "pc" (escolhido agora) ou nil (mantem o que havia; novo = pc)
 local function install(self, role, disk)
+    if role and role ~= "lab" and role ~= "pc" then
+        error("Use: nexusnet install lab  ou  nexusnet install pc", 0)
+    end
+    openModems()
+    if role == "lab" then
+        local other = rednet.lookup(PROTO, LAB)
+        if other and other ~= os.getComputerID() then
+            error("O computador ID " .. other .. " ja e o LAB. Mude ele para PC comum antes.", 0)
+        end
+    end
     local cfg = readTable(CFG)
+    if role then cfg = autoConfig(role == "lab" and "server" or "client") end
     if not cfg and disk then
         cfg = {
             network = disk.network, pass = disk.pass,
             name = os.getComputerLabel() or ("pc" .. os.getComputerID()),
         }
     end
-    if not disk and not role then
-        local isMain = cfg and cfg.role == "server"
-        role = ask("Este e o PC principal? (s/n)", isMain and "s" or "n"):lower():sub(1, 1) == "s"
-            and "server" or "client"
-    end
-    cfg = cfg or configure()
-    cfg.role = role or cfg.role or "client"
+    cfg = cfg or autoConfig("client")
+    cfg.role = cfg.role or "client"
     writeTable(CFG, cfg)
 
     local program = readFile(self)
@@ -646,8 +693,8 @@ local function install(self, role, disk)
     keepStartup()
     writeFile("/startup.lua", '-- NEXUSNET-AUTO\nshell.run("' .. HOME .. '", "boot")\n')
 
+    fs.makeDir(SHARED)
     if cfg.role == "server" and not fs.exists(SHARED .. "/funcionou.txt") then
-        fs.makeDir(SHARED)
         writeFile(SHARED .. "/funcionou.txt", "funcionou")
     end
     for _, path in ipairs(drives()) do
@@ -655,7 +702,7 @@ local function install(self, role, disk)
             print("AVISO: o disquete " .. path .. " tem startup.lua e roda no lugar do NexusNet. Tire-o do drive.")
         end
     end
-    print("Instalado como " .. (cfg.role == "server" and "PC principal" or "'" .. cfg.name .. "'") .. ".")
+    print("Instalado como " .. (cfg.role == "server" and "LAB" or "PC '" .. cfg.name .. "'") .. ". Pasta: " .. SHARED)
 end
 
 local function makeDisk(self)
@@ -707,10 +754,10 @@ end
 
 local function help()
     print("NexusNet versao " .. VERSION)
-    print("nexusnet install           instala e liga sozinho")
+    print("nexusnet install lab|pc    instala e liga sozinho")
     print("nexusnet disk              grava disquete instalador")
-    print("nexusnet server            liga o servidor na tela")
-    print("nexusnet config            rede, nome e senha")
+    print("nexusnet server            liga o LAB na tela")
+    print("nexusnet config            rede propria e senha")
     print("nexusnet share [programa]  liga a pasta /shared")
     print("nexusnet sync              sincroniza uma vez")
     print("nexusnet set <chave> <valor>")
@@ -730,7 +777,7 @@ local function main(args)
     local self = "/" .. shell.getRunningProgram()
 
     if cmd == "config" then configure() return end
-    if cmd == "server" then runServer(readTable(CFG) or configure(), { self = self }) return end
+    if cmd == "server" then runServer(readTable(CFG) or autoConfig("server"), { self = self }) return end
     if cmd == "install" then
         install(self, args[2])
         print("Reiniciando...")
@@ -743,7 +790,7 @@ local function main(args)
     if cmd == "boot" then boot(self) return end
     if not need[cmd] or #args < need[cmd] then help() return end
 
-    local net = connect(readTable(CFG) or configure())
+    local net = connect()
     if cmd == "sync" or cmd == "share" then
         local log, err = syncOnce(net)
         if log then
