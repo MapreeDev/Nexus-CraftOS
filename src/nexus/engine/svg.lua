@@ -121,21 +121,58 @@ end
 -- icones que todo site usa: reconhecidos pela geometria (contorno perto das linhas do modelo, e o modelo todo coberto)
 -- e desenhados ponto a ponto. Linhas em 0..1 da caixa do desenho.
 local function ringAt(c, r) local t = {} for i = 0, 16 do t[#t + 1] = c + r * cos(i * math.pi / 8) t[#t + 1] = c + r * sin(i * math.pi / 8) end return t end
+-- leva as linhas para a caixa 0..1 delas
+local function unit(lines)
+  local x1, x2, y1, y2 = 1e9, -1e9, 1e9, -1e9
+  for _, l in ipairs(lines) do for i = 1, #l, 2 do x1, x2, y1, y2 = min(x1, l[i]), max(x2, l[i]), min(y1, l[i + 1]), max(y2, l[i + 1]) end end
+  for _, l in ipairs(lines) do for i = 1, #l, 2 do l[i], l[i + 1] = (l[i] - x1) / (x2 - x1), (l[i + 1] - y1) / (y2 - y1) end end
+  return lines
+end
+-- o mesmo para o contorno de um path
+local function outline(d)
+  local lines = flatten(d, 2)
+  for _, p in ipairs(lines) do if p.closed then p[#p + 1], p[#p + 2] = p[1], p[2] end end
+  return unit(lines)
+end
+-- as tres orbitas e o nucleo do atomo
+local function atom()
+  local lines = {}
+  for k = 0, 3 do
+    local rx, ry, c, q = k == 3 and 2 or 11, k == 3 and 2 or 4.2, cos(k * math.pi / 3), sin(k * math.pi / 3)
+    local l = {}
+    for i = 0, 24 do
+      local a, b = rx * cos(i * math.pi / 12), ry * sin(i * math.pi / 12)
+      l[#l + 1], l[#l + 2] = a * c - b * q, a * q + b * c
+    end
+    lines[#lines + 1] = l
+  end
+  return unit(lines)
+end
 local ICONS = {
   {"x", {{0, 0, 1, 1}, {1, 0, 0, 1}}, {"#.#/.#./#.#", "#...#/.#.#./..#../.#.#./#...#"}},
   {"plus", {{.5, 0, .5, 1}, {0, .5, 1, .5}}, {".#./###/.#.", "..#../..#../#####/..#../..#.."}},
   {"check", {{0, .55, .33, 1, 1, 0}}, {"..#/#.#/.#.", "...#/#.#./.#..", "....#/...#./#.#../.#..."}, 1.3},
-  {"down", {{0, 0, .5, 1, 1, 0}}, {"#.#/.#.", "#..#/.##.", "#...#/.#.#./..#.."}, 2},
-  {"up", {{0, 1, .5, 0, 1, 1}}, {".#./#.#", ".##./#..#", "..#../.#.#./#...#"}, 2},
-  {"right", {{0, 0, 1, .5, 0, 1}}, {"#./.#/#.", "#../.#./..#/.#./#.."}, .5},
-  {"left", {{1, 0, 0, .5, 1, 1}}, {".#/#./.#", "..#/.#./#../.#./..#"}, .5},
-  {"menu", {{0, 0, 1, 0}, {0, .5, 1, .5}, {0, 1, 1, 1}}, {"####/..../####", "#####/...../#####/...../#####"}, 1.3},
+  {"down", {{0, 0, .5, 1, 1, 0}}, {"#.#/.#.", "#..#/.##.", "#...#/.#.#./..#..", "#.....#/.#...#./..#.#../...#..."}, 2},
+  {"up", {{0, 1, .5, 0, 1, 1}}, {".#./#.#", ".##./#..#", "..#../.#.#./#...#", "...#.../..#.#../.#...#./#.....#"}, 2},
+  {"right", {{0, 0, 1, .5, 0, 1}}, {"#./.#/#.", "#../.#./..#/.#./#..", "#.../.#../..#./...#/..#./.#../#..."}, .5},
+  {"left", {{1, 0, 0, .5, 1, 1}}, {".#/#./.#", "..#/.#./#../.#./..#", "...#/..#./.#../#.../.#../..#./...#"}, .5},
+  {"menu", {{0, 0, 1, 0}, {0, .5, 1, .5}, {0, 1, 1, 1}}, {"###/.../###", "####/..../####", "####/..../####/..../####", "#####/...../#####/...../#####"}, 1.3},
   {"arrow-right", {{0, .5, 1, .5}, {.5, 0, 1, .5, .5, 1}}, {"..#./####/..#.", "..#../...#./#####/...#./..#.."}},
   {"arrow-left", {{0, .5, 1, .5}, {.5, 0, 0, .5, .5, 1}}, {".#../####/.#..", "..#../.#.../#####/.#.../..#.."}},
   {"arrow-down", {{.5, 0, .5, 1}, {0, .5, .5, 1, 1, .5}}, {".#./.#./###/.#.", "..#../..#../#.#.#/.###./..#.."}},
   {"arrow-up", {{.5, 0, .5, 1}, {0, .5, .5, 0, 1, .5}}, {".#./###/.#./.#.", "..#../.###./#.#.#/..#../..#.."}},
-  {"arrow-up-right", {{0, 1, 1, 0}, {.25, 0, 1, 0, 1, .75}}, {"####/..##/.#.#/#...", "#####/...##/..#.#/.#..#/#...."}},
+  {"arrow-up-right", {{0, 1, 1, 0}, {0, 0, 1, 0, 1, 1}}, {"####/..##/.#.#/#...", "#####/...##/..#.#/.#..#/#...."}},
   {"search", {ringAt(.43, .43), {.74, .74, 1, 1}}, {"###./#.#./###./...#", ".##../#..#./#..#./.##../....#", ".###../#...#./#...#./#...#./.###../.....#"}},
+  -- detalhe mais fino que um ponto: sem desenho proprio viram um bloco
+  {"instagram", {{0, 0, 1, 0, 1, 1, 0, 1, 0, 0}, ringAt(.5, .22), {.775, .225, .785, .225}}, {"###/#.#/###", "####/#.##/#..#/####", "#####/#..##/#.#.#/#...#/#####",
+    "######/#...##/#.##.#/#.##.#/#....#/######", ".######./#....#.#/#..##..#/#.#..#.#/#.#..#.#/#..##..#/#......#/.######."}},
+  {"moon", outline("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"), {"##./#../###", ".##./##../##.#/.##.", ".##../##.../##.../###.#/.###.",
+    "..##../.##.../###.../###..#/.#####/..###."}},
+  {"gear", {outline("M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z")[1], ringAt(.5, .15)},
+    {".#./#.#/.#.", ".##./#..#/#..#/.##.", "#.#.#/.###./##.##/.###./#.#.#", "..##../#.##.#/.#..#./.#..#./#.##.#/..##..",
+    "...##.../.#.##.#./..####../###..###/###..###/..####../.#.##.#./...##..."}},
+  {"atom", atom(), {"#.#/.#./#.#", "#..#/.##./.##./#..#", "#.#.#/.###./#####/.###./#.#.#", ".#..#./..##../##..##/##..##/..##../.#..#.",
+    "..#..#../..####../##.##.##/#..##..#/##.##.##/..####../..#..#..", "...#..#.../...####.../.########./#..#..#..#/#...##...#/#..#..#..#/.########./...####.../...#..#..."}},
 }
 local function near(x, y, segs, tol)
   for i = 1, #segs, 4 do
@@ -182,7 +219,11 @@ local function known(segs, tw, th)
         local pick
         for _, v in ipairs(ic[3]) do
           local gw, gh = v:find("/") - 1, select(2, v:gsub("/", "")) + 1
-          if gw <= tw and gh <= th and (not pick or gw <= w + 2.1 and gh <= h + 3) then pick = {v, gw, gh} end
+          -- os tres riscos pedem 5 pontos: numa caixa de 4 sobra um, desenho mais alto que ela
+          local fits = gh <= th or ic[1] == "menu" and th == 4 and gh == 5
+          -- em desenho maior, um desenho proprio menor que ele encolheria o icone
+          local big = tw > 8 or th > 8
+          if gw <= tw and fits and (not big or gw >= w - 0.5) and (not pick or gw <= w + 2.1 and gh <= h + 3) then pick = {v, gw, gh} end
         end
         if pick then return pick[1], pick[2], pick[3], (x1 + x2) / 2, (y1 + y2) / 2 end
         return nil
@@ -539,7 +580,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
   end
   -- o desenho inteiro e um icone conhecido, de uma cor so: devolve a imagem pronta
   local function icon()
-    if tw > 8 or th > 8 or tw < 3 or th < 3 or #list == 0 or #list > 8 then return nil end
+    if tw > 10 or th > 10 or tw < 3 or th < 3 or #list == 0 or #list > 8 then return nil end
     local segs, c, a = {}, nil, nil
     for _, sh in ipairs(list) do
       local st = sh.st
@@ -567,14 +608,14 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     if not bits then return nil end
     local x0, y0 = max(0, min(tw - gw, floor(mx - gw / 2 + 0.5))), max(0, min(th - gh, floor(my - gh / 2 + 0.5)))
     local rgb = floor(c[1] * 255 + 0.5) * 65536 + floor(c[2] * 255 + 0.5) * 256 + floor(c[3] * 255 + 0.5)
-    local px, al = {}, {}
-    for i = 1, tw * th do px[i], al[i] = 0, 0 end
+    local px, al, rows = {}, {}, max(th, gh)
+    for i = 1, tw * rows do px[i], al[i] = 0, 0 end
     local y = y0
     for row in bits:gmatch("[^/]+") do
       for x = 1, #row do if row:sub(x, x) == "#" then px[y * tw + x0 + x], al[y * tw + x0 + x] = rgb, a end end
       y = y + 1
     end
-    return {w = tw, h = th, px = px, a = al, exact = true, words = false}
+    return {w = tw, h = rows, px = px, a = al, exact = true, words = false}
   end
   local top = {m = base, fill = "#000", stroke = "none", sw = 1, op = 1, fo = 1, so = 1}
   local count = 0
