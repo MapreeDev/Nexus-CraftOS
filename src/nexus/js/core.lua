@@ -473,7 +473,11 @@ function P(o, k)
 end
 -- "o.x" de um primitivo sem chamar P no caminho dos objetos: BX(v).x == P(v, "x")
 local boxed
-local BOXED = setmetatable({}, {__index = function(_, k) return P(boxed, k) end})
+local BOXED = setmetatable({}, {__index = function(_, k)
+  -- metodo de texto (o caso quente) sem passar por P
+  if type(boxed) == "string" then local v = R.StringProto[k] if v ~= nil and k ~= "length" then return v end end
+  return P(boxed, k)
+end})
 function R.BX(v) if v == nil then return nil end boxed = v return BOXED end
 -- chave JS -> chave crua; arrays usam numeros
 local function propkey(k)

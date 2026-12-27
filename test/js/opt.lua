@@ -75,4 +75,8 @@ local outer = lua("let e = 1; let t = 2; function f(e, ...t) { var x = e + 1; re
 check(not outer:find("B%d%.j_"), "variavel virou campo de tabela por causa de um parametro de mesmo nome")
 check(value("(function () { let e = 10; function f(e, a = e) { var x = e + 1; return e + x + a + e + x + e } return e + f(1) })()") == 18, "parametro com padrao")
 
+-- o guarda de tipo nao pode avaliar duas vezes um alvo que passa por getter
+check(value("var n = 0; var o = { get d() { n++; return { v: [7], w: 1 } } }; (function () { var p = o; var i = 0; var r = p.d.w + p.d.v[i]; return r + ':' + n })()") == "8:2", "getter no meio da cadeia chamado duas vezes")
+check(value("class A { constructor() { this.n = 0 } get d() { this.n++; return [5] } f() { var i = 0; return this.d[i] + this.d.length + ':' + this.n } } new A().f()") == "6:2", "getter de this chamado duas vezes")
+
 print(failed == 0 and "OPT OK" or "OPT falhas: " .. failed)
