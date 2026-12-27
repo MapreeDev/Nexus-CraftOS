@@ -612,6 +612,8 @@ local EL_GET = {
   innerText = text, innerHTML = inner,
   outerHTML = function(n) local out = {} html(n, out) return table.concat(out) end,
   style = styleObj, classList = classList, dataset = dataset,
+  -- so "prefetch": quem espera o onload de um preload ficaria parado
+  relList = function() return obj{supports = fn("supports", 1, function(_, rel) return str(rel) == "prefetch" end)} end,
   value = value,
   checked = function(n) if n.on == nil then return n.attrs.checked ~= nil end return n.on end,
   selectedIndex = function(n) return (selected(n)) - 1 end,
@@ -650,7 +652,23 @@ EL_GET.offsetTop = function(n) if o.rect then local _, y = o.rect(n) return y en
 EL_GET.scrollLeft = function() return 0 end
 EL_GET.scrollTop = function(n) return (n.tag == "html" or n.tag == "body") and o.scrollPos and o.scrollPos() or 0 end
 
+-- document.write na carga: o texto entra logo depois do script, na ordem; depois da carga nao faz nada
+local wrote, tail
+local function writer(name, ending)
+  local f = fn(name, 1, function(_, ...)
+    local s, cur = {}, D.current
+    if not cur or not cur.parent then return end
+    for i = 1, select("#", ...) do s[i] = str((select(i, ...))) end
+    if wrote ~= cur then wrote, tail = cur, cur end
+    local i, p = index(tail)
+    local new = fromHtml(table.concat(s) .. ending, p)
+    insert(p, new, p.children[i + 1])
+    tail = new[#new] or tail
+  end)
+  return function() return f end
+end
 local DOC_GET = {
+  write = writer("write", ""), writeln = writer("writeln", "\n"),
   documentElement = function() return opt(walk(root, function(c) return c.tag == "html" end)) end,
   body = function() return opt(walk(root, function(c) return c.tag == "body" end)) end,
   head = function() return opt(walk(root, function(c) return c.tag == "head" end)) end,
@@ -883,7 +901,8 @@ global("__push", fn("push", 2, function(_, u, old)
 end))
 global("__hist", fn("hist", 1, function(_, n) if o.history then o.history(tonumber(n) or 0) end end))
 global("__url", fn("url", 1, function(_, u)
-  if u ~= nil and u ~= NULL then D.url = o.resolve(str(u)) or D.url if o.address then o.address(D.url) end end
+  local t = u ~= nil and u ~= NULL and o.resolve(str(u)) -- about: e afins nao mudam o endereco
+  if t then D.url = t if o.address then o.address(t) end end
   return D.url or o.url
 end))
 -- cabecalhos que o script nao pode mandar

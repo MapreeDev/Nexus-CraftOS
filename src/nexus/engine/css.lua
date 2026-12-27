@@ -490,7 +490,7 @@ end
 -- book: guarda tudo o que a cascata precisa
 function M.book(used, tick, hot)
   return {used = used, hot = hot or {}, tick = tick or function() end, layers = {}, nlayer = 0, order = 0,
-    byClass = {}, byId = {}, byTag = {}, any = {}, initial = {}, noInherit = {}, count = 0, seen = 0,
+    byClass = {}, byId = {}, byTag = {}, byAttr = {}, any = {}, initial = {}, noInherit = {}, count = 0, seen = 0,
     stack = {}, on = {}, anc = {{}, {}, {}}, share = {}, inline = {}, pe = {}}
 end
 local function layerId(bk, name)
@@ -601,12 +601,13 @@ function addRules(bk, sels, decls, layer)
     local c = sel[1]
     local to, t = bk, nil
     if sel.pseudo then
-      to = bk.pe[sel.pseudo] or {byClass = {}, byId = {}, byTag = {}, any = {}}
+      to = bk.pe[sel.pseudo] or {byClass = {}, byId = {}, byTag = {}, byAttr = {}, any = {}}
       bk.pe[sel.pseudo] = to
     end
     if c.id then t = to.byId[c.id] or {} to.byId[c.id] = t
     elseif c.cls then t = to.byClass[c.cls[1]] or {} to.byClass[c.cls[1]] = t
     elseif c.tag then t = to.byTag[c.tag] or {} to.byTag[c.tag] = t
+    elseif c.at then local a = c.at[1][1] t = to.byAttr[a] or {} to.byAttr[a] = t -- [data-color-mode] etc.
     else t = to.any end
     t[#t + 1] = r
   end
@@ -887,6 +888,7 @@ function M.compute(bk, n, pd, pvars, pseudo)
   look(book.byTag[n.tag])
   if n.cls then for c in pairs(n.cls) do look(book.byClass[c]) end end
   if n.attrs.id then look(book.byId[n.attrs.id]) end
+  for a in pairs(n.attrs) do look(book.byAttr[a]) end
   if pseudo then
     -- sem "content" nao ha caixa
     local any = false

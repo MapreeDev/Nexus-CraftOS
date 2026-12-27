@@ -36,3 +36,10 @@ do
   eq(by2.m1==by2.m2,true,"irmaos iguais dividem o estilo")
   print(fails==f and "SHARE OK" or "SHARE FALHOU")
 end
+do
+  local by,bk=run('<html><body><p id=a data-m=escuro data-n>x</p><p id=b>y</p>', '[data-m=escuro]{left:1px} [data-n]::before{content:"n"} [data-m]{top:2px}')
+  local f=fails
+  eq(by.a.left,"1px","atributo com valor") eq(by.a.top,"2px","atributo") eq(by.b.left,nil,"sem o atributo")
+  eq(#bk.any,0,"regra de atributo nao e testada em todo elemento")
+  print(fails==f and "ATRIBUTO OK" or "ATRIBUTO FALHOU")
+end

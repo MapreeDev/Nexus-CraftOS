@@ -116,3 +116,10 @@ do
   pg, s = page(H2 .. "<p>um</p><p>dois</p>") eq(s.text[2]:sub(1, 4), "dois", "texto comum continua uma letra por linha")
   print(fails == 0 and "ALTURA OK" or fails .. " falhas")
 end
+-- campo de uma linha sem borda nem fundo (busca do duckduckgo em tela estreita): pintava a pagina inteira de preto
+do
+  local ok, _, s = pcall(page, "<style>body{margin:0}input{border:0;background:transparent;padding:0;height:12px}</style><input value=busca><div>depois</div>")
+  eq(ok, true, "campo sem borda pinta")
+  eq(ok and s.text[2]:sub(1, 6), "depois", "o resto aparece")
+  print(fails == 0 and "CAMPO SEM BORDA OK" or fails .. " falhas")
+end

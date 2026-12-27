@@ -91,19 +91,47 @@ local function shadowSheets(bk, root)
   end
   walk(root)
 end
+-- a cascata ja lida vale enquanto as folhas e tudo o que as regras usam continuam la
+-- (remontar depois de um script nao rele megas de CSS; a janela faz parte da chave)
+local function fresh(c, p)
+  if not c or #c.css ~= #p.sheets then return false end
+  for i, s in ipairs(p.sheets) do if c.css[i] ~= s.css then return false end end
+  for _, k in ipairs{"classes", "ids", "tags"} do
+    for w in pairs(p[k]) do if not c.bk.used[k][w] then return false end end
+  end
+  return true
+end
+local function book(p, key, tick, st)
+  local c = p.books and p.books[key]
+  if fresh(c, p) then
+    local bk = c.bk
+    bk.tick, bk.stack, bk.on, bk.anc = tick or function() end, {}, {}, {{}, {}, {}}
+    return bk
+  end
+  st("lendo CSS")
+  local bk = C.book({classes = p.classes, ids = p.ids, tags = p.tags}, tick, p.hot)
+  C.add(bk, UA, true)
+  local css = {}
+  for i, s in ipairs(p.sheets) do
+    css[i] = s.css
+    if C.media(s.media) then C.add(bk, s.css) end
+  end
+  bk.scoped = p.root.scoped
+  if bk.scoped then shadowSheets(bk, p.root) return bk end -- as folhas das sombras vivem na arvore
+  -- computador e monitor: duas janelas; com mais (outro zoom), recomeca
+  if not p.books or p.nbooks >= 2 then p.books, p.nbooks = {}, 0 end
+  if not p.books[key] then p.nbooks = p.nbooks + 1 end
+  p.books[key] = {bk = bk, css = css}
+  return bk
+end
 function M.render(p, o)
   local st = o.status or function() end
   local zoom = o.zoom or 1
   M.viewport(o.cols, o.rows, zoom)
   local tick = held(o.tick, o.cols, o.rows, zoom)
   V.reset()
-  st("lendo CSS")
   p.hot = p.hot or {}
-  local bk = C.book({classes = p.classes, ids = p.ids, tags = p.tags}, tick, p.hot)
-  C.add(bk, UA, true)
-  for _, s in ipairs(p.sheets) do if C.media(s.media) then C.add(bk, s.css) end end
-  bk.scoped = p.root.scoped
-  if bk.scoped then shadowSheets(bk, p.root) end
+  local bk = book(p, o.cols .. "|" .. o.rows .. "|" .. zoom, tick, st)
   st("montando caixas")
   if bk.dyn then
     if bk.dyn.checked or bk.dyn["placeholder-shown"] or bk.dyn.invalid then snapshot(p) end -- antes de montar
