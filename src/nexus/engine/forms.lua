@@ -80,6 +80,7 @@ function F.page(r, again)
           list[#list + 1] = c
         end
         if tag ~= "svg" then walk(c, tag == "form" and c or form, off or tag == "fieldset" and c.attrs.disabled ~= nil) end
+        if c.shadow then walk(c.shadow, form, off) end
       end
     end
   end

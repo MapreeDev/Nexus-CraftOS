@@ -202,8 +202,9 @@ function M.build(root, bk, tk)
   -- texto do elemento sem o que esta em display:none (conta o escondido so visualmente)
   local function textOf(n, d, vars)
     siblings(n)
+    if n.shadow then siblings(n.shadow) end
     local t = {}
-    for _, k in ipairs(n.children) do
+    for _, k in ipairs(C.flat(n)) do
       if k.text then t[#t + 1] = k.text
       elseif k.tag and not k.ghost and k.tag ~= "svg" then
         local kd, kv = C.compute(bk, k, d, vars)
@@ -251,9 +252,10 @@ function M.build(root, bk, tk)
     out[#out + 1] = b
   end
   function kidsOf(n, d, vars, s, link, out)
-    siblings(n)
+    siblings(n) -- os seletores olham os irmaos no DOM, nao os da tela
+    if n.shadow then siblings(n.shadow) end
     local item = 0
-    for _, c in ipairs(n.children) do
+    for _, c in ipairs(C.flat(n)) do
       ord = ord + 1
       if ord % 60 == 0 then tick() end
       if c.comment or c.ghost or c.text and s.fs == 0 then
@@ -261,7 +263,7 @@ function M.build(root, bk, tk)
         local t = c.text
         if s.tt == "uppercase" then t = up(t) elseif s.tt == "lowercase" then t = low(t)
         elseif s.tt == "capitalize" then t = t:gsub("%f[%w\192-\255][%w\192-\255]", up) end
-        out[#out + 1] = {text = t, s = s, link = link, ord = ord, by = n}
+        out[#out + 1] = {text = t, s = s, link = link, ord = ord, by = c.parent or n}
       elseif c.tag == "br" then out[#out + 1] = {br = true, s = s, ord = ord}
       else
         local cd, cv = C.compute(bk, c, d, vars)

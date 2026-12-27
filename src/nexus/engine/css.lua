@@ -167,6 +167,13 @@ function compile(s, used)
         -- ::before e ::after so valem no fim: viram uma caixa do proprio elemento
         local pe = s:sub(i):lower():match("^::?(%a+)$")
         if pe == "before" or pe == "after" then pseudo = pe break end
+        local slotted = s:match("^::slotted%((.*)%)$", i)
+        if slotted then
+          -- o que vem antes (slot[name=x]) nao e conferido
+          local l, b = list(slotted, used)
+          if #l == 0 then return nil end
+          return {{ps = {{"is", l}}}, spec = b + 1, slotted = true}
+        end
         if s:sub(i + 1, i + 1) == ":" then return nil end
         local w
         w, i = ident(s, i + 1)
@@ -198,6 +205,11 @@ function compile(s, used)
           if #l > 0 then cur.ps[#cur.ps + 1] = {"not", l} end
           spec = spec + b
         elseif w == "root" then cur.tag = "html" spec = spec + 100
+        elseif w == "host" then
+          local l, b = list(arg or "", used)
+          if arg and #l == 0 then return nil end
+          cur.host = l
+          spec = spec + 100 + b
         elseif w == "link" or w == "any-link" then cur.at = cur.at or {} cur.at[#cur.at + 1] = {"href"} spec = spec + 100
         elseif w == "enabled" then
         elseif STATE[w] then
@@ -272,7 +284,15 @@ end
 function stated(l)
   for _, sel in ipairs(l) do for _, c in ipairs(sel) do if next(states(c, {})) then return true end end end
 end
+-- escopo (texto das folhas) da regra que esta sendo casada: e o que :host procura
+local scope
 local function simple(n, c)
+  if c.host then
+    -- subindo da arvore de sombra, o no da raiz faz o papel do hospedeiro
+    if n.host then n = n.host elseif not (n.shadow and n.shadow.sk == scope) then return false end
+    for _, sel in ipairs(c.host) do if match(n, sel, 1) then return true end end
+    return #c.host == 0
+  end
   if c.st and not blind then
     for j = 1, #c.st do if not state(n, c.st[j]) then return false end end
   end
@@ -560,6 +580,8 @@ end
 function addRules(bk, sels, decls, layer)
   for _, q in ipairs(sels) do
     local sel = compile(q, bk.used)
+    -- as regras da pagina ganham das que a sombra poe no hospedeiro e nos filhos dele
+    local layer = bk.sk and (sel.slotted or sel[1].host) and layer - 10 or layer
     bk.order = bk.order + 1
     bk.count = bk.count + 1
     -- classes/ids/tags que algum ancestral precisa ter (descarta a regra sem andar na arvore)
@@ -573,7 +595,7 @@ function addRules(bk, sels, decls, layer)
         if a.tag then need[#need + 1] = 3 need[#need + 1] = a.tag end
       end
     end
-    local r = {sel = sel, d = decls, cq = bk.cq, l = layer, k = layer * 1e12 + sel.spec * 1e5 + bk.order, need = need, hot = watch(bk, sel)}
+    local r = {sel = sel, d = decls, cq = bk.cq, l = layer, k = layer * 1e12 + sel.spec * 1e5 + bk.order, need = need, hot = watch(bk, sel), sk = bk.sk}
     local c = sel[1]
     local to, t = bk, nil
     if sel.pseudo then
@@ -587,9 +609,44 @@ function addRules(bk, sels, decls, layer)
     t[#t + 1] = r
   end
 end
-function M.add(bk, css, ua)
+-- sk: a folha e de uma arvore de sombra, e so vale para quem tem as mesmas folhas
+function M.add(bk, css, ua, sk)
   css = css:gsub("/%*.-%*/", ""):gsub("<!%-%-", ""):gsub("%-%->", "")
+  bk.sk = sk
   block(bk, css, nil, ua and 0 or 90) -- 0 = padrao do navegador; 90 = fora de @layer
+  bk.sk = nil
+end
+
+-- ===== arvore de sombra =====
+-- os filhos que aparecem na tela: a sombra no lugar dos filhos, e no <slot> o que foi encaixado
+function M.flat(n)
+  if n.shadow then return n.shadow.children end
+  if n.tag ~= "slot" then return n.children end
+  local p = n.parent
+  while p and not p.host do p = p.parent end
+  if not p then return n.children end
+  local name, out = n.attrs.name or "", {}
+  for _, c in ipairs(p.host.children) do
+    if (c.tag or c.text and (name ~= "" or c.text:find("%S"))) and (c.attrs and c.attrs.slot or "") == name then out[#out + 1] = c end
+  end
+  return #out > 0 and out or n.children
+end
+local function treeScope(n)
+  local p = n.parent
+  while p do
+    if p.host then return p.sk end
+    p = p.parent
+  end
+end
+-- a regra r alcanca n, que esta na arvore de escopo sc?
+local function reaches(r, n, sc)
+  if r.l == 0 then return true end
+  if not r.sk then return not sc end
+  if r.sel.slotted then
+    local host = n.parent and n.parent.shadow
+    return host ~= nil and host.sk == r.sk
+  end
+  return r.sk == sc or r.sel[1].host ~= nil and n.shadow ~= nil and n.shadow.sk == r.sk
 end
 
 -- ===== valores =====
@@ -796,6 +853,7 @@ function M.compute(bk, n, pd, pvars, pseudo)
   end
   sync(bk, n.parent)
   local anc = bk.anc
+  local sc = bk.scoped and treeScope(n)
   local found, nf = {}, 0
   local function look(t)
     if t then for j = 1, #t do
@@ -807,6 +865,7 @@ function M.compute(bk, n, pd, pvars, pseudo)
           if not c or c == 0 then ok = false break end
         end
       end
+      if ok and bk.scoped then ok, scope = reaches(r, n, sc), r.sk end
       if ok and match(n, r.sel, 1) and (not r.cq or contains(n, r.cq)) then
         local i = nf
         while i > 0 and found[i].k > r.k do found[i + 1] = found[i] i = i - 1 end

@@ -543,12 +543,9 @@ g.__protos.Document.createEvent = function(kind){
   var f = g[k];
   if (!/Event$/.test(k) || !f) throw new g.DOMException("The provided event type is invalid", "NotSupportedError");
   return new f("") };
-// a arvore de sombra existe para o script, mas ainda nao aparece na tela
 g.__protos.Element.attachShadow = function(o){
-  if (this.shadowRoot) throw new g.DOMException("Shadow root cannot be created on a host which already hosts a shadow tree", "NotSupportedError");
-  var r = g.document.createDocumentFragment();
-  r.host = this; r.mode = o.mode;
-  if (o.mode === "open") this.shadowRoot = r;
+  var r = g.__shadow(this, o.mode);
+  if (!r) throw new g.DOMException("Shadow root cannot be created on a host which already hosts a shadow tree", "NotSupportedError");
   return r };
 // aproximado: devolve um Number, exato so ate 2^53 (nao ha literal 1n nem typeof "bigint")
 g.BigInt = function BigInt(v){

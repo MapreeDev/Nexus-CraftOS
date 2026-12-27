@@ -47,6 +47,12 @@ local function obj(t)
   return x
 end
 local function changed() o.changed() if D.onchange then D.onchange() end end -- webapi.lua: MutationObserver
+local hooks -- {born, connect, changed} do customElements, depois que o script dele roda
+function D.custom(name, n, ...)
+  if not (hooks and n.tag and n.tag:find("-", 1, true)) then return end
+  local ok, e = pcall(R.call, R.G(hooks, name), nil, D.wrap(n), ...)
+  if not ok then R.log("error", e) end
+end
 
 -- ===== arvore =====
 local nodes = setmetatable({}, {__mode = "k"}) -- objeto JS -> no
@@ -81,11 +87,13 @@ local function classes(n)
 end
 local function setAttr(n, k, v)
   touch(n)
+  local old = n.attrs[k]
   n.attrs[k] = v
   if k == "class" then classes(n)
   elseif k == "value" then n.val, n.cur = nil, nil
   elseif k == "checked" then n.on = nil end
-  if D.onattr then D.onattr(n) end
+  if D.onattr then D.onattr(n) end -- webapi.lua: el.attributes
+  D.custom("changed", n, k, old)
   changed()
 end
 local function elements(n)
@@ -115,7 +123,7 @@ local function clone(n, deep)
   local c = element(n.tag)
   c.ns, c.ghost = n.ns, n.ghost
   for k, v in pairs(n.attrs) do c.attrs[k] = v end
-  c.code, c.svg, c.val, c.on, c.sel = n.code, n.svg, n.val, n.on, n.sel
+  c.code, c.svg, c.val, c.on, c.sel, c.tpl = n.code, n.svg, n.val, n.on, n.sel, n.tpl
   classes(c)
   if deep then for i, k in ipairs(n.children) do local d = clone(k, true) d.parent = c c.children[i] = d end
   elseif c.svg then c.svg, c.stale = "", true end
@@ -143,6 +151,9 @@ local function insert(p, list, before)
     c.parent = p
   end
   touch(p)
+  for _, c in ipairs(list) do
+    D.deep(c, function(e) if D.connected(e) then D.custom("connect", e) end end)
+  end
   changed()
 end
 local function fromHtml(s, ctx)
@@ -264,16 +275,23 @@ end
 -- t: no, ou WIN; devolve false se houve preventDefault
 function dispatch(t, ev)
   local type_ = str(R.G(ev, "type"))
-  local path = {t}
+  -- fora de uma arvore de sombra, o alvo e o hospedeiro dela
+  local path, seen = {t}, {t}
   if t ~= WIN then
-    local n = t.parent
-    while n do path[#path + 1] = n n = n.parent end
-    if path[#path] == root and type_ ~= "load" then path[#path + 1] = WIN end
+    local n, target = t, t
+    while n.parent or n.host do
+      if n.host then target = n.host end
+      n = n.parent or n.host
+      path[#path + 1], seen[#seen + 1] = n, target
+    end
+    if path[#path] == root and type_ ~= "load" then path[#path + 1], seen[#seen + 1] = WIN, target end
   end
   local function at(n) return n == WIN and R.global or wrap(n) end
   R.S(ev, "target", at(t))
-  local function run(n, cap)
+  local function run(i, cap)
+    local n = path[i]
     local this = at(n)
+    R.S(ev, "target", at(seen[i]))
     R.S(ev, "currentTarget", this)
     local l = listeners[n] and listeners[n][type_]
     local copy = {}
@@ -289,10 +307,10 @@ function dispatch(t, ev)
       if f and invoke(f, this, ev) == false then R.S(ev, "defaultPrevented", true) end
     end
   end
-  for i = #path, 2, -1 do if truthy(R.G(ev, "__stop")) then break end run(path[i], true) end
-  if not truthy(R.G(ev, "__stop")) then run(t, true) run(t, false) end
+  for i = #path, 2, -1 do if truthy(R.G(ev, "__stop")) then break end run(i, true) end
+  if not truthy(R.G(ev, "__stop")) then run(1, true) run(1, false) end
   if truthy(R.G(ev, "bubbles")) then
-    for i = 2, #path do if truthy(R.G(ev, "__stop")) then break end run(path[i], false) end
+    for i = 2, #path do if truthy(R.G(ev, "__stop")) then break end run(i, false) end
   end
   R.jobs()
   return not truthy(R.G(ev, "defaultPrevented"))
@@ -474,7 +492,14 @@ method("querySelectorAll", 1, function(n, s) return list(query(n, str(s), true))
 method("getElementsByTagName", 1, function(n, s) return list(query(n, str(s), true)) end)
 method("getElementsByClassName", 1, function(n, s) return list(query(n, (" " .. str(s)):gsub("%s+(%S+)", ".%1"), true)) end)
 method("getElementsByName", 1, function(n, s) return list(query(n, '[name="' .. str(s) .. '"]', true)) end)
-method("createElement", 1, function(_, t) return wrap(element(str(t):lower())) end)
+method("createElement", 1, function(_, t)
+  local n = element(str(t):lower())
+  local x = wrap(n)
+  D.custom("born", n)
+  return x
+end)
+method("assignedNodes", 0, function(n) return list(C.flat(n)) end)
+method("assignedElements", 0, function(n) local out = {} for _, c in ipairs(C.flat(n)) do if c.tag then out[#out + 1] = c end end return list(out) end)
 method("createElementNS", 2, function(_, ns, t)
   local n = element(str(t):lower())
   if str(ns):find("svg", 1, true) then
@@ -579,7 +604,7 @@ local NODE_GET = {
   textContent = function(n) return n.comment or text(n) end,
   nodeValue = function(n) return n.text or n.comment or NULL end,
   data = function(n) return n.text or n.comment end,
-  isConnected = function(n) while n.parent do n = n.parent end return n == root end,
+  isConnected = function(n) return D.connected(n) end,
   ownerDocument = function() return wrap(root) end,
 }
 local EL_GET = {
@@ -594,7 +619,29 @@ local EL_GET = {
   elements = function(n) return list(query(n, "input,select,textarea,button", true)) end,
   form = function(n) while n and n.tag ~= "form" do n = n.parent end return opt(n) end,
   type = function(n) return n.attrs.type or (n.tag == "input" and "text") or (n.tag == "button" and "submit") or "" end,
-  content = function(n) return n.tag == "meta" and (n.attrs.content or "") or wrap(n) end,
+  -- <template>: o conteudo so e lido quando o script pede
+  content = function(n)
+    if n.tag == "meta" then return n.attrs.content or "" end
+    if not n.frag then
+      local f = element("#fragment")
+      local list = n.tpl and fromHtml(n.tpl) or n.children
+      n.frag, n.tpl, n.children = f, nil, {}
+      for _, c in ipairs(list) do c.parent = f f.children[#f.children + 1] = c end
+    end
+    return wrap(n.frag)
+  end,
+  shadowRoot = function(n)
+    local s = n.shadow
+    if not s or s.mode ~= "open" then return NULL end
+    local x = wrap(s)
+    R.S(x, "host", wrap(n)) R.S(x, "mode", s.mode)
+    return x
+  end,
+  assignedSlot = function(n)
+    local s = n.parent and n.parent.shadow
+    local found = s and walk(s, function(c) return c.tag == "slot" and (c.attrs.name or "") == (n.attrs and n.attrs.slot or "") end)
+    return opt(found)
+  end,
 }
 for _, k in ipairs{"offsetWidth", "clientWidth", "scrollWidth"} do EL_GET[k] = function(n) if o.rect then local _, _, w = o.rect(n) return w end return 0 end end
 for _, k in ipairs{"offsetHeight", "clientHeight", "scrollHeight"} do EL_GET[k] = function(n) if o.rect then local _, _, _, h = o.rect(n) return h end return 0 end end
@@ -634,6 +681,7 @@ local function setter(n, k, v)
     if n.code then n.code = s elseif s ~= "" then insert(n, {{text = s}}) else touch(n) changed() end
   elseif k == "innerHTML" then
     for i = #n.children, 1, -1 do detach(n.children[i]) end
+    n.frag, n.tpl = nil, nil
     insert(n, fromHtml(str(v), n))
   elseif k == "outerHTML" then local p = n.parent if p then insert(p, fromHtml(str(v)), n) detach(n) end
   elseif REFLECT[k] then setAttr(n, REFLECT[k], str(v))
@@ -749,7 +797,33 @@ global("__upgrade", fn("upgrade", 2, function(_, el, proto)
   if n then custom[n] = proto getmetatable(el).proto = proto end
   return el
 end))
-global("__tagged", fn("tagged", 1, function(_, tag) return list(query(root, str(tag), true)) end))
+function D.connected(n)
+  while n.parent or n.host do n = n.parent or n.host end
+  return n == root
+end
+-- todo elemento da subarvore, contando as arvores de sombra
+function D.deep(n, f)
+  if n.tag then f(n) end
+  if n.shadow then D.deep(n.shadow, f) end
+  for _, c in ipairs(n.children or {}) do D.deep(c, f) end
+end
+D.wrap = wrap
+global("__shadow", fn("shadow", 2, function(_, el, mode)
+  local n = node(el)
+  if n.shadow and not n.shadow.declared then return NULL end
+  local s = element("#fragment")
+  s.host, s.mode, n.shadow, root.scoped = n, str(mode), s, true
+  local x = wrap(s)
+  R.S(x, "host", el) R.S(x, "mode", s.mode)
+  changed()
+  return x
+end))
+global("__tagged", fn("tagged", 1, function(_, tag)
+  tag = str(tag)
+  local out = {}
+  D.deep(root, function(n) if n.tag == tag then out[#out + 1] = n end end)
+  return list(out)
+end))
 global("__random", fn("random", 1, function() return math.random(0, 255) end))
 global("document", wrap(root))
 for _, k in ipairs{"window", "self", "globalThis", "top", "parent"} do global(k, G) end
@@ -902,19 +976,30 @@ Event.prototype = P.Event; P.Event.constructor = Event; g.Event = Event;
 
 // customElements e new HTMLElement
 var registry = new Map(), names = new Map(), waiting = new Map(), upgrading = [];
-function HTMLElement(){
+// classe, e nao funcao: o motor so passa o new.target pelo super() assim
+class HTMLElement { constructor(){
   var el = upgrading.pop();
-  if (!el) { var tag = new.target && names.get(new.target); if (!tag) throw new TypeError("Illegal constructor"); el = doc.createElement(tag) }
+  if (!el) { var tag = names.get(new.target); if (!tag) throw new TypeError("Illegal constructor"); el = doc.createElement(tag) }
   return upgrade(el, new.target.prototype);
-}
+} }
 HTMLElement.prototype = P.HTMLElement; P.HTMLElement.constructor = HTMLElement; g.HTMLElement = HTMLElement;
+function changed(el, name, old){
+  var cls = registry.get(el.localName);
+  if (el.attributeChangedCallback && cls && el instanceof cls && (cls.observedAttributes || []).indexOf(name) >= 0)
+    el.attributeChangedCallback(name, old === undefined ? null : old, el.getAttribute(name), null) }
+function born(el){
+  var cls = registry.get(el.localName);
+  if (!cls || el instanceof cls) return;
+  upgrading.push(el);
+  try { new cls(); (cls.observedAttributes || []).forEach(function(n){ if (el.hasAttribute(n)) changed(el, n) }) }
+  finally { upgrading.length = 0 } }
+function connect(el){
+  try { born(el); var cls = registry.get(el.localName); if (cls && el.connectedCallback) el.connectedCallback() } catch (e) { console.error(e) } }
+g.__custom = {born: born, connect: connect, changed: changed};
 g.customElements = {
   define: function(tag, cls){
     registry.set(tag, cls); names.set(cls, tag);
-    tagged(tag).forEach(function(el){
-      upgrading.push(el);
-      try { new cls(); if (el.connectedCallback) el.connectedCallback() } catch (e) { console.error(e) }
-      upgrading.length = 0 });
+    tagged(tag).forEach(connect);
     var w = waiting.get(tag); if (w) { w.ok(cls); waiting.delete(tag) }
   },
   get: function(tag){ return registry.get(tag) },
@@ -1113,5 +1198,6 @@ for i, src in ipairs{PRELUDE, WEBAPI} do
   local ok, err = R.run(src, "dom" .. i)
   if not ok then report(err) end
 end
+hooks = R.G(G, "__custom")
 return D
 end
