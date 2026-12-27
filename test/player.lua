@@ -40,14 +40,14 @@ http.request = function(o)
 end
 -- o relay (mod): 30 s de video preto com som
 local REL, sizes = {}, {}
-local refuse
+local refuse, live
 nexus_relay = {request = function(path)
   REL[#REL + 1] = path
   local id, body, code = #REL, "ok", 200
   if path:find("^/open") then
     sizes = {}
     for w, h in path:match("&s=([%dx,]+)"):gmatch("(%d+)x(%d+)") do sizes[#sizes + 1] = w * h * 3 end
-    body = "abc 30 2\nFilme"
+    body = live and "abc 0 2 vivo\nCanal" or "abc 30 2\nFilme"
     if refuse then code, body = 502, refuse end
   elseif path:find("^/c/") then
     local head, parts = {40, 20, 40, 12000}, {string.rep("\0", 12000)}
@@ -207,6 +207,28 @@ browse(function()
   send({"mouse_click", 1, 2, 1})
   touch("LISTA")
   eq(find(PC, "musica"), nil, "nao listou o disco: " .. dump())
+end)
+
+-- transmissao ao vivo: sem tempo nem avanco; pausar e voltar vai para a borda
+browse(function()
+  live = true
+  typed("play site.test/canal.m3u8")
+  see("Canal", "player ao vivo")
+  see("ao vivo", "marcado")
+  local low = PC.rows[PC.h][1]
+  eq(low:find("<<", 1, true) or low:find("%d:%d%d"), nil, "sem avanco nem relogio: " .. low)
+  local function opens() local n = 0 for _, p in ipairs(REL) do if p:find("^/open") then n = n + 1 end end return n end
+  local n = opens()
+  send({"key", "right"}, {"key", "left"})
+  send({"mouse_click", 1, 7, PC.h}) -- onde ficava o avanco: agora pausa
+  eq(opens(), n, "avancou na transmissao")
+  see("pausado")
+  send({"key", "space"})
+  for _ = 1, 3 do send({"nada"}) end
+  eq(opens(), n + 1, "voltar da pausa reabre na borda")
+  eq(last("/open?"):match("&t=(%d+)"), "0", "sem posicao")
+  send({"key", "backspace"})
+  live = nil
 end)
 print = show
 print(fails == 0 and "PLAYER OK" or ("PLAYER " .. fails .. " falhas"))

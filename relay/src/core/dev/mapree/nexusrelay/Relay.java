@@ -195,7 +195,7 @@ public final class Relay {
                 sessions.remove(oldest).close();
             }
         }
-        return Reply.text(200, sid + " " + clip.duration() + " " + Session.SECS + "\n" + clip.title());
+        return Reply.text(200, sid + " " + clip.duration() + " " + Session.SECS + (clip.live() ? " vivo" : "") + "\n" + clip.title());
     }
 
     private String id() {

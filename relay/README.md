@@ -27,9 +27,11 @@ Pedidos: `/ok`, `/home`, `/search?q=`, `/open?v=ID&s=LxA,...&t=s` (YouTube), `/o
 
 Arquivo (MP4 H.264+AAC, WebM, TS...) ou HLS (`.m3u8`: lista mestre, segmentos TS e fMP4, som separado, AES-128 com chave por URL). Lê em fluxo: só o que falta para tocar, a partir do ponto pedido.
 
+HLS ao vivo (lista sem `#EXT-X-ENDLIST`): entra nos três últimos segmentos, relê a lista e acompanha a borda; o player mostra "ao vivo", sem tempo nem avanço, e voltar de uma pausa vai para a borda. Termina no `ENDLIST`, depois de 20 s (ou 3 segmentos) sem novidade, ou em 6 horas.
+
 Quem escolhe o endereço é o jogador, então toda a rede passa pelo `Net.java` (o FFmpeg não abre conexão nem arquivo): só `http`/`https`; o nome é resolvido uma vez, todos os IPs têm de ser públicos (nada de loopback, rede privada, link-local, metadados de nuvem, IPv6 equivalente) e a conexão vai para o IP conferido; cada redirecionamento, segmento, chave e trecho inicial passa pela mesma regra. Tetos: 5 redirecionamentos, 30 s para abrir, 2 GB, 6 horas, 1080p, lista de 2 MB.
 
-Não toca: DRM (SAMPLE-AES, Widevine, FairPlay, MP4 cifrado), transmissão ao vivo, o que exige login, captcha ou verificação de robô, e player que monta o vídeo por script (MSE). Nada disso é contornado.
+Não toca: DRM (SAMPLE-AES, Widevine, FairPlay, MP4 cifrado), o que exige login, captcha ou verificação de robô, e player que monta o vídeo por script (MSE). Nada disso é contornado.
 
 A conversão roda num processo Java filho, criado no primeiro pedido: `-Xmx320m`, prioridade baixa, sai após 5 minutos parado e junto com o servidor (a entrada dele fecha).
 

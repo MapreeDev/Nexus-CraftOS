@@ -9,6 +9,11 @@ interface Clip {
     /** segundos; 0 quando o arquivo nao diz */
     int duration();
 
+    /** transmissao ao vivo: sem duracao nem avanco */
+    default boolean live() {
+        return false;
+    }
+
     /** a imagem, a partir de "start"; com o som junto quando audio() e null */
     Media video(int[][] sizes, double start) throws IOException;
 

@@ -99,6 +99,7 @@ final class WebTest {
             site.files.put("/clip.mp4", Files.readAllBytes(fix.resolve("clip.mp4")));
             mp4(site);
             hls(site);
+            live(site);
             refused(site);
         }
     }
@@ -249,6 +250,88 @@ final class WebTest {
         expect(play(relay, site.url("/disc.m3u8"), 0), 4, 80, "hls com descontinuidade");
     }
 
+    /** a lista muda enquanto toca: cada lista vem depois de um instante */
+    static void publish(Site site, String path, long every, String... versions) {
+        site.put(path, versions[0]);
+        var t = new Thread(() -> {
+            for (int i = 1; i < versions.length; i++) {
+                try {
+                    Thread.sleep(every);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                site.put(path, versions[i]);
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
+    static String live(int sequence, String... more) {
+        var lines = new ArrayList<>(List.of("#EXT-X-TARGETDURATION:1", "#EXT-X-MEDIA-SEQUENCE:" + sequence));
+        lines.addAll(List.of(more));
+        return list(lines.toArray(String[]::new));
+    }
+
+    /** abre uma transmissao e le ate o fim: quadros tocados */
+    static int watch(Relay relay, String url) {
+        var open = relay.handle("/open?u=" + URLEncoder.encode(url, StandardCharsets.UTF_8) + "&s=" + W + "x" + H + "&t=500");
+        check(open.status() == 200, url + ": " + text(open));
+        var head = text(open).split("\n")[0].split(" ");
+        check(head.length == 4 && head[1].equals("0") && head[3].equals("vivo"), "nao marcou ao vivo: " + text(open));
+        int frames = 0;
+        for (int k = 0; k < 20; k++) {
+            var r = relay.handle("/c/" + head[0] + "/" + k);
+            if (r.status() == 410) break;
+            check(r.status() == 200, url + " pedaco " + k + ": " + text(r));
+            frames += Integer.parseInt(new String(r.body(), 0, 8, StandardCharsets.UTF_8).split(" ")[0]);
+        }
+        relay.handle("/close/" + head[0]);
+        return frames;
+    }
+
+    static void live(Site site) throws Exception {
+        var relay = new Relay(net());
+        var seg = "#EXTINF:2.0,";
+        var cut = "#EXT-X-DISCONTINUITY";
+        var end = "#EXT-X-ENDLIST";
+        // seis segmentos na lista: entra na borda (os tres ultimos), sem baixar os anteriores; "t" nao vale
+        var six = new String[] {seg, "ts0.ts?0", cut, seg, "ts0.ts?1", cut, seg, "ts0.ts?2", cut, seg, "ts0.ts?3", cut,
+                seg, "ts0.ts?4", cut, seg, "ts0.ts?5"};
+        var done = Arrays.copyOf(six, six.length + 1);
+        done[six.length] = end;
+        publish(site, "/borda.m3u8", 2500, live(10, six), live(10, done));
+        site.log.clear();
+        var got = watch(relay, site.url("/borda.m3u8"));
+        check(Math.abs(got - 120) <= 3, "borda: " + got + " quadros");
+        // a sondagem le um ou dois; a reproducao, so os tres da borda (os seis seriam 7 ou mais)
+        check(site.log.stream().filter(s -> s.startsWith("/ts0.ts")).count() <= 5, "baixou o passado: " + site.log);
+
+        // segmentos novos aparecem enquanto toca; a lista anda (o segmento 0 some)
+        publish(site, "/anda.m3u8", 2000, live(0, seg, "ts0.ts", seg, "ts1.ts"),
+                live(1, seg, "ts1.ts", cut, seg, "ts0.ts?a"),
+                live(2, seg, "ts0.ts?a", seg, "ts1.ts?a", end));
+        got = watch(relay, site.url("/anda.m3u8"));
+        check(Math.abs(got - 160) <= 4, "lista que anda: " + got + " quadros");
+
+        // ficou para tras (pausa longa, site rapido): continua do que ainda existe
+        publish(site, "/atraso.m3u8", 2500, live(5, seg, "ts0.ts", cut, seg, "ts0.ts", cut, seg, "ts0.ts"),
+                live(90, cut, seg, "ts1.ts", end));
+        got = watch(relay, site.url("/atraso.m3u8"));
+        check(Math.abs(got - 160) <= 4, "atrasado: " + got + " quadros");
+
+        // a transmissao parou sem avisar: termina em vez de prender a sessao
+        Web.stallMillis = 1500;
+        try {
+            site.put("/parou.m3u8", live(0, seg, "ts0.ts"));
+            long t = System.currentTimeMillis();
+            got = watch(relay, site.url("/parou.m3u8"));
+            check(Math.abs(got - 40) <= 3 && System.currentTimeMillis() - t < 20_000, "parada: " + got + " quadros");
+        } finally {
+            Web.stallMillis = 20_000;
+        }
+    }
+
     static String said(Relay relay, String url) {
         var r = relay.handle("/open?u=" + URLEncoder.encode(url, StandardCharsets.UTF_8) + "&s=32x10");
         check(r.status() == 502, url + " deveria falhar: " + r.status() + " " + text(r));
@@ -264,8 +347,6 @@ final class WebTest {
         site.put("/wv.m3u8", list("#EXT-X-KEY:METHOD=AES-128,URI=\"data:x\",KEYFORMAT=\"urn:uuid:edef8ba9\"", seg, "ts0.ts", end));
         check(said(relay, site.url("/wv.m3u8")).contains("DRM"), "KEYFORMAT");
         check(said(relay, site.url("/cenc.mp4")).contains("DRM"), "mp4 cifrado: " + said(relay, site.url("/cenc.mp4")));
-        site.put("/vivo.m3u8", list(seg, "ts0.ts"));
-        check(said(relay, site.url("/vivo.m3u8")).contains("ao vivo"), "ao vivo");
         site.put("/seg.m3u8", list(seg, "http://interno.test/x.ts", end));
         check(said(relay, site.url("/seg.m3u8")).contains("privado"), "segmento privado");
         site.put("/chave.m3u8", list("#EXT-X-KEY:METHOD=AES-128,URI=\"http://meta.test/k\"", seg, "ts0.ts", end));

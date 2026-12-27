@@ -16,7 +16,8 @@ final class Hls {
 
     record Variant(URI uri, int height, long bandwidth, String codecs, String group) {}
 
-    record Playlist(List<Variant> variants, Map<String, URI> audios, List<Part> parts, Part init) {
+    /** live: ainda sem fim; sequence: o numero do primeiro segmento; target: a duracao de um segmento */
+    record Playlist(List<Variant> variants, Map<String, URI> audios, List<Part> parts, Part init, boolean live, long first, double target) {
         /** a menor variante que ainda enche a maior tela (243 pontos de altura) */
         Variant pick() throws IOException {
             var usable = variants.stream().filter(v -> !v.codecs().contains("av01")).toList(); // sem decodificador nos nativos
@@ -55,7 +56,8 @@ final class Hls {
         Part init = null;
         Map<String, String> stream = null;
         double seconds = -1;
-        long offset = -1, length = -1, next = 0, sequence = 0;
+        long offset = -1, length = -1, next = 0, sequence = 0, first = 0;
+        double target = 0;
         URI key = null;
         String iv = null;
         boolean ended = false;
@@ -86,7 +88,9 @@ final class Hls {
                 if (init != null && !init.uri().equals(map.uri())) throw new IOException("Lista de v\u00eddeo com formato que muda no meio");
                 init = map;
             } else if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
-                sequence = number(line.substring(22));
+                sequence = first = number(line.substring(22));
+            } else if (line.startsWith("#EXT-X-TARGETDURATION:")) {
+                target = Math.min(60, number(line.substring(22)));
             } else if (line.startsWith("#EXT-X-BYTERANGE:")) {
                 var range = line.substring(17).split("@");
                 length = number(range[0]);
@@ -115,8 +119,7 @@ final class Hls {
             }
         }
         if (variants.isEmpty() && parts.isEmpty()) throw new IOException("Lista de v\u00eddeo vazia");
-        if (!parts.isEmpty() && !ended) throw new IOException("Transmiss\u00e3o ao vivo: o relay s\u00f3 toca v\u00eddeo com fim");
-        return new Playlist(variants, audios, parts, init);
+        return new Playlist(variants, audios, parts, init, !parts.isEmpty() && !ended, first, target);
     }
 
     private static long number(String s) throws IOException {

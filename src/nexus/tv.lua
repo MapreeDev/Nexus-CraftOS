@@ -136,6 +136,7 @@ local function play(o)
   local sid, openPath, title, dur, secs = nil, nil, "", 0, 2
   local base, pos, t0 = o.t or 0, 0, nil -- inicio da sessao no video, posicao nela, ancora do relogio
   local paused, ended, err = false, false, nil
+  local live -- transmissao: sem duracao nem avanco, sempre na borda
   local chunks, fly, nfly, nxt, ndec, dec, lastk = {}, {}, 0, 0, 0, nil, nil
 
   local ask = o.relay.request
@@ -161,7 +162,7 @@ local function play(o)
   end
   local function open(at)
     stop() close()
-    base, pos = floor(max(0, at)), 0
+    base, pos = live and 0 or floor(max(0, at)), 0
     chunks, fly, nfly, nxt, ndec, lastk = {}, {}, 0, 0, 0, nil
     ended, err = false, nil
     dec = #spk > 0 and require("cc.audio.dfpwm").make_decoder()
@@ -170,6 +171,7 @@ local function play(o)
     ask(openPath)
   end
   local function seek(d)
+    if live then return end
     open(min(base + now() + d, max(0, dur - 2)))
   end
 
@@ -243,7 +245,7 @@ local function play(o)
     local st = err and "erro" or ended and "fim" or paused and "pausado" or not t0 and "carregando" or ""
     if st == "" and volume ~= 1 then st = "vol " .. floor(volume * 100 + 0.5) end
     local low = (paused or ended) and " >  " or " || "
-    low = low .. " <<  >>  " .. clock(base + now()) .. "/" .. clock(dur) .. " " .. st
+    low = low .. (live and " ao vivo " or " <<  >>  " .. clock(base + now()) .. "/" .. clock(dur) .. " ") .. st
     for _, v in ipairs(views) do
       local a, z = (" <  " .. title):sub(1, v.w - 5), low:sub(1, v.w)
       a, z = a .. (" "):rep(v.w - 5 - #a) .. " - + ", z .. (" "):rep(v.w - #z)
@@ -292,10 +294,10 @@ local function play(o)
 
   local function answer(u, body)
     if u == openPath then
-      local id, d, s, name = body:match("^(%x+) (%d+) (%d+)\n(.*)$")
+      local id, d, s, kind, name = body:match("^(%x+) (%d+) (%d+) ?(%a*)\n(.*)$")
       openPath = nil
       if not id then err = "resposta inesperada do servi\231o" msg(err) return end
-      sid, dur, secs, title = id, tonumber(d), tonumber(s), o.decode(name)
+      sid, dur, secs, title, live = id, tonumber(d), tonumber(s), o.decode(name), kind == "vivo"
     elseif fly[u] then
       chunks[fly[u].k] = parse(body)
       fly[u], nfly = nil, nfly - 1
@@ -331,7 +333,9 @@ local function play(o)
   local function toggle()
     if err then open(base + now())
     elseif ended then paused = false open(0)
-    elseif paused then paused = false
+    elseif paused then
+      paused = false
+      if live then open(0) end
     else paused = true stop() end
   end
   local function louder(d) volume = max(0, min(3, volume + d)) end
@@ -340,7 +344,7 @@ local function play(o)
       if x >= v.w - 4 then louder(x <= v.w - 2 and -0.25 or 0.25) end
       return x <= 3
     end
-    if y == v.h and x > 4 and x <= 12 then seek(x <= 8 and -10 or 10)
+    if y == v.h and x > 4 and x <= 12 and not live then seek(x <= 8 and -10 or 10)
     else toggle() end
   end
 

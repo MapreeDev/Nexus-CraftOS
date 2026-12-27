@@ -15,6 +15,8 @@ import java.util.*;
 final class Web {
     private static final int PLAYLIST = 2 << 20, TRIES = 3, LONGEST = 6 * 3600;
     private static final long SKIP = 512 << 10, PROBE_MILLIS = 30_000;
+    private static final int EDGE = 3; // ao vivo: entra nos ultimos segmentos (RFC 8216, 6.3.3)
+    static long stallMillis = 20_000; // ao vivo: sem segmento novo por isto (ou 3 duracoes), acabou
 
     /** abre o endereco e confere que e um video tocavel */
     static Clip open(Net net, String url, String page) throws IOException {
@@ -115,17 +117,20 @@ final class Web {
 
     private static Clip hls(Net net, String text, URI uri, String url, String page, long limit) throws IOException {
         var list = Hls.parse(text, uri);
-        URI sound = null;
+        URI sound = null, picture = uri;
         if (!list.variants().isEmpty()) {
             var variant = list.pick();
             sound = list.audios().get(variant.group());
-            list = media(net, variant.uri(), page);
+            picture = variant.uri();
+            list = media(net, picture, page);
         }
         var video = list;
         var audio = sound == null ? null : media(net, sound, page);
-        int duration = (int) Math.round(video.seconds());
+        var videoAt = picture;
+        var audioAt = sound;
+        int duration = video.live() ? 0 : (int) Math.round(video.seconds());
         if (duration > LONGEST) throw new IOException("V\u00eddeo longo demais (mais de 6 horas)");
-        try (var probe = new Media(limited(new Parts(net, video, 0, page), limit), new int[0][], false, 0, null)) {
+        try (var probe = new Media(limited(new Parts(net, video, videoAt, edge(video), page), limit), new int[0][], false, 0, null)) {
             probe.check();
         }
         var title = title(Net.parse(url));
@@ -141,25 +146,42 @@ final class Web {
             }
 
             @Override
+            public boolean live() {
+                return video.live();
+            }
+
+            @Override
             public Media video(int[][] sizes, double start) throws IOException {
-                return from(video, sizes, audio == null, start);
+                return from(video, videoAt, sizes, audio == null, start);
             }
 
             @Override
             public Media audio(double start) throws IOException {
-                return audio == null ? null : from(audio, new int[0][], true, start);
+                return audio == null ? null : from(audio, audioAt, new int[0][], true, start);
             }
 
-            // comeca no segmento do instante pedido: os anteriores nem sao baixados
-            private Media from(Hls.Playlist list, int[][] sizes, boolean withSound, double start) throws IOException {
+            // comeca no segmento do instante pedido: os anteriores nem sao baixados. Ao vivo, na borda
+            private Media from(Hls.Playlist list, URI at, int[][] sizes, boolean withSound, double start) throws IOException {
+                // ao vivo a lista de quando abriu ja pode ter andado
+                if (list.live()) return new Media(follow(at), sizes, withSound, 0, null);
                 int first = 0;
                 double before = 0;
                 while (first < list.parts().size() - 1 && before + list.parts().get(first).seconds() <= start) {
                     before += list.parts().get(first++).seconds();
                 }
-                return new Media(new Parts(net, list, first, page), sizes, withSound, start - before, null);
+                return new Media(new Parts(net, list, at, first, page), sizes, withSound, start - before, null);
+            }
+
+            private Parts follow(URI at) throws IOException {
+                var now = media(net, at, page);
+                return new Parts(net, now, at, edge(now), page);
             }
         };
+    }
+
+    // o primeiro segmento a tocar: o comeco, ou perto da borda
+    private static int edge(Hls.Playlist list) {
+        return list.live() ? Math.max(0, list.parts().size() - EDGE) : 0;
     }
 
     private static Hls.Playlist media(Net net, URI uri, String page) throws IOException {
@@ -298,10 +320,12 @@ final class Web {
         }
     }
 
-    /** os segmentos de uma lista HLS um atras do outro, como um arquivo so */
+    /** os segmentos de uma lista HLS um atras do outro, como um arquivo so; ao vivo, a lista e relida */
     private static final class Parts implements Source {
         private final Net net;
-        private final Hls.Playlist list;
+        private Hls.Playlist list;
+        private final URI at;
+        private final long until = System.currentTimeMillis() + LONGEST * 1000L;
         private final String page;
         private final Map<URI, byte[]> keys = new HashMap<>();
         private int next;
@@ -309,11 +333,12 @@ final class Web {
         private Net.Response r;
         private InputStream in;
         private long done, left, got;
-        private boolean init;
+        private boolean init, over; // over: a transmissao acabou; o FFmpeg pede de novo depois do fim
 
-        Parts(Net net, Hls.Playlist list, int first, String page) {
+        Parts(Net net, Hls.Playlist list, URI at, int first, String page) {
             this.net = net;
             this.list = list;
+            this.at = at;
             this.next = first;
             this.page = page;
             init = list.init() != null;
@@ -348,12 +373,33 @@ final class Web {
             in.skipNBytes(done); // retomada no meio do segmento
         }
 
+        /** rele a lista ate aparecer um segmento novo; false: a transmissao acabou ou parou */
+        private boolean more() throws IOException {
+            long sequence = list.first() + next, limit = System.currentTimeMillis() + Math.max(stallMillis, (long) (3000 * list.target()));
+            long pause = Math.max(200, Math.min(5000, (long) (500 * list.target())));
+            while (!over && list.live() && System.currentTimeMillis() < limit && System.currentTimeMillis() < until) {
+                try {
+                    Thread.sleep(pause);
+                    list = media(net, at, page);
+                } catch (InterruptedException e) {
+                    return false;
+                } catch (IOException e) {
+                    continue; // uma releitura que falhou: tenta de novo ate o prazo
+                }
+                // o que saiu da lista enquanto ninguem pedia fica para tras
+                next = (int) Math.max(0, Math.min(list.parts().size(), sequence - list.first()));
+                if (next < list.parts().size()) return true;
+            }
+            over = true;
+            return false;
+        }
+
         @Override
         public int read(byte[] b, int len) throws IOException {
             for (int tries = 1; ; ) {
                 if (part == null) {
                     if (init) part = list.init();
-                    else if (next < list.parts().size()) part = list.parts().get(next++);
+                    else if (next < list.parts().size() || more()) part = list.parts().get(next++);
                     else return -1;
                     init = false;
                     done = 0;
