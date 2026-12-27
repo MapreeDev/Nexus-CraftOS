@@ -1,0 +1,259 @@
+-- tv: player de video do Nexus; o servico craft-tv converte o YouTube em quadros e DFPWM
+-- uso: tocar{tv=url, id=video, t=segundo, views=fn, detect=fn, decode=fn}; volta quando o jogador sai
+local floor, max, min = math.floor, math.max, math.min
+local HALF = 48000 -- amostras por parte de som (1 s)
+
+return function(o)
+  local views, spk = o.views(), {}
+  for _, n in ipairs(peripheral.getNames()) do
+    if peripheral.hasType(n, "speaker") then spk[#spk + 1] = {p = peripheral.wrap(n), at = 0} end
+  end
+  local sizes, list, sizeOf, shown, bars
+  local function layout()
+    views = o.views()
+    list, sizes, sizeOf, shown, bars = {}, {}, {}, {}, {}
+    local seen = {}
+    for _, v in ipairs(views) do
+      local k = v.w .. "x" .. (v.h - 2)
+      if not seen[k] and #list < 3 then list[#list + 1] = k sizes[#list] = {v.w, v.h - 2} seen[k] = #list end
+      sizeOf[v] = seen[k]
+    end
+  end
+  local sid, openUrl, title, dur, secs = nil, nil, "", 0, 2
+  local base, pos, t0 = o.t or 0, 0, nil -- inicio da sessao no video, posicao nela, ancora do relogio
+  local paused, ended, err = false, false, nil
+  local chunks, fly, nfly, nxt, ndec, dec, lastk = {}, {}, 0, 0, 0, nil, nil
+
+  local function ask(u) http.request({url = u, binary = true, timeout = 60}) end
+  local function hush() for _, s in ipairs(spk) do s.p.stop() end end
+  local function now() return t0 and (os.epoch("utc") - t0) / 1000 or pos end
+  local function stop() pos = now() t0 = nil hush() end
+  local function close() if sid then ask(o.tv .. "/close/" .. sid) sid = nil end end
+
+  local function msg(text)
+    for _, v in ipairs(views) do
+      local y = floor(v.h / 2)
+      local row = 0
+      for i = 1, #text, v.w do
+        local s = text:sub(i, i + v.w - 1)
+        s = (" "):rep(floor((v.w - #s) / 2)) .. s
+        s = s .. (" "):rep(v.w - #s)
+        v.t.setCursorPos(1, y + row)
+        v.t.blit(s, ("0"):rep(v.w), ("f"):rep(v.w))
+        row = row + 1
+      end
+      shown[v] = nil
+    end
+  end
+  local function open(at)
+    stop() close()
+    base, pos = floor(max(0, at)), 0
+    chunks, fly, nfly, nxt, ndec, lastk = {}, {}, 0, 0, 0, nil
+    ended, err = false, nil
+    dec = #spk > 0 and require("cc.audio.dfpwm").make_decoder()
+    openUrl = o.tv .. "/open?v=" .. o.id .. "&s=" .. table.concat(list, ",") .. "&t=" .. base
+    msg("carregando...")
+    ask(openUrl)
+  end
+  local function seek(d)
+    open(min(base + now() + d, max(0, dur - 2)))
+  end
+
+  local function parse(s)
+    local nl = s:find("\n", 1, true)
+    local n = {}
+    for x in s:sub(1, nl - 1):gmatch("%d+") do n[#n + 1] = tonumber(x) end
+    local c = {data = s, n = n[1], fps = n[2], grp = n[3], al = n[4], a = nl + 1, v = {}}
+    local p = nl + 1 + c.al
+    for i = 1, #sizes do c.v[i] = p p = p + n[4 + i] end
+    return c
+  end
+  -- o decodificador tem estado: decodifica os pedacos em ordem
+  local function decode()
+    while #spk > 0 and chunks[ndec] do
+      local c = chunks[ndec]
+      c.pcm = {}
+      for i = 0, c.al - 1, HALF / 8 do
+        c.pcm[#c.pcm + 1] = dec(c.data:sub(c.a + i, c.a + min(c.al, i + HALF / 8) - 1))
+      end
+      ndec = ndec + 1
+    end
+  end
+  local function feed()
+    if not t0 then return end
+    local span = secs * HALF
+    for _, s in ipairs(spk) do
+      if s.at < (now() - 1.5) * HALF then s.at = floor(now() * HALF) end
+      while true do
+        local k = floor(s.at / span)
+        local c = chunks[k]
+        if not (c and c.pcm) then break end
+        local off = s.at - k * span
+        local part, skip = c.pcm[floor(off / HALF) + 1], off % HALF
+        if not part or skip >= #part then s.at = (k + 1) * span
+        else
+          local buf = part
+          if skip > 0 then buf = {} for i = skip + 1, #part do buf[#buf + 1] = part[i] end end
+          if not s.p.playAudio(buf) then break end
+          s.at = s.at + #buf
+        end
+      end
+    end
+  end
+
+  local function draw(v, c, k, t)
+    local si = sizeOf[v]
+    if not si or c.n == 0 then return end
+    local w, h = sizes[si][1], sizes[si][2]
+    local j = max(0, min(c.n - 1, floor((t - k * secs) * c.fps)))
+    local last = shown[v]
+    if last and last.k == k and last.j == j then return end
+    local d, fb, g = c.data, w * h * 3, floor(j / c.grp)
+    local p = c.v[si] + g * (48 + c.grp * fb)
+    if not (last and last.k == k and last.g == g) then
+      for i = 0, 15 do
+        local r, gr, b = d:byte(p + i * 3, p + i * 3 + 2)
+        v.t.setPaletteColour(2 ^ i, r * 65536 + gr * 256 + b)
+      end
+    end
+    local q = p + 48 + (j - g * c.grp) * fb
+    for y = 2, h + 1 do
+      v.t.setCursorPos(1, y)
+      v.t.blit(d:sub(q, q + w - 1), d:sub(q + w, q + 2 * w - 1), d:sub(q + 2 * w, q + 3 * w - 1))
+      q = q + 3 * w
+    end
+    shown[v] = {k = k, j = j, g = g}
+  end
+  local function clock(s) s = floor(s) return ("%d:%02d"):format(floor(s / 60), s % 60) end
+  local function chrome()
+    local st = err and "erro" or ended and "fim" or paused and "pausado" or not t0 and "carregando" or ""
+    local low = (paused or ended) and " >  " or " || "
+    low = low .. " <<  >>  " .. clock(base + now()) .. "/" .. clock(dur) .. " " .. st
+    for _, v in ipairs(views) do
+      local a, z = (" <  " .. title):sub(1, v.w), low:sub(1, v.w)
+      a, z = a .. (" "):rep(v.w - #a), z .. (" "):rep(v.w - #z)
+      if bars[v] ~= a .. z then
+        bars[v] = a .. z
+        for y, s in pairs({[1] = a, [v.h] = z}) do
+          v.t.setCursorPos(1, y)
+          v.t.blit(s, ("0"):rep(v.w), ("f"):rep(v.w))
+        end
+      end
+    end
+  end
+
+  local function step()
+    if sid and not err then
+      if not paused and not ended then
+        local t = now()
+        local k = floor(t / secs)
+        local c = chunks[k]
+        if (lastk and k >= lastk) or (c and c.n < secs * c.fps and t - k * secs >= c.n / c.fps) then
+          stop() ended = true
+        elseif t0 and not c then
+          -- pedaco atrasado: para o relogio e retoma do comeco dele
+          t0, pos = nil, k * secs
+          msg("carregando...")
+        elseif not t0 and c then
+          t0 = os.epoch("utc") - pos * 1000
+          for _, s in ipairs(spk) do s.at = floor(pos * HALF) end
+        end
+        feed()
+      end
+      local t = now()
+      local k = floor(t / secs)
+      for i in pairs(chunks) do if i < k - 1 then chunks[i] = nil end end
+      nxt = max(nxt, k)
+      while nfly < 2 and nxt <= k + 3 and not (lastk and nxt >= lastk) do
+        local u = o.tv .. "/c/" .. sid .. "/" .. nxt
+        fly[u] = {k = nxt, tries = 1}
+        ask(u)
+        nxt, nfly = nxt + 1, nfly + 1
+      end
+      if chunks[k] then for _, v in ipairs(views) do draw(v, chunks[k], k, t) end end
+    end
+    chrome()
+  end
+
+  local function answer(u, r)
+    local body = r.readAll() or ""
+    r.close()
+    if u == openUrl then
+      local id, d, s, name = body:match("^(%x+) (%d+) (%d+)\n(.*)$")
+      openUrl = nil
+      if not id then err = "resposta inesperada do servi\231o" msg(err) return end
+      sid, dur, secs, title = id, tonumber(d), tonumber(s), o.decode(name)
+    elseif fly[u] then
+      chunks[fly[u].k] = parse(body)
+      fly[u], nfly = nil, nfly - 1
+      decode()
+    elseif u:find(o.tv .. "/open?", 1, true) == 1 then -- resposta de um avanco antigo
+      local id = body:match("^%x+")
+      if id then ask(o.tv .. "/close/" .. id) end
+    end
+  end
+  local function failure(u, why, r)
+    local code, body = nil, ""
+    if r then code, body = r.getResponseCode(), o.decode(r.readAll() or "") r.close() end
+    local f = fly[u]
+    if u == openUrl then
+      openUrl = nil
+      err = body ~= "" and body or "O servi\231o de v\237deo est\225 fora do ar (" .. tostring(why) .. ")"
+      msg(err)
+    elseif f and code == 410 then
+      fly[u], nfly = nil, nfly - 1
+      lastk = min(lastk or f.k, f.k)
+    elseif f and code == 404 then -- a sessao expirou (pausa longa)
+      open(base + now())
+    elseif f and f.tries < 3 then
+      f.tries = f.tries + 1
+      ask(u)
+    elseif f then
+      stop()
+      err = body ~= "" and body or "Perdi a conex\227o com o servi\231o de v\237deo"
+      msg(err)
+    end
+  end
+
+  local function toggle()
+    if err then open(base + now())
+    elseif ended then paused = false open(0)
+    elseif paused then paused = false
+    else paused = true stop() end
+  end
+  local function touch(v, x, y)
+    if y == 1 then return x <= 3 end
+    if y == v.h and x > 4 and x <= 12 then seek(x <= 8 and -10 or 10) else toggle() end
+  end
+
+  layout()
+  local ok, why = pcall(function()
+    for _, v in ipairs(views) do v.t.setCursorBlink(false) v.t.setPaletteColour(1, 0xF0F0F0) v.t.setPaletteColour(32768, 0x111111) end
+    msg(" ")
+    open(base)
+    local timer = os.startTimer(0.05)
+    while true do
+      local e = {os.pullEvent()}
+      local k = e[1]
+      if k == "http_success" then answer(e[2], e[3])
+      elseif k == "http_failure" then failure(e[2], e[3], e[4])
+      elseif k == "key" and not e[3] then
+        local c = e[2]
+        if c == keys.space then toggle() elseif c == keys.left then seek(-10) elseif c == keys.right then seek(10)
+        elseif c == keys.backspace then return end
+      elseif k == "mouse_click" then if touch(views[#views], e[3], e[4]) then return end
+      elseif k == "monitor_touch" then
+        for _, v in ipairs(views) do if v.touch == e[2] and touch(v, e[3], e[4]) then return end end
+      elseif (k == "monitor_resize" or k == "peripheral" or k == "peripheral_detach" or k == "term_resize") and o.detect() then
+        local at = base + now()
+        layout()
+        open(at)
+      end
+      if k == "timer" and e[2] == timer then timer = os.startTimer(0.05) end
+      step()
+    end
+  end)
+  hush()
+  close()
+  if not ok then error(why, 0) end
+end

@@ -1,0 +1,5 @@
+test/cache/
+test/out/
+video/v/
+__pycache__/
+sv.tmp

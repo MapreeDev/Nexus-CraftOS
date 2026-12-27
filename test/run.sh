@@ -1,0 +1,8 @@
+#!/bin/sh
+# roda os testes; o primeiro uso baixa as paginas para test/cache
+cd "$(dirname "$0")/.." && mkdir -p test/out && st=0
+for f in $(find src install.lua -name '*.lua'); do luajit -bl "$f" >/dev/null || st=1; done
+for t in install webnet css layout app; do
+  luajit test/$t.lua >test/out/$t.log 2>&1 && grep -q OK test/out/$t.log && ! grep -qi falh test/out/$t.log && echo "ok    $t" || { echo "FALHA $t"; tail -5 test/out/$t.log; st=1; }
+done
+exit $st
