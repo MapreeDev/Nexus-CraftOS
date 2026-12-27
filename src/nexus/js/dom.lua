@@ -601,7 +601,7 @@ method("getClientRects", 0, function(n)
   rawset(l, "item", fn("item", 1, function(_, i) return rawget(l, i) or NULL end))
   return l
 end)
-method("focus", 0, function(n) if o.focus then o.focus(n) end end)
+method("focus", 0, function(n, opts) if o.focus then o.focus(n, type(opts) == "table" and truthy(R.G(opts, "preventScroll"))) end end)
 method("blur", 0, function() if o.focus then o.focus() end end)
 method("scrollIntoView", 0, function(n) if o.scroll then o.scroll(n) end end)
 method("click", 0, function(n) D.click(n) end)

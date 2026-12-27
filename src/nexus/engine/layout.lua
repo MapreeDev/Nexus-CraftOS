@@ -1687,6 +1687,7 @@ local function resolveAbs(fr, root)
     elseif R then x = cw - R - f.w - mr else x = a.x - s.b4 + ml end
     if T and B and ks.m1 == "auto" and ks.m3 == "auto" then y = T + max(0, (ch - T - B - f.h) / 2)
     elseif T then y = T + mt elseif B then y = ch - B - f.h - mb else y = a.y - s.b1 + mt end
+    if ks.pos == "fixed" and (T or B) then y = y + V.top end
     put(fr, f, x + s.b4, y + s.b1)
     -- labels stuck to the left and right on the same line: the fixed letter is wider than the site's,
     -- so the left one backs off instead of disappearing under it

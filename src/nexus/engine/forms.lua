@@ -330,7 +330,7 @@ local function reveal(n)
   end
 end
 local function emit(n, type, init) return not env.emit or env.emit(n, type, init) end
-local function setFocus(n, byKey)
+local function setFocus(n, byKey, stay)
   if focus and focus ~= n and focus.dirty then focus.dirty = nil emit(focus, "change") end
   if warned then warned = false env.status("") end
   if focus == n and not open then return end
@@ -344,7 +344,7 @@ local function setFocus(n, byKey)
     local _, _, styled = env.state()
     if n then n.own = styled end
   end
-  if n then reveal(n) end
+  if n and not stay then reveal(n) end
   redraw()
 end
 function F.blur() if focus or open then setFocus(nil) end end
@@ -612,7 +612,10 @@ end
 local function press(key)
   local n, k = focus, kind(focus)
   if key == keys.tab then move(shift and -1 or 1) return true end
-  if keys.escape and key == keys.escape then setFocus(nil) return true end
+  if keys.escape and key == keys.escape then
+    if emit(n, "keydown", {key = "Escape", keyCode = 27}) then setFocus(nil) end
+    return true
+  end
   local enter = key == keys.enter or key == keys.numPadEnter
   if not emit(n, "keydown", {key = enter and "Enter" or key == keys.backspace and "Backspace" or "", keyCode = enter and 13 or 0}) then return true end
   local d = (key == keys.up or key == keys.left) and -1 or (key == keys.down or key == keys.right) and 1

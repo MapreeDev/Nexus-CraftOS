@@ -493,6 +493,12 @@ local function restore(v, pg)
   end)
   if y then v.scroll = floor((y - a.d / pg.zoom) / ch + 0.5) end
 end
+-- a script locked the page scroll (modal dialog, drawer)
+local function locked(n)
+  for _, c in ipairs(n.children) do
+    if (c.tag == "html" or c.tag == "body") and ((c.attrs.style or ""):find("overflow:%s*hidden") or locked(c)) then return true end
+  end
+end
 local function render(p, ready_, quiet)
   -- each width has its own drawing; the computer uses the monitor's when it fits
   -- the monitor comes first: ready_() tells that the page is ready before drawing the computer's
@@ -511,7 +517,8 @@ local function render(p, ready_, quiet)
         ready_()
         told = true
       end
-      local o = {cols = cols, zoom = v.zoom / 100, rows = max(3, v.h - 2), tick = not quiet and tick or nil, status = told and function() end or setStatus}
+      -- then what is fixed belongs to the part of the page in view
+      local o = {cols = cols, top = locked(p.root) and v.scroll * 1200 / v.zoom or 0, zoom = v.zoom / 100, rows = max(3, v.h - 2), tick = not quiet and tick or nil, status = told and function() end or setStatus}
       local ok, r = pcall(E.render, p, o)
       if not ok then
         if r == CANCEL then error(CANCEL, 0) end
@@ -902,7 +909,7 @@ local function boot(s)
         E.viewport(v.w, max(3, v.h - 2), v.zoom / 100)
         return E.V.vw, E.V.vh, E.V.zoom
       end,
-      focus = function(n) F.focus(n) end, active = F.active,
+      focus = function(n, stay) F.focus(n, false, stay) end, active = F.active,
       submit = function(form) s.tasks[#s.tasks + 1] = function() F.page(s.p.root, true) F.send({tag = "input", attrs = {type = "hidden"}, ff = form}, true) end os.queueEvent("web_js") end,
     })
   end)

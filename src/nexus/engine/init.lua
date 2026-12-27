@@ -252,6 +252,7 @@ function M.render(p, o)
   local st = o.status or function() end
   local zoom = o.zoom or 1
   M.viewport(o.cols, o.rows, zoom)
+  V.top = o.top or 0 -- how far down the screen the fixed boxes are, in CSS px
   local tick = held(o.tick, o.cols, o.rows, zoom)
   V.reset()
   -- whoever changed the DOM without calling rescan() also sees the change
