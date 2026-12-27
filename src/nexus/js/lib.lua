@@ -616,12 +616,12 @@ def(ArrayProto, "toString", 0, function(this)
   if isfn(j) then return j[true](o) end
   return call(ObjectProto.toString, o)
 end)
-def(ArrayProto, "toLocaleString", 0, function(this)
+def(ArrayProto, "toLocaleString", 0, function(this, l, o)
   local o, n, a = arr(this)
   local t = {}
   for i = 0, n - 1 do
     local v = get(o, i, a)
-    t[i + 1] = (v == nil or v == NULL) and "" or TOS(call(G(v, "toLocaleString"), v))
+    t[i + 1] = (v == nil or v == NULL) and "" or TOS(call(G(v, "toLocaleString"), v, l, o))
   end
   return concat(t, ",")
 end)
@@ -1073,12 +1073,12 @@ smethod("repeat", 1, function(s, n)
   if s == "" or n == 0 then return "" end
   return rep(s, n)
 end)
-smethod("localeCompare", 1, function(a, b)
+smethod("localeCompare", 1, function(a, b, l, o)
   b = TOS(b)
   if a == b then return 0 end
-  local x, y = lower(a), lower(b)
-  if x ~= y then return x < y and -1 or 1 end
-  return a > b and -1 or 1
+  -- so minusculas sem acento: a ordem dos bytes e a mesma
+  if not l and not o and a:find("^[a-z]*$") and b:find("^[a-z]*$") then return a < b and -1 or 1 end
+  return R.intl().compare(a, b, l, o)
 end)
 smethod("normalize", 0, function(s) return s end)
 smethod("isWellFormed", 0, function() return true end)
@@ -1246,13 +1246,8 @@ def(NumberProto, "toPrecision", 1, function(this, p)
   if e < -6 or e >= p then return expo(s) end
   return format("%." .. (p - 1 - e) .. "f", n)
 end)
-def(NumberProto, "toLocaleString", 0, function(this)
-  local n = thisNum(this)
-  if n ~= n then return "NaN" elseif not finite(n) then return n > 0 and "Infinity" or "-Infinity" end
-  local s = format("%.3f", abs(n)):gsub("%.?0+$", "")
-  local i, f = s:match("^(%d+)(.*)$")
-  i = i:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
-  return (n < 0 and s ~= "0" and "-" or "") .. i .. f
+def(NumberProto, "toLocaleString", 0, function(this, l, o)
+  return R.intl().number(thisNum(this), l, o)
 end)
 
 local function parseIntJS(_, s, radix)

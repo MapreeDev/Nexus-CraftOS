@@ -927,6 +927,7 @@ local function join(f)
   return (days(y, m + 1, 1) + f[3] - 1) * DAY + f[4] * 3600000 + f[5] * 60000 + f[6] * 1000 + f[7]
 end
 local function clip(t) if not (t >= -8.64e15 and t <= 8.64e15) then return NAN end return t < 0 and -floor(-t) or floor(t) end
+R.splitTime = split
 local function offset() return R.tz * 60000 end
 local MONTHS = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
 local WEEK = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
@@ -1048,11 +1049,8 @@ method(DateProto, "toUTCString", 0, function(this)
   local f, w = split(t)
   return format("%s, %02d %s %04d %02d:%02d:%02d GMT", WEEK[w + 1], f[3], MONTHS[f[2] + 1], f[1], f[4], f[5], f[6])
 end)
-local function localeDate(t) local f = split(t + offset()) return format("%d/%d/%d", f[2] + 1, f[3], f[1]) end
-local function localeTime(t) local f = split(t + offset()) return format("%d:%02d:%02d %s", (f[4] - 1) % 12 + 1, f[5], f[6], f[4] < 12 and "AM" or "PM") end
-for name, fn in pairs{toLocaleDateString = localeDate, toLocaleTimeString = localeTime,
-  toLocaleString = function(t) return localeDate(t) .. ", " .. localeTime(t) end} do
-  method(DateProto, name, 0, function(this) local t = time(this) if t ~= t then return "Invalid Date" end return fn(t) end)
+for name, need in pairs{toLocaleDateString = "date", toLocaleTimeString = "time", toLocaleString = "all"} do
+  method(DateProto, name, 0, function(this, l, o) local t = time(this) if t ~= t then return "Invalid Date" end return R.intl().date(t, l, o, need) end)
 end
 if R.symToPrimitive then
   hidden(DateProto, R.symToPrimitive, FN(function(this, hint)

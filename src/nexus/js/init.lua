@@ -37,6 +37,15 @@ R.arrayMT = R.arrayMT or R.arrmt(R.ArrayProto)
 R.symIterator = R.symIterator or {}
 R.symAsyncIterator = R.symAsyncIterator or {}
 R.inspect = R.inspect or tostring
+-- Intl so e carregado quando a pagina pede (ou um toLocaleString)
+do
+  local loaded
+  function R.intl()
+    if not loaded then loaded = assert(loadfile(dir .. "/intl.lua", nil, env))()(R) end
+    return loaded
+  end
+  R.define(R.global, "Intl", {get = R.FN(function() return R.intl().Intl end, "Intl", 0), configurable = true})
+end
 if not getmetatable(R.FunctionProto) then setmetatable(R.FunctionProto, R.instmt(R.ObjectProto)) end
 R.fn = function(name, n, impl) return R.FN(impl, name, n) end
 function R.syntax(msg, line) R.throw("SyntaxError", msg .. (line and " (linha " .. line .. ")" or "")) end
