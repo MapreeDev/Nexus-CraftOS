@@ -115,11 +115,15 @@ final class Encoder {
         int skip = Math.max(1, sample.size() / 16000);
         int[][] px = new int[(sample.size() + skip - 1) / skip][];
         for (int i = 0; i < px.length; i++) px[i] = sample.get(i * skip);
+        return palette(px, 16);
+    }
 
+    /** as n cores (ate 16) de uma amostra de pontos {r, g, b}; o que sobra das 16 posicoes fica preto, no fim */
+    static byte[] palette(int[][] px, int n) {
         List<int[]> boxes = new ArrayList<>(); // {inicio, fim, canal, amplitude}
         int[][] order = px.clone();
         boxes.add(box(order, 0, order.length));
-        while (boxes.size() < 16) {
+        while (boxes.size() < n) {
             int[] pick = null;
             for (int[] b : boxes) {
                 if (b[3] > 0 && (pick == null || (long) b[3] * (b[1] - b[0]) > (long) pick[3] * (pick[1] - pick[0]))) pick = b;

@@ -15,6 +15,7 @@ final class DoomTest {
 
     public static void main(String[] args) throws Exception {
         frames();
+        colors();
         keys();
         sound();
         refusals();
@@ -135,6 +136,22 @@ final class DoomTest {
         host.frame(screen(RED, BLUE), red);
         decode(host.handle("/f?s=40x20,16x8"), a, b);
         check(near(a.dot(39, 19), 0, 200, 0), "paleta nova " + Integer.toHexString(a.dot(39, 19)));
+    }
+
+    /** muitos vermelhos e um detalhe verde pequeno: o verde ganha cor propria, e o preto das barras existe */
+    static void colors() throws Exception {
+        var pal = new byte[1024];
+        for (int i = 0; i < 200; i++) pal[i * 4 + 2] = (byte) (55 + i);
+        pal[200 * 4 + 1] = (byte) 180;
+        var s = new byte[320 * 200];
+        for (int i = 0; i < s.length; i++) s[i] = (byte) (i % 320 * 200 / 320);
+        for (int y = 96; y < 112; y++) Arrays.fill(s, y * 320 + 152, y * 320 + 168, (byte) 200);
+        var host = new DoomHost();
+        host.frame(s, pal);
+        var v = new View(40, 20);
+        decode(host.handle("/f?s=40x20&f=1"), v);
+        check(v.palette[15] == 0, "a ultima cor nao e preta: " + Integer.toHexString(v.palette[15]));
+        check(near(v.dot(19, 10), 0, 180, 0) || near(v.dot(20, 10), 0, 180, 0), "o detalhe sumiu: " + Integer.toHexString(v.dot(19, 10)));
     }
 
     static void keys() throws Exception {
@@ -284,7 +301,7 @@ final class DoomTest {
         check(!DoomConfig.load(file).enabled(), "ligado sem doom.enabled");
         Files.writeString(file, "doom.enabled=true\ndoom.jar= /a.jar \ndoom.wad=/b.wad\ndoom.sessions=3\n");
         var loaded = DoomConfig.load(file);
-        check(loaded.equals(new DoomConfig(true, "/a.jar", "/b.wad", 3, 128)), loaded.toString());
+        check(loaded.equals(new DoomConfig(true, "/a.jar", "/b.wad", 3, 96)), loaded.toString());
 
         refused(new DoomConfig(false, jar.toString(), wad.toString(), 2, 96), 403, "doom.enabled");
         refused(new DoomConfig(true, "", wad.toString(), 2, 96), 502, "doom.jar");

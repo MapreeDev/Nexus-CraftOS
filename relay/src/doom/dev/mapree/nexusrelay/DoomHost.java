@@ -242,7 +242,7 @@ final class DoomHost implements DoomGame.Io {
         var dots = new byte[sizes.length][];
         for (int i = 0; i < sizes.length; i++) dots[i] = dots(pixels, colors, sizes[i][0] * 2, sizes[i][1] * 3);
         var before = palette == null ? null : palette.clone();
-        choose(dots[0], sizes[0][0], sizes[0][1], !Arrays.equals(colors, shownDoomPalette));
+        choose(dots[0], !Arrays.equals(colors, shownDoomPalette));
         System.arraycopy(colors, 0, shownDoomPalette, 0, colors.length);
         boolean newPalette = full || !Arrays.equals(before, palette), news = newPalette;
         for (int i = 0; i < sizes.length; i++) {
@@ -307,12 +307,12 @@ final class DoomHost implements DoomGame.Io {
      * As 16 cores. Cena nova (ou a paleta do Doom mudando): na hora, senao o quadro sai nas cores erradas.
      * Deriva pequena: conferida de vez em quando e levada aos poucos, para a tela nao piscar.
      */
-    private void choose(byte[] rgb, int w, int h, boolean flash) {
+    private void choose(byte[] rgb, boolean flash) {
         double now = palette == null || flash ? 0 : error(rgb, target);
         boolean cut = palette == null || flash || now > fit * 1.6 + 8;
         if (cut || ++age >= 10) {
             age = 0;
-            var candidate = Encoder.palette(List.of(rgb), w, h);
+            var candidate = sixteen(rgb);
             double better = error(rgb, candidate);
             if (cut || now > better * 1.25 + 3) {
                 target = candidate;
@@ -324,6 +324,28 @@ final class DoomHost implements DoomGame.Io {
             int from = palette[i] & 255, to = target[i] & 255;
             palette[i] = (byte) (from + Math.max(-24, Math.min(24, to - from)));
         }
+    }
+
+    /**
+     * 15 cores da cena mais o preto (barras, contornos). Cada cor pesa a raiz de quanto aparece: senao o
+     * fundo leva quase todas e o detalhe pequeno (texto do menu, inimigo, item) some.
+     */
+    private static byte[] sixteen(byte[] rgb) {
+        var found = new TreeMap<Integer, int[]>(); // cor em 15 bits -> {r, g, b, quantos}
+        for (int at = 0; at < rgb.length; at += 3) {
+            int r = rgb[at] & 255, g = rgb[at + 1] & 255, b = rgb[at + 2] & 255;
+            var sum = found.computeIfAbsent((r >> 3) << 10 | (g >> 3) << 5 | b >> 3, k -> new int[4]);
+            sum[0] += r;
+            sum[1] += g;
+            sum[2] += b;
+            sum[3]++;
+        }
+        var sample = new ArrayList<int[]>();
+        for (var sum : found.values()) {
+            var color = new int[] {sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]};
+            for (int i = (int) Math.ceil(Math.sqrt(sum[3])); i > 0; i--) sample.add(color);
+        }
+        return Encoder.palette(sample.toArray(int[][]::new), 15);
     }
 
     /** distancia media ate a cor mais proxima, numa amostra */

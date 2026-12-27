@@ -18,7 +18,13 @@ for _, t in ipairs{PC, MON} do
   t.getPaletteColour = function() return 0, 0, 0 end
   t.getTextScale = function() return 1 end
 end
-peripheral.hasType = function(n, k) return k == "monitor" end
+local heard = 0
+local speaker = {playAudio = function(b) heard = heard + #b return true end, stop = function() end}
+peripheral = {getNames = function() return {"right", "back"} end, hasType = function(n, k) return k == (n == "back" and "speaker" or "monitor") end,
+  wrap = function(n) return n == "back" and speaker or MON end}
+package.preload["cc.audio.dfpwm"] = function()
+  return {make_decoder = function() return function(s) local t = {} for i = 1, #s * 8 do t[i] = 0 end return t end end}
+end
 
 -- http.request assincrono de verdade: um curl em segundo plano por pedido
 local flying, timers, ids = {}, {}, 0
@@ -86,6 +92,18 @@ if photos then
   photo("menu", 0.8)
   hold("enter", 0.15) hold("enter", 0.15, 0.4) hold("enter", 0.15, 0.4) -- novo jogo, episodio, dificuldade
   photo("e1m1", 2.5)
+  -- atraso da tecla no jogo de verdade: virar parado, do key ao primeiro quadro diferente
+  for _ = 1, 5 do
+    local before, at
+    local function view() local r = {} for y = 1, 40 do r[y] = MON.rows[y][1] .. MON.rows[y][3] end return table.concat(r) end
+    local function wait()
+      if view() == before then table.insert(steps, 1, {after = 0.001, fn = wait})
+      else say(("atraso da tecla: %.0f ms\n"):format((now() - at) * 1000)) end
+    end
+    step(0.4, function() before, at = view(), now() return "key", "left", false end)
+    step(0, wait)
+    step(0.05, up("left"))
+  end
   hold("w", 1.5) photo("andando", 0.1)
   hold("left", 0.5) hold("w", 1.0) photo("andando2", 0.1)
   step(0.1, key("leftCtrl")) photo("atirando", 0.25) step(0.05, up("leftCtrl"))
@@ -117,6 +135,8 @@ else
   end
   step(0, wait)
   step(0.2, up("w"))
+  step(0.1, key("leftCtrl")) -- o Doom falso toca um som
+  step(0.3, up("leftCtrl"))
 end
 step(0.3, function() return "key", "q", false end)
 
@@ -125,4 +145,6 @@ assert(not why, why)
 assert(#steps == 0 and frames > 3, "nao chegou ao fim: " .. #steps .. " passos, " .. frames .. " quadros")
 ffi.C.usleep(200000) -- o pedido de fechar
 for _, r in ipairs(flying) do for _, e in ipairs{"", ".out", ".code", ".tmp"} do os.remove(r.tmp .. e) end end
+assert(heard > 2000, "sem som: " .. heard)
+say(("som tocado: %.1f s\n"):format(heard / 48000))
 say("OK\n")

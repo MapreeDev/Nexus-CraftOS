@@ -23,6 +23,6 @@ public record DoomConfig(boolean enabled, String jar, String wad, int sessions, 
     private static DoomConfig of(Properties p) {
         return new DoomConfig(p.getProperty("doom.enabled", "").strip().equals("true"), p.getProperty("doom.jar", "").strip(),
                 p.getProperty("doom.wad", "").strip(), Integer.parseInt(p.getProperty("doom.sessions", "2").strip()),
-                Integer.parseInt(p.getProperty("doom.memory", "128").strip()));
+                Integer.parseInt(p.getProperty("doom.memory", "96").strip()));
     }
 }
