@@ -1,7 +1,29 @@
 -- explorador de arquivos (sem navegador): lista, abre, mostra e toca do disco
 local W = dofile("src/nexus/webnet.lua")
 local disk = {["a.txt"] = "linha <1>\n", ["z"] = {}, ["disk"] = {["foto.png"] = "\137PNG", ["som.dfpwm"] = string.rep("x", 15000),
-  ["ani.bimg"] = "ANIM", ["desenho.nfp"] = "e e\n 1\n", ["pag.html"] = "<title>Oi</title>", ["f.mp4"] = "mp4", ["mau.bimg"] = "MAU", ["bin"] = "a\0b", ["a b&c.lua"] = "return 1"}}
+  ["ani.bimg"] = [==[{
+  {
+    {
+      "AB",
+      "00",
+      "ee",
+    },
+  },
+  {
+    { 'C\32', "\049 ", " f", },
+  },
+  version = "1.0.0",
+  animated = true,
+  secondsPerFrame = 0.5,
+  palette = {
+    [ 14 ] = {
+      1193046,
+    },
+  },
+  [ "nota" ] = [[
+texto "longo" }]], n = { -1.5e2, 0x10, false, nil, {}, }, s = "a\
+b\"c\\", -- comentario
+}]==], ["desenho.nfp"] = "e e\n 1\n", ["pag.html"] = "<title>Oi</title>", ["f.mp4"] = "mp4", ["mau.bimg"] = "{{{1,'0','f'}}}", ["bin"] = "a\0b", ["a b&c.lua"] = "return 1"}}
 local function node(p)
   local n = disk
   for part in p:gmatch("[^/]+") do if type(n) ~= "table" then return nil end n = n[part] end
@@ -18,12 +40,7 @@ fs = {
     return {readAll = function() return s end, close = function() end}
   end,
 }
-textutils = {unserialize = function(s)
-  if s == "MAU" then return {{{1, "0", "f"}}} end
-  assert(s == "ANIM")
-  return {version = "1.0.0", animated = true, secondsPerFrame = 0.5, palette = {[14] = {0x123456}},
-    {{"AB", "00", "ee"}}, {{"C ", "1 ", " f"}}}
-end}
+textutils = {unserialize = function() error("falhou: o arquivo nao pode passar por load") end}
 local queued = {}
 os.queueEvent = function(...) queued[#queued + 1] = {...} end
 local F = assert(loadfile("src/nexus/files.lua"))(W)
@@ -106,6 +123,21 @@ eq(c.data:sub(14 * 3 + 1, 14 * 3 + 3), "\18\52\86", "paleta do arquivo")
 local bad_url, bad = F.open("disk%2Fmau.bimg")
 eq(bad, nil, "bimg quebrado: sem fonte")
 eq(bad_url, "local/arquivo/disk%2Fmau.bimg", "bimg quebrado: abre o arquivo")
+
+-- arquivo de outro jogador: nada dele e executado e o tamanho tem teto
+local ran = false
+_G.pwn = function() ran = true end
+for i, evil in ipairs{"{{{'a','0','f'}}, x = pwn()}", "{(function() while true do end end)()}", "pwn()",
+  "{{{'a','0','f'}}} while true do end", "{{{'a' .. 'b','0','f'}}}", "{{{string.rep,'0','f'}}}",
+  "{{{'a','0','f'}, duration = 'x'}, {{'a','0','f'}}}", "{{{'a','0','f'}, duration = -1}, {{'a','0','f'}}}",
+  string.rep("{", 100000), "{{{'a','0','f'}}, " .. string.rep("1,", 300000) .. "}", "{{{'" .. string.rep("a", 1100000) .. "','0','f'}}}",
+  "{{{'sem fim", "{{{'a','0','f'}}", "{[{}] = 1}", ""} do
+  disk.disk["mau.bimg"] = evil
+  local u, src = F.open("disk%2Fmau.bimg")
+  eq(src, nil, "bimg hostil " .. i .. " sem fonte")
+  eq(u, "local/arquivo/disk%2Fmau.bimg", "bimg hostil " .. i)
+end
+eq(ran, false, "nada foi executado")
 
 local _, still = F.open("disk%2Fdesenho.nfp")
 ask(still, "/open?u=&s=4x4&t=0")
