@@ -52,6 +52,9 @@ public final class Relay {
         var server = relay.serve(address);
         server.createContext("/tunnel/", tunnels::control);
         server.createContext("/doom/", doom::control);
+        var gpu = new Gpu(GpuConfig.load(TunnelConfig.FILE), System.out::println);
+        server.createContext("/gpu/", gpu::control);
+        Runtime.getRuntime().addShutdownHook(new Thread(gpu::close));
         Runtime.getRuntime().addShutdownHook(new Thread(doom::close));
         Runtime.getRuntime().addShutdownHook(new Thread(tunnels::close));
         System.out.println("nexus-relay em http://" + address.getHostString() + ":" + address.getPort());
