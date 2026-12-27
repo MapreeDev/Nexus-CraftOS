@@ -1,6 +1,6 @@
 -- tokens -> AST. Corpos grandes de funcao ficam "lazy" (so as referencias sao colhidas)
 return function(R)
-local LAZY_MIN = 60
+local LAZY_MIN = 20
 local ASSIGN = {}
 for w in ("= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??="):gmatch("%S+") do ASSIGN[w] = true end
 local PREC = {["??"] = 1, ["||"] = 2, ["&&"] = 3, ["|"] = 4, ["^"] = 5, ["&"] = 6, ["=="] = 7, ["!="] = 7, ["==="] = 7, ["!=="] = 7,

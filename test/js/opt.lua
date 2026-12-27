@@ -37,4 +37,8 @@ end
 local plain = "abc XYZ 019 []^_`{|}~ !#$%&'()*+,-./:;<=>?@"
 check(lua("var s = '" .. plain:gsub("'", "\\'") .. "';"):find('"' .. plain .. '"', 1, true), "texto escapado sem precisar")
 
+-- funcao que talvez nunca rode nao e gerada na carga (V8: preparser): so na primeira chamada
+local later = lua("function soma(lista) { var t = 0; for (var i = 0; i < lista.length; i++) t += lista[i].preco; return t }")
+check(not later:find("preco", 1, true), "corpo de funcao gerado antes da chamada")
+
 print(failed == 0 and "OPT OK" or "OPT falhas: " .. failed)
