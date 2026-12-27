@@ -232,6 +232,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     local m = st.m
     local fc, fo = paintOf(st.fill, st.op * st.fo)
     local sc, so = paintOf(st.stroke, st.op * st.so)
+    local thin
     if not fc and not sc then return end
     local pts = {}
     for i, p in ipairs(polys) do
@@ -251,10 +252,25 @@ function M.draw(s, cw, ch, tw, th, color, tick)
         end
       end
       fill(e, fc, fo, st.rule == "evenodd")
+      -- marca minuscula de traco fino (o "certo" de uma caixa): sem engrossar, nenhum ponto passa da metade
+      if not sc and tw <= 12 and th <= 12 then
+        local x1, x2, y1, y2, area = 1e9, -1e9, 1e9, -1e9, 0
+        for _, p in ipairs(pts) do
+          local n = #p
+          local px, py = p[n - 1], p[n]
+          for k = 1, n - 1, 2 do
+            local x, y = p[k], p[k + 1]
+            x1, x2, y1, y2, area = min(x1, x), max(x2, x), min(y1, y), max(y2, y), area + px * y - x * py
+            px, py = x, y
+          end
+        end
+        local w, h = x2 - x1, (y2 - y1) / SS
+        if w > 2 and h > 2 and w <= 6 and h <= 6 and abs(area) / 2 / SS < w * h * 0.3 then sc, so, thin = fc, fo, 0.25 end
+      end
     end
     if sc then
       local k = math.sqrt(abs(m[1] * m[4] / SS - m[2] * m[3] / SS))
-      local hw = max(st.sw * k, 0.9) / 2
+      local hw = thin or max(st.sw * k, 0.9) / 2
       local e = {}
       local function side(x1, y1, x2, y2) if y2 > y1 then e[#e + 1] = {x1, y1, x2, y2, 1} elseif y2 < y1 then e[#e + 1] = {x2, y2, x1, y1, -1} end end
       for _, p in ipairs(pts) do
@@ -334,6 +350,19 @@ function M.draw(s, cw, ch, tw, th, color, tick)
             else p = {{x, y, x + w, y, x + w, y + h, x, y + h, closed = true}} end
           elseif name == "circle" or name == "ellipse" then
             local x, y, rx, ry = N("cx"), N("cy"), N("rx", N("r")), N("ry", N("r"))
+            local m = st.m
+            local dx, dy = rx * m[1], ry * m[4] / SS -- raios em pontos
+            if (st.fill == "none" or st.fill == "transparent") and m[2] == 0 and m[3] == 0 and dx > 1 and dy > 1 and max(dx, dy) < 12 then
+              -- anel pequeno: encaixa na grade de pontos, senao um lado sai fino e o outro borrado
+              local hw = max(st.sw * math.sqrt(m[1] * m[4] / SS), 0.9) / 2
+              local function fit(c, r)
+                local d = max(2, floor(2 * (r + hw) + 0.5))
+                return floor(c - d / 2 + 0.5) + d / 2, d / 2 - hw
+              end
+              local a, b = fit(x * m[1] + m[5], dx)
+              local c, d = fit((y * m[4] + m[6]) / SS, dy)
+              x, rx, y, ry = (a - m[5]) / m[1], b / m[1], (c * SS - m[6]) / m[4], d * SS / m[4]
+            end
             local t, k = {closed = true}, 16
             for i = 0, k - 1 do t[#t + 1] = x + rx * cos(i * 2 * math.pi / k) t[#t + 1] = y + ry * sin(i * 2 * math.pi / k) end
             p = {t}

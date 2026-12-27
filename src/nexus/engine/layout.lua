@@ -298,7 +298,7 @@ function M.build(root, bk, tk)
               local ty = c.tag == "input" and (at.type or "text"):lower() or c.tag
               local txt, w, hint = "\160", 160, false
               if ty == "checkbox" or ty == "radio" then
-                txt = "\160\160\160"
+                txt = cs.op ~= 0 and "\160\160\160" or "" -- invisivel nao apaga o desenho que o site pos embaixo
                 if cs.op ~= 0 then cs.w, cs.h = 24, nil end -- invisivel: vale o tamanho que o site deu
                 for k = 1, 4 do cs["b" .. k], cs["p" .. k] = 0, 0 end
               elseif ty == "submit" or ty == "button" or ty == "reset" or ty == "image" then
