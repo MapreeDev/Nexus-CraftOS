@@ -85,10 +85,10 @@ list = published
 assert(run())
 local G = assert(loadfile("src/nexus/get.lua"))()
 local function optional(name) return next(G.parts(name)) ~= nil end
-for _, name in ipairs{"nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html"} do
+for _, name in ipairs{"nexus/js/init.lua", "nexus/js/dom.lua", "nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html"} do
   assert(optional(name), "falhou: deveria ser sob demanda: " .. name)
 end
-for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "zap.lua", "nexus/web.lua", "nexus/js/init.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua"} do
+for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "zap.lua", "nexus/web.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua"} do
   assert(not optional(name), "falhou: faz parte do nucleo: " .. name)
 end
 -- enxugar nao muda o programa nem a linha dos erros
@@ -150,7 +150,7 @@ full = nil
 ---------------------------------------------------------------- sob demanda
 local function get() return assert(loadfile("src/nexus/get.lua"))() end
 local function fresh() disk, order, offline, full, fail, fail404, changed, FREE = {}, {}, false, nil, nil, nil, {}, 1e6 install() order = {} end
-local function node_files() local c = 0 for k in pairs(disk) do if k:find("^/nexus/node/") or k == "/nexus/tunnel.lua" or k == "/nexus/auth.lua" then c = c + 1 end end return c end
+local function node_files() local c = 0 for k in pairs(disk) do if k:find("^/nexus/node/") or k:find("^/nexus/js/") or k == "/nexus/tunnel.lua" or k == "/nexus/auth.lua" then c = c + 1 end end return c end
 local said = {}
 local function say(s) said[#said + 1] = s end
 fresh()
@@ -166,7 +166,7 @@ ok, why = get().need("node", say)
 assert(not ok and why:find("espa") and node_files() == 0, "falhou: disco cheio no meio deixou pedacos: " .. tostring(why) .. node_files())
 for k in pairs(disk) do assert(not k:find("%.new$"), "falhou: sobrou " .. k) end
 full = nil
-assert(get().need("node", say) == true and node_files() == 16, "falhou: Node sob demanda: " .. node_files())
+assert(get().need("node", say) == true and node_files() == 26, "falhou: Node sob demanda: " .. node_files())
 assert(disk["/nexus/node/init.lua"] == get().slim(real("src/nexus/node/init.lua")), "falhou: veio sem enxugar")
 said, order = {}, {}
 assert(get().need("node", say) == true and #order == 0 and #said == 0, "falhou: baixou de novo")

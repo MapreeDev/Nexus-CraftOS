@@ -784,6 +784,10 @@ local function loadModule(s, spec, from)
   if src then return src, u end
 end
 local function boot(s)
+  -- not in the install: the first page with scripts downloads it
+  local why = nav.part("js")
+  if why then return setStatus(why) end
+  if s ~= js then return end
   local ok, R = pcall(function() return assert(loadfile(DIR .. "/js/init.lua", nil, _ENV))(DIR .. "/js", W.cp) end)
   if not ok then return jslog("error", R) end
   s.R, R.log, R.budget = R, jslog, LIMIT

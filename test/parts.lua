@@ -2,9 +2,9 @@
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
-local manifest = "base http://base/src/\nnexus/doom.lua 1:1\nnexus/tunnel.lua 1:1\nnexus/node/init.lua 1:1\nnexus/zap/server.js 1:1\n"
+local manifest = "base http://base/src/\nnexus/doom.lua 1:1\nnexus/tunnel.lua 1:1\nnexus/node/init.lua 1:1\nnexus/zap/server.js 1:1\nnexus/js/dom.lua 1:1\n"
 fs = {
-  exists = function(p) return not (p == "/nexus/doom.lua" or p:find("^/nexus/node/") or p:find("^/nexus/zap/")) end,
+  exists = function(p) return not (p == "/nexus/doom.lua" or p:find("^/nexus/node/") or p:find("^/nexus/zap/") or p == "/nexus/js/dom.lua") end,
   getFreeSpace = function() return 1e6 end, isDir = function() return false end, list = function() return {} end,
   open = function(p) if p == "/nexus/manifest" then return {readAll = function() return manifest end, close = function() end} end
     return {write = function() end, close = function() end} end,
@@ -59,4 +59,28 @@ function IDLE()
 end
 assert(loadfile("/nexus/web.lua"))()
 assert(n > #steps, "falhou: parou cedo")
+
+-- a page with scripts and no JavaScript engine and no network: says why and stays static
+local get_ = http.get
+http.get = function(o)
+  if o.url == "https://site.test/" then
+    local body = "<p>parado</p><script>document.body.textContent = 'rodou'</script>"
+    return {getResponseCode = function() return 200 end, close = function() end,
+      getResponseHeaders = function() return {["Content-Type"] = "text/html"} end, readAll = function() return body end}
+  end
+  return get_(o)
+end
+local said, quiet
+function IDLE()
+  if #Q > 0 then return table.remove(Q, 1) end
+  if PC.rows[PC.h][1]:find("Sem rede para baixar", 1, true) then said = true return nil end
+  quiet = quiet or os.clock()
+  if os.clock() - quiet > 3 then return nil end
+  return {"nada"}
+end
+assert(loadfile("/nexus/web.lua"))("https://site.test/")
+assert(said, "failed: no reason on screen: " .. PC.rows[PC.h][1])
+local shown
+for y = 1, PC.h do if PC.rows[y] and PC.rows[y][1]:find("parado", 1, true) then shown = true end end
+assert(shown, "failed: the static page is gone")
 print("PARTS OK")
