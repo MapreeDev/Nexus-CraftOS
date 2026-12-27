@@ -10,6 +10,7 @@ local PREC = {["??"] = 1, ["||"] = 2, ["&&"] = 3, ["|"] = 4, ["^"] = 5, ["&"] = 
 -- analisa o trecho de tokens a partir de "from"; fc = contexto da funcao
 function R.parser(K, tick)
   local T, V, L, N, M = K.T, K.V, K.L, K.N, K.M
+  local function use(k) K, T, V, L, N, M = k, k.T, k.V, k.L, k.N, k.M end
   local p = 1
   local fc = {async = false, gen = false, lz = {}}
   local inClass, noIn = 0, false
@@ -61,9 +62,11 @@ function R.parser(K, tick)
   -- chave de propriedade: nome estatico ou expressao
   local function propName()
     local t = T[p]
-    if t == "name" or t == "str" then p = p + 1 return V[p - 1]
+    if (t == "name" or t == "str") and not (V[p] == "BigInt" and V[p + 1] == "(" and V[p + 4] == ":") then p = p + 1 return V[p - 1]
     elseif t == "num" then p = p + 1 return R.numstr(V[p - 1])
     elseif t == "priv" then p = p + 1 return V[p - 1], nil, true
+    elseif V[p] == "BigInt" and V[p + 1] == "(" and T[p + 2] == "str" and V[p + 4] == ":" then p = p + 4 return V[p - 2] -- key 1n
+    elseif V[p] == "?" and V[p + 1] == ":" then p = p + 1 return "?" -- nome fora do Latin-1
     elseif eat("[") then
       local saved = noIn
       noIn = false
@@ -82,6 +85,11 @@ function R.parser(K, tick)
       if T[i] == "name" then
         local v = V[i]
         if not (V[i - 1] == "." or V[i - 1] == "?.") or T[i - 1] ~= "p" then
+          set[v] = true
+          if v == "this" or v == "arguments" or v == "super" then special = true end
+        end
+      elseif T[i] == "lazy" then
+        for v in pairs(V[i].refs) do
           set[v] = true
           if v == "this" or v == "arguments" or v == "super" then special = true end
         end
@@ -117,7 +125,9 @@ function R.parser(K, tick)
     if not close then fail() end
     need("{")
     local saved = fc
-    local lazy = inClass == 0 and close - p > LAZY_MIN
+    -- miolo que o lexico nao guardou: so da para ler depois
+    local part = T[p] == "lazy" and V[p]
+    local lazy = part or inClass == 0 and close - p > LAZY_MIN
     if lazy then
       local refs = {}
       local special = collect(start, close, refs)
@@ -125,10 +135,12 @@ function R.parser(K, tick)
       for _, x in ipairs(fn.params or {}) do if x.t == "Id" then refs[x.name] = nil end end
       if fn.params and fn.params.rest and fn.params.rest.t == "Id" then refs[fn.params.rest.name] = nil end
       -- arrows com this/arguments e metodos com super precisam do escopo do pai
-      if special and fn.arrow then lazy = false
+      if special and fn.arrow and not part then lazy = false
       elseif refs["super"] then lazy = false
       else
-        fn.lazy = {from = p, to = close, refs = refs}
+        -- os tokens vao numa funcao: quem percorre a arvore nao pode passar por eles
+        local toks = K
+        fn.lazy = {from = p, to = close, refs = refs, part = part, toks = function() return toks end}
         for k in pairs(refs) do saved.lz[k] = true end
         p = close + 1
         return
@@ -714,6 +726,7 @@ function R.parser(K, tick)
         end
         node.source = V[p]
         p = p + 1
+        if is("with") and V[p + 1] == "{" then p = M[p + 1] + 1 end -- import attributes (type: "json")
         semi()
         return node
       elseif v == "export" then
@@ -785,11 +798,14 @@ function R.parser(K, tick)
   end
   -- corpo lazy, na primeira chamada
   function P.lazy(fn)
-    p = fn.lazy.from
+    local part = fn.lazy.part
+    use(part and R.lex(P.js, tick, true, part) or fn.lazy.toks())
+    p = part and 1 or fn.lazy.from
     fc = {async = fn.async, gen = fn.gen, lz = {}}
     fn.strict = fn.strict or strictBody()
     local list = {}
-    while p < fn.lazy.to do list[#list + 1] = statement() end
+    if part then while T[p] ~= "eof" do list[#list + 1] = statement() end
+    else while p < fn.lazy.to do list[#list + 1] = statement() end end
     fn.body, fn.lz = list, fc.lz
   end
   return P

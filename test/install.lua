@@ -85,7 +85,7 @@ list = published
 assert(run())
 local G = assert(loadfile("src/nexus/get.lua"))()
 local function optional(name) return next(G.parts(name)) ~= nil end
-for _, name in ipairs{"nexus/js/init.lua", "nexus/js/dom.lua", "nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html"} do
+for _, name in ipairs{"nexus/js/init.lua", "nexus/js/intl.lua", "nexus/js/dom.lua", "nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html"} do
   assert(optional(name), "falhou: deveria ser sob demanda: " .. name)
 end
 for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "zap.lua", "nexus/web.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua"} do
@@ -166,7 +166,7 @@ ok, why = get().need("node", say)
 assert(not ok and why:find("espa") and node_files() == 0, "falhou: disco cheio no meio deixou pedacos: " .. tostring(why) .. node_files())
 for k in pairs(disk) do assert(not k:find("%.new$"), "falhou: sobrou " .. k) end
 full = nil
-assert(get().need("node", say) == true and node_files() == 28, "falhou: Node sob demanda: " .. node_files())
+assert(get().need("node", say) == true and node_files() == 29, "falhou: Node sob demanda: " .. node_files())
 assert(disk["/nexus/node/init.lua"] == get().slim(real("src/nexus/node/init.lua")), "falhou: veio sem enxugar")
 said, order = {}, {}
 assert(get().need("node", say) == true and #order == 0 and #said == 0, "falhou: baixou de novo")

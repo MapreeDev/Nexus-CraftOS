@@ -4,6 +4,7 @@ _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
 local cases = {
+  {"Intl comes from the engine", "t(typeof Intl.Collator==='function'&&typeof Intl.PluralRules==='function'&&new Intl.NumberFormat('pt-BR').format(1234.5)==='1.234,5')"},
   {"performance marks", "performance.mark('a');performance.mark('b');const m=performance.measure('m','a','b');t(m.entryType==='measure'&&performance.getEntriesByName('a')[0].entryType==='mark'&&performance.getEntriesByType('mark').length===2&&performance.getEntries().length===3&&performance.timing.navigationStart>0&&(performance.clearMarks(),performance.getEntriesByType('mark').length===0)&&performance.now()>=0)"},
   {"url em <a>", "const a=document.createElement('a');a.href='https://u@H.test:8/p/q?x=1#h';t([a.protocol,a.host,a.hostname,a.port,a.pathname,a.search,a.hash,a.origin].join()==='https:,h.test:8,h.test,8,/p/q,?x=1,#h,https://h.test:8');"},
   {"url relativa em <a>", "const a=document.createElement('a');a.href='/x?q=1#h';t(a.pathname==='/x'&&a.hostname==='exemplo.test'&&a.search==='?q=1'&&a.hash==='#h')"},

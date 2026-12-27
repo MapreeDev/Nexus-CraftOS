@@ -628,7 +628,7 @@ local function generator(C)
         return H("NEG") .. "(" .. c .. ")", "num"
       elseif op == "+" then
         if t == "num" then return c, "num" end
-        return H("TN") .. "(" .. c .. ")", "num"
+        return H("PLUS") .. "(" .. c .. ")", "num"
       elseif op == "~" then return H("BNOT") .. "(" .. c .. ")", "num"
       end
       if not simple(c) and not stable(c) then temp(c) end
@@ -837,6 +837,7 @@ local function generator(C)
     tick()
     if not fn.arrow and not F.strict and fn.usesThis then emit("if this == nil then this = " .. H("GO") .. " end") end
     if o.prologue then o.prologue() end
+    if fn.usesNT and not fn.arrow and not o.ctor then F.nt = temp(H("NTGT") .. "(this)") end
     if usesArgs then
       declare({"arguments"})
       emit(scope.vars.arguments.ref .. " = " .. H("ARGS") .. "(...)")
@@ -889,6 +890,7 @@ local function generator(C)
       local t = n.t
       if t == "This" or t == "Super" then fn.usesThis = true
       elseif t == "Id" and n.name == "arguments" then fn.usesArguments = true
+      elseif t == "NewTarget" then fn.usesNT = true
       elseif t == "Fn" and not n.arrow then return end
       for _, v in pairs(n) do if type(v) == "table" then walk(v) end end
     end
@@ -1016,6 +1018,7 @@ local function generator(C)
     local after = init and init .. "[true](this)\n" or ""
     local cf
     if ctor then
+      if ctor.lazy then C.parser.lazy(ctor) end
       scanUses(ctor)
       cf = body(ctor, co)
     elseif derived then
@@ -1568,8 +1571,9 @@ local function generator(C)
     fn.lazy = nil
     scanUses(fn)
     local f
-    -- numa expressao, o nome e dela mesma ainda que fora exista outro igual
-    if fn.name and not fn.method and not (site.declared and site.names[fn.name]) then
+    -- numa expressao, o nome e dela mesma ainda que fora exista outro igual;
+    -- in a declaration the name is the outer variable
+    if fn.name and not fn.method and not site.declared then
       push()
       declare({fn.name})
       scope.vars[fn.name].fnself = true
