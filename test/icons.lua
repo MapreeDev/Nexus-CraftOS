@@ -1,4 +1,5 @@
 -- icones pequenos: conhecidos saem desenhados ponto a ponto, traco fino sai com um ponto, <use> funciona
+dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 -- desenho em linhas de "#" e ".", cortado na tinta

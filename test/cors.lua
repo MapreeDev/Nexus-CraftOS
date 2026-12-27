@@ -1,4 +1,5 @@
 -- pedidos de script: cookies, redirecionamentos, CORS e preflight, sem navegador
+dofile("test/env.lua")
 os.epoch = function() return os.time() * 1000 end
 local data = assert(loadfile("src/nexus/sitedata.lua"))()
 local W = dofile("src/nexus/webnet.lua")

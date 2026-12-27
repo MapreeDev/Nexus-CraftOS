@@ -52,7 +52,7 @@ elseif mode=="fim" then
   step(5,function() say(row(MON,24)) assert(row(MON,24):find("fim"),"sem fim") Q[#Q+1]={"key","space",false} end)
   step(3,function() say(row(MON,24)) assert(secs(MON)<=4,"nao recomecou") Q[#Q+1]={"key","backspace",false} end)
   step(1,function() end)
-  local co=coroutine.create(function() local tv=assert(loadfile("src/nexus/tv.lua"))() settings.get=function() return TVU end tv.play({relay=tv.find(),id="eRsGyueVLvQ",t=50,views=function() return {t} end,detect=function() end,decode=function(x) return x end}) print("FIM OK, saiu") end)
+  local co=coroutine.create(function() local tv=assert(loadfile("src/nexus/tv.lua"))() settings.get=function(k) if k=="nexus.lang" then return "pt" end return TVU end tv.play({relay=tv.find(),id="eRsGyueVLvQ",t=50,views=function() return {t} end,detect=function() end,decode=function(x) return x end}) print("FIM OK, saiu") end)
   local e={}
   while coroutine.status(co)~="dead" do assert(coroutine.resume(co,unpack(e))) if coroutine.status(co)=="dead" then break end e=table.remove(Q,1) or IDLE() if not e then break end end
 else

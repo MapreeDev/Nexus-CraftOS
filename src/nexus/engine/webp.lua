@@ -1,6 +1,6 @@
--- webp: RIFF (VP8, VP8L, VP8X, ALPH; animado = 1o quadro) -> formato de image.lua
--- VP8 quadro-chave (RFC 6386). O filtro de contorno e sempre omitido: ele so
--- alisa a saida (a predicao usa os pontos antes dele) e a tela tem poucos pontos.
+-- webp: RIFF (VP8, VP8L, VP8X, ALPH; animated = its first frame) -> image.lua format
+-- VP8 key frame (RFC 6386). The loop filter is always left out: it only smooths the output
+-- (prediction uses the points before it) and the screen has few points.
 local dir = ...
 local floor, byte, max = math.floor, string.byte, math.max
 local lf = dir and loadfile(dir .. "/webpl.lua", nil, _ENV or getfenv())
@@ -20,7 +20,7 @@ local BAND = {0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7}
 local ZZ = {0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15}
 local CAT = {{173, 148, 140}, {176, 155, 140, 135}, {180, 157, 141, 134, 130}, {254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129}}
 
--- decodificador aritmetico: rd(p) -> 0|1 ; lit(n) -> numero de n bits
+-- arithmetic decoder: rd(p) -> 0|1 ; lit(n) -> number of n bits
 local function booler(s, pos)
   local v, cnt, rng = 0, -8, 255
   local function rd(p)
@@ -38,7 +38,7 @@ local function booler(s, pos)
     return bit
   end
   local function lit(n) local x = 0 for _ = 1, n do x = x * 2 + rd(128) end return x end
-  local function opt(n) -- flag, valor, sinal
+  local function opt(n) -- flag, value, sign
     if rd(128) == 0 then return 0 end
     local x = lit(n)
     return rd(128) == 1 and -x or x
@@ -49,7 +49,7 @@ end
 local function avg2(a, b) return floor((a + b + 1) / 2) end
 local function avg3(a, b, c) return floor((a + b + b + c + 2) / 4) end
 
--- predicao 4x4 (modos 0..9) em o..; E = L3,L2,L1,L0,P,A0..A7
+-- 4x4 prediction (modes 0..9) into o..; E = L3,L2,L1,L0,P,A0..A7
 local T, E = {}, {}
 local function pred4(Y, o, S, mode, tr)
   local P, A0, A1, A2, A3 = Y[o - S - 1], Y[o - S], Y[o - S + 1], Y[o - S + 2], Y[o - S + 3]
@@ -105,7 +105,7 @@ local function pred4(Y, o, S, mode, tr)
   end
 end
 
--- predicao de bloco inteiro n x n (0 DC, 1 V, 2 H, 3 TM)
+-- whole-block n x n prediction (0 DC, 1 V, 2 H, 3 TM)
 local function predN(Y, o, S, n, mode, up, left)
   if mode == 0 then
     local sum, k = 0, 0
@@ -127,7 +127,7 @@ local function predN(Y, o, S, n, mode, up, left)
   end
 end
 
--- soma a transformada inversa de c[0..15] ao bloco em o
+-- adds the inverse transform of c[0..15] to the block in o
 local W4 = {}
 local function idct(c, Y, o, S)
   for i = 0, 3 do
@@ -161,13 +161,13 @@ end
 local function vp8(s, pos, tick)
   local a, b, c = byte(s, pos, pos + 2)
   local tag = a + b * 256 + c * 65536
-  if tag % 2 ~= 0 or s:sub(pos + 3, pos + 5) ~= "\157\1\42" then return nil, "WebP sem quadro-chave" end
+  if tag % 2 ~= 0 or s:sub(pos + 3, pos + 5) ~= "\157\1\42" then return nil, "WebP without key frame" end
   local W = (byte(s, pos + 6) + byte(s, pos + 7) * 256) % 16384
   local H = (byte(s, pos + 8) + byte(s, pos + 9) * 256) % 16384
-  if W < 1 or H < 1 or W * H > 2500000 then return nil, "WebP grande demais" end
+  if W < 1 or H < 1 or W * H > 2500000 then return nil, "WebP too big" end
   local first = floor(tag / 32)
   local rd, lit, opt = booler(s, pos + 10)
-  lit(2) -- espaco de cor, clamp
+  lit(2) -- colour space, clamp
   local segon, segmap, segabs, segq, sp = lit(1) == 1, false, false, {0, 0, 0, 0}, {255, 255, 255}
   if segon then
     segmap = lit(1) == 1
@@ -178,7 +178,7 @@ local function vp8(s, pos, tick)
     end
     if segmap then for i = 1, 3 do if lit(1) == 1 then sp[i] = lit(8) end end end
   end
-  lit(10) -- filtro: tipo, nivel, nitidez
+  lit(10) -- filter: type, level, sharpness
   if lit(1) == 1 and lit(1) == 1 then for _ = 1, 8 do opt(6) end end
   local np = P2[lit(2)]
   local q = lit(7)
@@ -212,7 +212,7 @@ local function vp8(s, pos, tick)
   local S, CS = mw * 16 + 5, mw * 8 + 1
   local Y, U, V = plane(S, mw * 16, mh * 16), plane(CS, mw * 8, mh * 8), plane(CS, mw * 8, mh * 8)
 
-  -- le os coeficientes de um bloco; devolve 0 (vazio), 1 (so DC) ou 2
+  -- reads the coefficients of a block; returns 0 (empty), 1 (DC only) or 2
   local C, tr = {}, nil
   for i = 0, 15 do C[i] = 0 end
   local function coeffs(ty, ctx, first_, dq, aq)
@@ -268,7 +268,7 @@ local function vp8(s, pos, tick)
     end
   end
 
-  local topm, leftm = {}, {} -- modos 4x4 vizinhos
+  local topm, leftm = {}, {} -- neighbouring 4x4 modes
   local topnz, leftnz = {}, {} -- 1..4 Y, 5..6 U, 7..8 V, 9 Y2
   for x = 0, mw * 4 - 1 do topm[x] = 0 end
   for x = 0, mw - 1 do topnz[x] = {0, 0, 0, 0, 0, 0, 0, 0, 0} end
@@ -320,7 +320,7 @@ local function vp8(s, pos, tick)
           local nz = coeffs(1, tn[9] + leftnz[9], 0, dq[3], dq[4])
           local f = nz > 0 and 1 or 0
           tn[9], leftnz[9] = f, f
-          -- WHT: um DC para cada um dos 16 blocos
+          -- WHT: one DC for each of the 16 blocks
           for i = 0, 3 do
             local a1, b1, c1, d1 = C[i] + C[i + 12], C[i + 4] + C[i + 8], C[i + 4] - C[i + 8], C[i] - C[i + 12]
             w2[i], w2[i + 4], w2[i + 8], w2[i + 12] = a1 + b1, c1 + d1, a1 - b1, d1 - c1
@@ -337,7 +337,7 @@ local function vp8(s, pos, tick)
         local bx, by = i % 4, floor(i / 4)
         local bo = o + by * 4 * S + bx * 4
         if not ym then
-          -- acima-a-direita: a coluna 3 usa sempre a linha acima do macrobloco
+          -- above-right: column 3 always uses the row above the macroblock
           pred4(Y, bo, S, modes[i], bx == 3 and o - S + 16 or bo - S + 4)
         end
         local nz = 0
@@ -371,7 +371,7 @@ local function vp8(s, pos, tick)
         if ym then tn[9], leftnz[9] = 0, 0 end
       end
     end
-    -- repete o ultimo ponto 4 vezes alem da direita (acima-a-direita da proxima linha)
+    -- repeats the last point 4 times past the right edge (above-right of the next row)
     local last = (my * 16 + 16) * S
     local v = Y[last + mw * 16]
     for i = 1, 4 do Y[last + mw * 16 + i] = v end
@@ -379,7 +379,7 @@ local function vp8(s, pos, tick)
   return W, H, Y, S, U, V, CS
 end
 
--- alfa do bloco ALPH: tabela 1..w*h de 0..255
+-- alpha of the ALPH block: table 1..w*h of 0..255
 local function alpha(s, pos, len, w, h, tick)
   local info = byte(s, pos)
   local comp, filt = info % 4, floor(info / 4) % 4
@@ -406,7 +406,7 @@ local function alpha(s, pos, len, w, h, tick)
   return src
 end
 
--- media de quadradinhos k x k, como no PNG
+-- average of k x k squares, as in PNG
 local function shrink(W, H, maxw, tick, get)
   local k = max(1, floor(W / (maxw or W)))
   local w, h = max(1, floor(W / k)), max(1, floor(H / k))
@@ -432,18 +432,18 @@ local function decode(s, tick, maxw)
     local id = s:sub(i, i + 3)
     local a, b, c, d = byte(s, i + 4, i + 7)
     local len = a + b * 256 + c * 65536 + d * 16777216
-    if id == "ANMF" then i = i + 24 -- entra no 1o quadro
+    if id == "ANMF" then i = i + 24 -- goes into the first frame
     else
       if id == "ALPH" then alph = {i + 8, len}
       elseif id == "VP8 " or id == "VP8L" then img = {id, i + 8, len} break end
       i = i + 8 + len + len % 2
     end
   end
-  if not img or img[2] + 9 > n then return nil, "WebP quebrado" end
+  if not img or img[2] + 9 > n then return nil, "broken WebP" end
   if img[1] == "VP8L" then
-    if not vp8l then return nil, "WebP sem perdas sem suporte" end
+    if not vp8l then return nil, "lossless WebP not supported" end
     local W, H, argb = vp8l(s, img[2], img[3], tick, false)
-    if not W then return nil, H or "WebP quebrado" end
+    if not W then return nil, H or "broken WebP" end
     return shrink(W, H, maxw, tick, function(x0, y0, k, kh)
       local r, g, b, a = 0, 0, 0, 0
       for y = y0, y0 + kh - 1 do
@@ -487,9 +487,9 @@ local function decode(s, tick, maxw)
   end)
 end
 
--- arquivo estragado estoura indices no meio das contas: vira erro, como em webpl
+-- a damaged file overflows indices in the middle of the maths: it becomes an error, as in webpl
 return function(s, tick, maxw)
   local ok, im, e = pcall(decode, s, tick, maxw)
   if ok then return im, e end
-  return nil, "WebP quebrado"
+  return nil, "broken WebP"
 end

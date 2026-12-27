@@ -1,5 +1,5 @@
 'use strict';
-// o dns do Node sobre o DNS da rede do jogo: so nome.local, pcN e localhost; o "endereco" e pcN
+// Node's dns over the game network DNS: only name.local, pcN and localhost; the "address" is pcN
 const ask = (op, name) => new Promise((resolve, reject) => {
   native.dns(op, name, null, (code, value) => code ? reject(new Error(value)) : resolve(value));
 });
@@ -21,7 +21,7 @@ const promises = {
   async resolve4(hostname) { return [await address(hostname, 'queryA')]; },
 };
 
-// forma com callback: fora da Promise, para um erro do callback nao virar rejeicao
+// callback form: outside the Promise, so an error in the callback does not become a rejection
 const back = (promise, ok, cb) => {
   if (typeof cb !== 'function') throw new TypeError('The "callback" argument must be of type function');
   promise.then(v => process.nextTick(ok, v), e => process.nextTick(cb, e));

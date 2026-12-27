@@ -1,26 +1,26 @@
--- navigator.gpu: WebGPU na pagina. Os comandos vao em lote para a placa (gpu.lua) e o quadro volta em
--- letras, desenhado no lugar do <canvas>. So carrega quando a pagina toca em navigator.gpu.
+-- navigator.gpu: WebGPU in the page. Commands go in batches to the card (gpu.lua) and the frame comes back in letters,
+-- drawn in place of the <canvas>. Loaded only when the page touches navigator.gpu.
 --   return function(R, D, env) -> {event, pump, palette, draw, input, click, stop}
--- env: G (gpu.lua), api (nexus_gpu), post(tarefa na corrotina dos scripts), views(), boxes(pg), page(),
---      target() (no com foco), colors(view, strip), redraw(), raw(bytes), log(nivel, texto)
+-- env: G (gpu.lua), api (nexus_gpu), post(task on the scripts' coroutine), views(), boxes(pg), page(),
+--      target() (node with focus), colors(view, strip), redraw(), raw(bytes), log(level, text)
 return function(R, D, env)
 local G, NULL, FN, hidden, newobj = env.G, R.NULL, R.FN, R.hidden, R.newobj
 local floor, max, min, char, byte, unpack, concat = math.floor, math.max, math.min, string.char, string.byte, table.unpack or unpack, table.concat
 local global, HOST = R.global, R.HOST
 local list, ref, bytes = G.list, G.ref, G.bytes
-local FRAME = 50 -- ms entre quadros: 20 por segundo
+local FRAME = 50 -- ms between frames: 20 per second
 
 local M = {}
-local session          -- a placa (uma por pagina)
-local objects = setmetatable({}, {__mode = "k"}) -- objeto JS -> {id=, ...}
+local session          -- the card (one per page)
+local objects = setmetatable({}, {__mode = "k"}) -- JS object -> {id=, ...}
 local nextId, cache = 1, {}
-local canvas           -- o <canvas> configurado (o primeiro visivel manda)
+local canvas           -- the configured <canvas> (the first visible one wins)
 local surface = G.surface()
-local reads, waiting, scopes, open = {}, {}, {}, {} -- mapAsync, fim do lote, popErrorScope
+local reads, waiting, scopes, open = {}, {}, {}, {} -- mapAsync, end of batch, popErrorScope
 local rafs, rafId, sent, rafTimer, running = {}, 0, 0, nil, false
-local device           -- o objeto do dispositivo atual
-local losers = {}      -- quem resolve device.lost
-local opening          -- {s = sessao abrindo, quem espera}
+local device           -- the current device object
+local losers = {}      -- who resolves device.lost
+local opening          -- {s = session being opened, who waits}
 
 local function post(f) env.post(f) end
 local function new(id) if id then return id end nextId = nextId + 1 return nextId end
@@ -32,7 +32,7 @@ local function arr(t) return R.newarr(t, #t) end
 local function fail(what) R.typeError(what) end
 local function info(o, kind)
   local i = o and objects[o]
-  if not i or kind and i.kind ~= kind then fail("objeto do WebGPU inv\225lido: " .. (kind or "?")) end
+  if not i or kind and i.kind ~= kind then fail("invalid WebGPU object: " .. (kind or "?")) end
   return i
 end
 local function promise(value)
@@ -41,7 +41,7 @@ local function promise(value)
   return p
 end
 
--- ===== bytes: ArrayBuffer e matrizes tipadas <-> string, em blocos (sem elemento a elemento) =====
+-- ===== bytes: ArrayBuffer and typed arrays <-> string, in blocks (no element by element) =====
 local function view(v)
   local h = type(v) == "table" and rawget(v, HOST)
   if not h then return end
@@ -49,13 +49,13 @@ local function view(v)
   elseif h.kind == "TypedArray" then return rawget(h.buf, HOST).b, h.off, h.len, h.ty.size
   elseif h.kind == "DataView" then return h.b, h.off, h.len, 1 end
 end
--- from e n em elementos, como em writeBuffer
+-- from and n in elements, as in writeBuffer
 local function read(v, from, n)
   local b, off, len, size = view(v)
-  if not b then fail("esperava um ArrayBuffer") end
+  if not b then fail("expected an ArrayBuffer") end
   from = from or 0
   n = n or len - from
-  if from < 0 or n < 0 or from + n > len then R.throw("RangeError", "fora do buffer") end
+  if from < 0 or n < 0 or from + n > len then R.throw("RangeError", "out of buffer") end
   local a, z, out = off + from * size + 1, off + (from + n) * size, {}
   for i = a, z, 4096 do out[#out + 1] = char(unpack(b, i, min(z, i + 4095))) end
   return concat(out)
@@ -73,7 +73,7 @@ local function buffer(data, size)
   return out
 end
 
--- ===== descritores: objeto JS -> o que vai no lote =====
+-- ===== descriptors: JS object -> what goes in the batch =====
 local function conv(v, depth)
   if v == nil or v == NULL then return nil end
   local t = type(v)
@@ -81,12 +81,12 @@ local function conv(v, depth)
   local i = objects[v]
   if i then return ref(i.id) end
   if view(v) then return bytes(read(v)) end
-  if (depth or 0) > 12 then fail("descritor fundo demais") end
+  if (depth or 0) > 12 then fail("descriptor nested too deeply") end
   local out = {}
   local mt = getmetatable(v)
   if mt and mt.arr then
     local n = R.G(v, "length")
-    if n > 4096 then fail("lista grande demais") end
+    if n > 4096 then fail("list too long") end
     for k = 0, n - 1 do out[k + 1] = conv(R.G(v, k), (depth or 0) + 1) end
     return G.array(out, n)
   end
@@ -96,7 +96,7 @@ local function conv(v, depth)
   return out
 end
 
--- ===== objetos =====
+-- ===== objects =====
 local protos = {}
 local function proto(kind, methods)
   local p = newobj(R.ObjectProto)
@@ -114,7 +114,7 @@ local function make(kind, i, fields)
   return o, i
 end
 local function push(...) session.push(list(...)) end
--- o mesmo descritor devolve o mesmo objeto: pagina que cria grupo ou vista a cada quadro nao acumula
+-- the same descriptor returns the same object: a page that creates a group or view each frame does not pile them up
 local function once(key, kind, command, ...)
   local found = cache[key]
   if found then return found end
@@ -162,10 +162,10 @@ proto("buffer", {
     local i = info(this, "buffer")
     offset = offset or 0
     size = size or i.size - offset
-    if offset < 0 or size < 0 or offset + size > i.size then R.throw("RangeError", "mapAsync fora do buffer") end
+    if offset < 0 or size < 0 or offset + size > i.size then R.throw("RangeError", "mapAsync out of buffer") end
     local p, res, rej = R.deferred()
     S(this, "mapState", "pending")
-    if mode == 2 then -- escrita: a memoria nasce zerada aqui e vai no unmap
+    if mode == 2 then -- write: memory is born zeroed here and goes out at unmap
       i.map = {offset = offset, size = size, write = true}
       S(this, "mapState", "mapped")
       res()
@@ -184,10 +184,10 @@ proto("buffer", {
   getMappedRange = function(this, offset, size)
     local i = info(this, "buffer")
     local m = i.map
-    if not m then fail("o buffer n\227o est\225 mapeado") end
+    if not m then fail("the buffer is not mapped") end
     offset = offset or m.offset
     size = size or m.offset + m.size - offset
-    if offset < m.offset or size < 0 or offset + size > m.offset + m.size then R.throw("RangeError", "fora do mapeado") end
+    if offset < m.offset or size < 0 or offset + size > m.offset + m.size then R.throw("RangeError", "out of mapped range") end
     local out = buffer(m.data and m.data:sub(offset - m.offset + 1, offset - m.offset + size), size)
     m.ranges = m.ranges or {}
     m.ranges[#m.ranges + 1] = {offset, out}
@@ -221,10 +221,10 @@ proto("buffer", {
   end,
 })
 
--- ----- passes e encoder -----
+-- ----- passes and encoder -----
 local function op(this, ...)
   local i = objects[this]
-  if not i or not i.ops or i.done then fail("passo j\225 encerrado") end
+  if not i or not i.ops or i.done then fail("pass already ended") end
   i.ops[#i.ops + 1] = list(...)
 end
 local function offsets(data, start, length)
@@ -272,7 +272,7 @@ proto("encoder", {
     return (make("compute", {ops = ops}))
   end,
   copyBufferToBuffer = function(this, a, ao, b, bo, size)
-    -- a forma curta: copyBufferToBuffer(origem, destino, tamanho)
+    -- the short form: copyBufferToBuffer(source, destination, size)
     if type(ao) == "table" then op(this, "b2b", buf(a), 0, buf(ao), 0, b or info(a, "buffer").size)
     else op(this, "b2b", buf(a), ao, buf(b), bo, size or info(a, "buffer").size - ao) end
   end,
@@ -288,7 +288,7 @@ proto("encoder", {
   pushDebugGroup = function() end, popDebugGroup = function() end, insertDebugMarker = function() end,
 })
 
--- ----- fila -----
+-- ----- queue -----
 proto("queue", {
   submit = function(_, buffers)
     local out = {}
@@ -304,7 +304,7 @@ proto("queue", {
   end,
   copyExternalImageToTexture = function(_, source, destination)
     local image = objects[get(source, "source")]
-    if not image or image.kind ~= "image" then fail("copyExternalImageToTexture: s\243 de createImageBitmap") end
+    if not image or image.kind ~= "image" then fail("copyExternalImageToTexture: only from createImageBitmap") end
     push("image", conv(destination), bytes(image.data), get(source, "flipY") and true or false)
   end,
   onSubmittedWorkDone = function()
@@ -314,7 +314,7 @@ proto("queue", {
   end,
 })
 
--- ----- pipelines e o resto do dispositivo -----
+-- ----- pipelines and the rest of the device -----
 proto("pipeline", {
   getBindGroupLayout = function(this, index)
     local i = info(this, "pipeline")
@@ -352,10 +352,10 @@ proto("device", {
   createBuffer = function(_, desc)
     local size, usage, mapped = get(desc, "size"), get(desc, "usage"), get(desc, "mappedAtCreation")
     if type(size) ~= "number" or type(usage) ~= "number" or size < 0 or size > LIMITS.maxBufferSize then
-      R.throw("RangeError", "tamanho de buffer inv\225lido")
+      R.throw("RangeError", "invalid buffer size")
     end
     local real = usage
-    if real % 4 >= 2 then real = real - 2 if real % 16 < 8 then real = real + 8 end end -- MAP_WRITE e emulado
+    if real % 4 >= 2 then real = real - 2 if real % 16 < 8 then real = real + 8 end end -- MAP_WRITE is emulated
     local o, i = make("buffer", {size = size, usage = real}, {size = size, usage = usage, mapState = mapped and "mapped" or "unmapped"})
     if mapped then i.map = {offset = 0, size = size, write = true, creation = true} else emitBuffer(i) end
     return o
@@ -380,23 +380,23 @@ proto("device", {
   createRenderPipelineAsync = function(this, desc) return promise(pipeline("rpipe")(this, desc)) end,
   createComputePipelineAsync = function(this, desc) return promise(pipeline("cpipe")(this, desc)) end,
   createCommandEncoder = function() return (make("encoder", {ops = {}})) end,
-  createRenderBundleEncoder = function() fail("render bundles n\227o s\227o suportados no Nexus") end,
-  createQuerySet = function() fail("query sets n\227o s\227o suportados no Nexus") end,
-  importExternalTexture = function() fail("v\237deo como textura n\227o \233 suportado") end,
+  createRenderBundleEncoder = function() fail("render bundles are not supported in Nexus") end,
+  createQuerySet = function() fail("query sets are not supported in Nexus") end,
+  importExternalTexture = function() fail("video as a texture is not supported") end,
   pushErrorScope = function() open[#open + 1] = true end,
   popErrorScope = function()
     local p, res, rej = R.deferred()
-    if not table.remove(open) then rej(R.mkerr("Error", "nenhum error scope")) else scopes[#scopes + 1] = res end
+    if not table.remove(open) then rej(R.mkerr("Error", "no error scope")) else scopes[#scopes + 1] = res end
     return p
   end,
   addEventListener = function(_, kind, f) if kind == "uncapturederror" then listeners[#listeners + 1] = f end end,
   removeEventListener = function(_, _, f) for k, v in ipairs(listeners) do if v == f then table.remove(listeners, k) break end end end,
   destroy = function()
-    if session then session.close() M.lost("destroyed", "o dispositivo foi destru\237do") end
+    if session then session.close() M.lost("destroyed", "the device was destroyed") end
   end,
 })
 
--- tudo o que dependia da sessao morre junto; a pagina pode pedir outro adaptador
+-- everything that depended on the session dies with it; the page may ask for another adapter
 function M.lost(reason, message)
   local lost, r, w, sc = losers, reads, waiting, scopes
   losers, reads, waiting, scopes, open = {}, {}, {}, {}, {}
@@ -424,7 +424,7 @@ local function connect(done)
       if ok then
         session = o.s
         o.s.onlost = function(message) post(function() if session == o.s then M.lost("unknown", message) end end) end
-      else env.log("warn", "WebGPU indispon\237vel: " .. tostring(why)) end
+      else env.log("warn", "WebGPU unavailable: " .. tostring(why)) end
       for _, f in ipairs(o) do f(ok) end
     end)
   end)
@@ -435,11 +435,11 @@ proto("adapter", {
     local p, res, rej = R.deferred()
     local features = get(desc, "requiredFeatures")
     if features and R.G(features, "length") > 0 then
-      rej(R.mkerr("TypeError", "o Nexus n\227o oferece extens\245es do WebGPU"))
+      rej(R.mkerr("TypeError", "Nexus does not offer WebGPU extensions"))
       return p
     end
     connect(function(ok)
-      if not ok then rej(R.mkerr("Error", "a placa n\227o respondeu")) return end
+      if not ok then rej(R.mkerr("Error", "the graphics card did not answer")) return end
       local d = make("device", {})
       local lost, resolve = R.deferred()
       losers[#losers + 1] = resolve
@@ -474,7 +474,7 @@ for name, values in pairs{
   GPUColorWrite = {RED = 1, GREEN = 2, BLUE = 4, ALPHA = 8, ALL = 15},
 } do hidden(global, name, obj(values)) end
 
--- ===== imagens: os bytes do arquivo vao para a placa, que abre =====
+-- ===== images: the file bytes go to the card, which opens them =====
 local function dimensions(s)
   if s:sub(1, 8) == "\137PNG\r\n\26\n" then
     local function n(p) local a, b, c, d = byte(s, p, p + 3) return a * 16777216 + b * 65536 + c * 256 + d end
@@ -497,18 +497,18 @@ local function dimensions(s)
 end
 hidden(global, "createImageBitmap", FN(function(_, source)
   local p, res, rej = R.deferred()
-  local blob = get(source, "b") -- Blob de webapi.lua: os bytes como o fetch entregou
+  local blob = get(source, "b") -- Blob of webapi.lua: the bytes as fetch delivered them
   local data = type(blob) == "string" and (env.raw(blob) or blob)
   local w, h
   if data then w, h = dimensions(data) end
-  if not w then rej(R.mkerr("Error", "createImageBitmap: s\243 PNG, JPEG ou GIF vindos de um Blob")) return p end
+  if not w then rej(R.mkerr("Error", "createImageBitmap: only PNG, JPEG or GIF from a Blob")) return p end
   local o = make("image", {data = data}, {width = w, height = h})
   hidden(o, "close", FN(function() end, "close", 0))
   res(o)
   return p
 end, "createImageBitmap", 1))
 
--- ===== o <canvas> =====
+-- ===== the <canvas> =====
 local function side(n, k, fallback) return tonumber((n.attrs[k] or ""):match("^%d+")) or fallback end
 local function context(n)
   local c
@@ -523,7 +523,7 @@ local function context(n)
   method("unconfigure", function() if canvas and canvas.node == n then canvas.format = nil end end)
   method("getCurrentTexture", function()
     c = canvas
-    if not (c and c.node == n and c.format and session) then fail("o canvas n\227o foi configurado") end
+    if not (c and c.node == n and c.format and session) then fail("the canvas was not configured") end
     local w, h = max(1, side(n, "width", 300)), max(1, side(n, "height", 150))
     if not c.texture or c.w ~= w or c.h ~= h then
       if c.texture then release(c.texture) end
@@ -554,7 +554,7 @@ ext("getContext", function(n)
     return contexts[n]
   end, "getContext", 1)
 end)
--- ===== quadros =====
+-- ===== frames =====
 hidden(global, "requestAnimationFrame", FN(function(_, f)
   rafId = rafId + 1
   rafs[#rafs + 1] = {rafId, f}
@@ -565,7 +565,7 @@ hidden(global, "cancelAnimationFrame", FN(function(_, id)
 end, "cancelAnimationFrame", 1))
 local started = now()
 
--- onde o canvas cai numa tela, em letras: x, y (ja rolado), largura, altura
+-- where the canvas falls on a screen, in letters: x, y (already scrolled), width, height
 local function place(v, pg)
   local b = canvas and canvas.format and env.boxes(pg)[canvas.node]
   if not b then return end
@@ -588,7 +588,7 @@ local function sizes()
   end
   return out
 end
--- as linhas "rows" (ou todas) do quadro nesta tela
+-- the "rows" (or all) of the frame on this screen
 local function paintView(v, pg, rows)
   local x, y, w, h = place(v, pg)
   if not x then return end
@@ -612,8 +612,8 @@ function M.draw(v, pg) if surface.palette then paintView(v, pg) end end
 
 local HEX = "0123456789abcdef"
 local function rgb(c) return floor(c / 65536), floor(c / 256) % 256, c % 256 end
--- com o canvas na tela valem as 16 cores do quadro; o resto da pagina vai para as mais parecidas.
--- devolve o mapa de letra de cor antiga -> nova, ou nil (cores da pagina)
+-- with the canvas on screen the 16 colours of the frame count; the rest of the page goes to the nearest ones.
+-- returns the map of old colour letter -> new, or nil (the page's colours)
 function M.palette(v, pg, strip)
   local pal = surface.palette
   if not (pal and strip and place(v, pg)) then
@@ -624,7 +624,7 @@ function M.palette(v, pg, strip)
     v.dark, v.light = v.gpu.dark, v.gpu.light
     return v.gpu.map
   end
-  env.colors(v, strip) -- v.dark e v.light de novo nas cores da pagina
+  env.colors(v, strip) -- v.dark and v.light again in the page's colours
   for i = 0, 15 do v.t.setPaletteColour(2 ^ i, byte(pal, i * 3 + 1) * 65536 + byte(pal, i * 3 + 2) * 256 + byte(pal, i * 3 + 3)) end
   local map = {}
   for i = 1, 16 do
@@ -641,7 +641,7 @@ function M.palette(v, pg, strip)
   v.dark, v.light, v.repaint = v.gpu.dark, v.gpu.light, true
   return map
 end
--- as cores que o quadro tem de guardar para o resto da pagina: a mais escura e a mais clara
+-- the colours the frame must keep for the rest of the page: the darkest and the lightest
 local function pageColors()
   local pg = env.page()
   local pal = pg and pg.strip and pg.strip.pal
@@ -665,7 +665,7 @@ local function reply(answer)
     for _, v in ipairs(env.views()) do if v.page then pcall(paintView, v, v.page, changed) end end
   end
   post(function()
-    for id, f in pairs(r) do f(answer.reads[id], answer.errors[1] or "a leitura falhou") end
+    for id, f in pairs(r) do f(answer.reads[id], answer.errors[1] or "the read failed") end
     for k, message in ipairs(answer.errors) do
       if k == 1 and s[1] then table.remove(s, 1)(obj{message = R.latin1(message)}) else uncaptured(R.latin1(message)) end
     end
@@ -695,7 +695,7 @@ local function send()
     if not ok then env.log("error", tostring(err)) end
   end)
 end
--- a tela mostra o canvas num tamanho que ainda nao pedimos (rolou, mudou o zoom, outra tela)
+-- the screen shows the canvas at a size we have not asked for yet (scrolled, zoom changed, another screen)
 local function stale()
   if not (canvas and canvas.id) then return false end
   local shape = sizes()
@@ -704,7 +704,7 @@ local function stale()
   for i, s in ipairs(shape) do if surface.sizes[i].w ~= s.w or surface.sizes[i].h ~= s.h then return true end end
   return false
 end
--- chamada depois de cada rodada de scripts: manda o que se acumulou e marca o proximo quadro
+-- called after each round of scripts: sends what piled up and marks the next frame
 function M.pump()
   if running then return end
   if session and not session.busy() and (#session.cmds > 0 or canvas and canvas.drawn or stale()) then send() end
@@ -731,7 +731,7 @@ local function frame()
   if session and (#session.cmds > 0 or canvas and canvas.drawn) then send() end
 end
 
--- ===== entrada =====
+-- ===== input =====
 local NAMED = {up = {"ArrowUp", "ArrowUp", 38}, down = {"ArrowDown", "ArrowDown", 40}, left = {"ArrowLeft", "ArrowLeft", 37},
   right = {"ArrowRight", "ArrowRight", 39}, space = {" ", "Space", 32}, enter = {"Enter", "Enter", 13}, tab = {"Tab", "Tab", 9},
   backspace = {"Backspace", "Backspace", 8}, leftShift = {"Shift", "ShiftLeft", 16}, rightShift = {"Shift", "ShiftRight", 16},
@@ -745,7 +745,7 @@ local function fire(n, type_, fields)
   for k, v in pairs(fields) do init[k] = v end
   D.fire(n, type_, init)
 end
--- teclas e toque na pagina com canvas; true: era dela
+-- keys and touch on the page with a canvas; true: it was theirs
 function M.input(e)
   if not (canvas and canvas.format) then return false end
   if e[1] == "char" then return true end
@@ -761,14 +761,14 @@ function M.input(e)
   end)
   return true
 end
--- toque na tela v: x, y em letras dela
+-- touch on screen v: x, y in its letters
 function M.click(v, x, y)
   local pg = v.page
   local cx, cy, w, h = place(v, pg)
   if not cx or x < cx or x >= cx + w or y < cy or y >= cy + h then return false end
   local n = canvas.node
   local b = env.boxes(pg)[n]
-  -- o meio da letra, na mesma proporcao dentro da caixa (CSS px)
+  -- the middle of the letter, in the same proportion inside the box (CSS px)
   local ox, oy = (x - cx + 0.5) / w * b[3], (y - cy + 0.5) / h * b[4]
   local top = b[2] + oy
   local at = {clientX = b[1] + ox, clientY = top - v.scroll * 12 / pg.zoom, pageX = b[1] + ox, pageY = top, offsetX = ox, offsetY = oy,

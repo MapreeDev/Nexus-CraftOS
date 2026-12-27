@@ -1,5 +1,5 @@
--- fetch: um pedido de script (fetch, XHR, <script>) com cookies, redirecionamentos e CORS
--- data = sitedata; resolve(base, href); HEAD = cabecalhos do proprio navegador
+-- fetch: a script request (fetch, XHR, <script>) with cookies, redirects and CORS
+-- data = sitedata; resolve(base, href); HEAD = the browser's own headers
 local data, resolve, HEAD = ...
 local MAX_HOPS = 20
 local SAFE = {["cache-control"] = true, ["content-language"] = true, ["content-length"] = true, ["content-type"] = true,
@@ -11,8 +11,8 @@ local function words(s, pattern)
   return out
 end
 
--- req = {url, method, body, headers, cred}; sem cred e um <script>: sem CORS, com os cookies do destino
--- send(url, method, headers, body, on(code, texto, tipo, cabecalhos, computer), prepare(computer, headers)); done(code, texto, tipo, url final, cabecalhos)
+-- req = {url, method, body, headers, cred}; without cred it is a <script>: no CORS, with the target's cookies
+-- send(url, method, headers, body, on(code, text, kind, headers, computer), prepare(computer, headers)); done(code, text, kind, final url, headers)
 return function(page, req, send, done)
   local url, method, body, user = req.url, req.method or "GET", req.body, {}
   for k, v in pairs(req.headers or {}) do user[k] = v end
@@ -69,7 +69,7 @@ return function(page, req, send, done)
       end, with and prepare or nil)
     end
     if not cross then return go() end
-    -- preflight: so o que um formulario ja faria vai sem o servidor de la aceitar antes
+    -- preflight: only what a form would already send goes without the remote server accepting it first
     local custom = {}
     for k, v in pairs(user) do
       local n = k:lower()

@@ -49,7 +49,7 @@ const fs = { Stats, Dirent, promises: {}, existsSync: p => native.exists(p) };
 for (const name of Object.keys(sync)) {
   const run = sync[name];
   fs[name + 'Sync'] = run;
-  // a resposta chega depois, como E/S de verdade
+  // the reply arrives later, as real I/O does
   fs[name] = (...args) => {
     const cb = args.pop();
     if (typeof cb !== 'function') throw new TypeError('The "cb" argument must be of type function');

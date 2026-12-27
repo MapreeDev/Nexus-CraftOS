@@ -1,11 +1,11 @@
--- Nexus: navegador para CraftOS
--- uso: nexus [site ou busca]      Ctrl+T sai
+-- Nexus: browser for CraftOS
+-- usage: nexus [site or search]      Ctrl+T exits
 local args = {...}
 NEXUS_DIR = "/" .. fs.combine(fs.getDir(shell.getRunningProgram()), "nexus") -- here or on a disk
 local t = assert(loadfile(NEXUS_DIR .. "/i18n.lua", nil, _ENV))(NEXUS_DIR).t
 local INSTALL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/install.lua"
 
--- roda o instalador publicado; ele baixa tudo antes de gravar
+-- runs the published installer; it downloads everything before writing
 local function update()
   print(t("launcher.updating"))
   local r, err = http.get(INSTALL)
@@ -21,9 +21,9 @@ while tries < 5 do
   if not f then printError(err) return end
   local ok, e = pcall(f, table.unpack(args))
   if e == "Terminated" or ok and e ~= "update" and e ~= "reopen" then return end
-  if e == "reopen" then -- ja atualizado: so abrir de novo
+  if e == "reopen" then -- already updated: just open again
     args = {}
-  elseif ok then -- botao "Atualizar" da pagina inicial
+  elseif ok then -- "Update" button of the home page
     args = {}
     local done, why = pcall(update)
     if why == "Terminated" then return end

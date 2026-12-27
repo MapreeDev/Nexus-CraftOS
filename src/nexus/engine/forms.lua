@@ -1,7 +1,8 @@
--- forms: campos de formulario. O motor pinta a caixa; aqui vao o conteudo, o foco e o envio.
--- O estado fica no proprio no do HTML, entao sobrevive a rolagem, redesenho e voltar.
--- env: views(), redraw(v), bars(), status(s), url(), go(url, post), enter(texto da barra)
+-- forms: form fields. The engine paints the box; here go the content, the focus and the submit.
+-- The state lives in the HTML node itself, so it survives scrolling, redrawing and going back.
+-- env: views(), redraw(v), bars(), status(s), url(), go(url, post), enter(address bar text)
 local W, env = ...
+local t = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))(NEXUS_DIR or "/nexus").t
 local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 local HEX, ACCENT, GREY, PANEL = "0123456789abcdef", 0xFF9233, 0x808080, 0x383838
 local BOX = {checkbox = true, radio = true}
@@ -11,12 +12,12 @@ local NOTEXT = {checkbox = true, radio = true, submit = true, image = true, butt
 
 local F = {}
 local root, list, ids = nil, {}, {}
-local focus, open, hi          -- campo com foco; select aberto e a opcao marcada
+local focus, open, hi          -- field with focus; open select and the chosen option
 local shift, ctrl, warned = false, false, false
-local bar                      -- barra de endereco aberta: um campo como os outros, fora da pagina
-local keyed = false            -- o foco veio do teclado (:focus-visible)
+local bar                      -- address bar open: a field like the others, outside the page
+local keyed = false            -- focus came from the keyboard (:focus-visible)
 
--- ===== o que cada campo vale =====
+-- ===== what each field is worth =====
 local function kind(n)
   if n.tag == "input" then return (n.attrs.type or "text"):lower() end
   if n.tag == "button" then
@@ -54,7 +55,7 @@ local function options(n)
   walk(n)
   return out
 end
--- opcoes do select, a posicao marcada e a opcao marcada
+-- options of the select, the marked position and the marked option
 local function chosen(n)
   local opts, i = options(n), n.sel
   if not i then
@@ -65,7 +66,7 @@ local function chosen(n)
 end
 local function span(n) return num(n, "min", 0), num(n, "max", 100), num(n, "step", 1) end
 
--- again: o script mexeu na arvore; relê os campos sem perder o foco
+-- again: the script changed the tree; reads the fields again without losing the focus
 function F.page(r, again)
   if r == root and not again then return end
   if r ~= root then focus, open = nil, nil end
@@ -88,10 +89,10 @@ function F.page(r, again)
   for _, n in ipairs(list) do if n.attrs.form then n.ff = ids[n.attrs.form] end end
 end
 
--- ===== desenho =====
+-- ===== drawing =====
 local function lum(c) return 0.3 * floor(c / 65536) + 0.59 * (floor(c / 256) % 256) + 0.11 * (c % 256) end
 local function rgb(c) return c and floor(c[1] * 255 + 0.5) * 65536 + floor(c[2] * 255 + 0.5) * 256 + floor(c[3] * 255 + 0.5) end
--- cor da paleta mais proxima de c; com "on", que ainda se leia sobre ela
+-- palette colour closest to c; with "on", still readable over it
 local function near(pal, c, on)
   local best, bd = 1, nil
   for i, p in ipairs(pal) do
@@ -103,7 +104,7 @@ local function near(pal, c, on)
   return HEX:sub(best, best), pal[best]
 end
 local function pad(s, n) s = s:sub(1, max(0, n)) return s .. (" "):rep(n - #s) end
--- quebra o texto em linhas de ate w letras: {from = letras antes, len = tamanho}
+-- breaks the text into lines of up to w letters: {from = letters before, len = size}
 local function wrap(v, w)
   local out, from = {}, 0
   for part in (v .. "\n"):gmatch("([^\n]*)\n") do
@@ -124,22 +125,22 @@ local function lineOf(lines, cur)
   return 1
 end
 
--- quanto o texto anda para o cursor aparecer em w letras
+-- how far the text moves so the cursor shows in w letters
 local function scrolled(n, cur, w) return max(cur - w + 1, min(n.hs or 0, cur)) end
--- linhas {texto, fg, bg} que cobrem a caixa c; devolve tambem onde fica o cursor
+-- {text, fg, bg} lines that cover box c; also returns where the cursor is
 local function cells(c, pal)
   local n, s = c.n, c.s
   local k, w, h = kind(n), c.x2 - c.x1 + 1, c.y2 - c.y1 + 1
   local bg, back = near(pal, c.under)
   local on = focus == n
-  local ours = on and not n.own -- o site nao estiliza o :focus: vai a nossa cor
+  local ours = on and not n.own -- the site does not style :focus: our colour goes
   if ours and (BOX[k] or k == "range") then bg, back = near(pal, ACCENT) end
   local function ink(col) return (near(pal, col, back)) end
   local fg = ink(n.off and GREY or rgb(s.color))
   local edge = w >= 3 and not BOX[k] and k ~= "range" and (ours and ink(ACCENT) or (s.b4 > 0 or s.b1 > 0) and near(pal, rgb(s.bc4 or s.bc1)))
   local inner, left = edge and w - 2 or w, edge and 1 or 0
-  local ring = edge and h >= 3 and (ours or s.b1 > 0) -- cabe a borda de cima e a de baixo
-  -- recuo do site (padding-left), se sobrar espaco para o texto
+  local ring = edge and h >= 3 and (ours or s.b1 > 0) -- room for the top and bottom border
+  -- the site's indent (padding-left), if there is room left for the text
   local gap = isText(n) and type(s.p4) == "number" and max(0, floor(s.p4 * c.zoom / 8) - left) or 0
   if inner - gap < 10 then gap = 0 end
   inner, left = inner - gap, left + gap
@@ -178,11 +179,11 @@ local function cells(c, pal)
     local p = floor((tonumber(value(n)) - lo) / max(1e-9, up - lo) * (w - 1) + 0.5)
     p = max(0, min(w - 1, p))
     text[mid] = ("\140"):rep(p) .. "\7" .. ("\140"):rep(w - 1 - p)
-  elseif k == "file" then text[mid], fg = "Arquivo...", ink(GREY) end
+  elseif k == "file" then text[mid], fg = t("forms.file_button"), ink(GREY) end
   local rows = {}
   for r = 0, h - 1 do
     local t, f, b = (" "):rep(gap) .. pad(text[r] or "", inner), fg:rep(inner + gap), bg:rep(inner + gap)
-    -- \149 e a metade esquerda da letra: barra fina dos dois lados
+    -- \149 is the left half of the letter: thin bar on both sides
     if ring and not text[r] and (r == 0 or r == h - 1) then
       if r == 0 then t, f, b = "\151" .. ("\131"):rep(w - 2) .. "\148", edge:rep(w - 1) .. bg, bg:rep(w - 1) .. edge
       else t, f, b = "\138" .. ("\143"):rep(w - 2) .. "\133", bg:rep(w), edge:rep(w) end
@@ -191,7 +192,7 @@ local function cells(c, pal)
   end
   return rows, caret
 end
--- botao ja vem pintado; so muda a cor quando tem o foco ou esta desligado
+-- the button comes already painted; the colour changes only with focus or when disabled
 local function pushed(c, st, pal)
   local rows = {}
   for r = 0, c.y2 - c.y1 do
@@ -210,7 +211,7 @@ local function pushed(c, st, pal)
 end
 local function sideOf(v) return max(0, floor((v.w - v.page.w) / 2)) end
 local function one(v, st, c)
-  if c.ghost then return end -- opacity:0: o site desenha o dele, o toque continua valendo
+  if c.ghost then return end -- opacity:0: the site draws its own, the touch still counts
   local rows, caret
   if PUSH[kind(c.n)] then rows = pushed(c, st, st.pal) else rows, caret = cells(c, st.pal) end
   local side = sideOf(v)
@@ -265,7 +266,7 @@ function F.draw(v)
   local st = v.page and v.strip
   if st then
     for _, c in ipairs(st.ctls) do one(v, st, c) end
-    -- link focado pelo teclado sem :focus no site: a nossa cor
+    -- link focused by the keyboard without :focus on the site: our colour
     local n = focus
     if n and n.tag == "a" and keyed and not n.own then
       local side = sideOf(v)
@@ -285,7 +286,7 @@ function F.draw(v)
   F.caret(v)
 end
 local function redraw() for _, v in ipairs(env.views()) do pcall(env.redraw, v) end end
--- redesenha so o campo (e o que estiver por cima dele)
+-- redraws only the field (and whatever is over it)
 local function update(n)
   if n == bar then return env.bars() end
   if env.state and env.state() then return redraw() end
@@ -302,7 +303,7 @@ local function update(n)
   end
 end
 
--- ===== foco =====
+-- ===== focus =====
 local function locate(fr, n, y, seen)
   for _, k in ipairs(fr.kids) do
     local b = k.f.b
@@ -364,9 +365,9 @@ local function move(dir)
   return true
 end
 
--- ===== envio =====
+-- ===== submit =====
 local function utf8(s) return (s:gsub("[\128-\255]", function(c) local b = c:byte() return string.char(192 + floor(b / 64), 128 + b % 64) end)) end
--- corpo do envio; multipart devolve {body, type} (sem conteudo de arquivo)
+-- body of the submit; multipart returns {body, type} (without file content)
 local function payload(form, button, multipart)
   local out = {}
   local boundary = multipart and "----nexus" .. os.epoch("utc") .. math.random(1, 1e9)
@@ -415,11 +416,11 @@ local function missing(form)
     end
   end
 end
--- scripted: form.submit()/requestSubmit() do script: o evento ja foi (ou nao existe), sem validar e sem botao
+-- scripted: form.submit()/requestSubmit() from the script: the event already went (or does not exist), without validating or a button
 local function submit(n, scripted)
   local form = n.ff
   if form and not scripted and not emit(form, "submit") then return end
-  if not form then if env.scripted and env.scripted() then return end return warn("Este campo precisa de JavaScript") end
+  if not form then if env.scripted and env.scripted() then return end return warn(t("forms.field_needs_js")) end
   local button = SEND[kind(n)] and n
   if not button and not scripted then
     for _, q in ipairs(list) do if q.ff == form and SEND[kind(q)] then button = q break end end
@@ -429,7 +430,7 @@ local function submit(n, scripted)
     local bad = missing(form)
     if bad then
       setFocus(bad)
-      return warn("Preencha o campo " .. (bad.attrs.placeholder or bad.attrs["aria-label"] or bad.attrs.name or ""))
+      return warn(t("forms.fill_field", {name = bad.attrs.placeholder or bad.attrs["aria-label"] or bad.attrs.name or ""}))
     end
   end
   local a = button or {attrs = {}}
@@ -437,13 +438,13 @@ local function submit(n, scripted)
   local method = (a.attrs.formmethod or form.attrs.method or "get"):lower()
   if method == "dialog" then return end
   local u = action:match("^%s*$") and env.url():gsub("#.*", "") or W.resolve(env.base(), action)
-  if not u or not u:match("^https?://") then return warn("Este formul\225rio precisa de JavaScript") end
+  if not u or not u:match("^https?://") then return warn(t("forms.form_needs_js")) end
   local data = payload(form, button, method == "post" and (a.attrs.formenctype or form.attrs.enctype or ""):lower() == "multipart/form-data")
   setFocus(nil)
   if method == "post" then env.go(u, data) else env.go(u:gsub("%?.*$", "") .. "?" .. data) end
 end
 
--- ===== uso =====
+-- ===== use =====
 local function check(n)
   if kind(n) == "radio" then
     for _, q in ipairs(list) do
@@ -461,7 +462,7 @@ local function openSelect(n)
   open, hi = n, i or 1
   redraw()
 end
--- col, row, w: toque dentro da caixa e largura dela (sem eles: label ou teclado)
+-- col, row, w: touch inside the box and its width (without them: label or keyboard)
 local function activate(n, col, row, w)
   if n.off then return end
   local k, had = kind(n), focus == n
@@ -469,7 +470,7 @@ local function activate(n, col, row, w)
   elseif k == "reset" then
     for _, q in ipairs(list) do if q.ff == n.ff then q.val, q.on, q.sel, q.cur = nil, nil, nil, nil end end
     setFocus(nil) redraw()
-  elseif k == "file" then warn("O Nexus n\227o envia arquivos")
+  elseif k == "file" then warn(t("forms.no_file_upload"))
   elseif BOX[k] then setFocus(n) check(n)
   elseif k == "select" then setFocus(n) openSelect(n)
   else
@@ -489,7 +490,7 @@ local function activate(n, col, row, w)
     update(n)
   end
 end
--- toque na pagina (x, y da tela); true = o formulario usou
+-- touch on the page (x, y on screen); true = the form used it
 function F.click(v, x, y, drawn)
   if open then
     local p, n = v.pop, open
@@ -566,14 +567,14 @@ local function edit(n, key)
   if n ~= bar and value(n) ~= v then n.dirty = true emit(n, "input") end
   return true
 end
--- barra: ao abrir com o endereco, ele vem selecionado (digitar substitui, seta mantem)
+-- bar: when opened with the address, it comes selected (typing replaces, arrow keeps)
 function F.open(text, all)
   setFocus(nil)
   bar = {tag = "input", attrs = {}, val = text, cur = #text, all = all and text ~= ""}
   env.bars()
 end
 function F.close() if bar then bar = nil env.bars() end end
--- escreve o texto da barra por cima da linha 1, a partir da coluna x
+-- writes the bar text over line 1, from column x
 function F.drawBar(v, x, w, fg, bg)
   if not bar then return end
   local hs = bar.all and 0 or scrolled(bar, bar.cur, w)
@@ -585,7 +586,7 @@ function F.drawBar(v, x, w, fg, bg)
   v.t.blit(pad(t, w), f, b)
   v.barCaret = {x + min(bar.cur - hs, w - 1), 1, HEX:find(fg, 1, true)}
 end
--- toque na barra: abre com o endereco atual ou posiciona o cursor
+-- touch on the bar: opens with the current address or places the cursor
 function F.clickBar(v, x, address)
   if not bar then return F.open(address, true) end
   bar.cur, bar.all = max(0, min(#bar.val, v.barHs + x - v.barX)), false
@@ -648,10 +649,10 @@ local function press(key)
     update(n)
     return true
   end
-  -- com foco, voltar de pagina sem querer perderia o que foi digitado
+  -- with focus, going back from the page by mistake would lose what was typed
   return key == keys.left or key == keys.right or key == keys.backspace
 end
--- eventos do teclado (e a roda sobre a lista aberta); true = o formulario usou
+-- keyboard events (and the wheel over the open list); true = the form used it
 function F.event(e)
   local k, a = e[1], e[2]
   if k == "key" or k == "key_up" then

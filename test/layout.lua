@@ -1,3 +1,4 @@
+dofile("test/env.lua")
 colors={} 
 local d=os.getenv("ENG") or "src/nexus/engine"
 local E=assert(loadfile(d.."/init.lua"))(d)

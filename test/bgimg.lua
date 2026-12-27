@@ -1,4 +1,5 @@
 -- fundo por imagem: background: url() vira pedido de imagem no lugar e tamanho certos
+dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 local function run(css, w, h)

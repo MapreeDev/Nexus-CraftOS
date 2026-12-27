@@ -34,7 +34,7 @@ function shot(t,name) name="test/out/"..name local f=real(name..".bin","wb") f:w
   os.execute("python3 -I test/png.py "..name..".bin "..name..".png 0 999") end
 
 http.request=function(o) local r=http.get(o) if r and r.getResponseCode()<400 then q("http_success",o.url,r) else q("http_failure",o.url,"erro") end return true end
-settings={get=function(_,d) return d end}
+settings={get=function(k,d) if k=="nexus.lang" then return "pt" end return d end}
 PLAT=1
 fs=fs or {open=function() return {write=function(s) NOTES=s end,close=function() end} end}
 
@@ -89,6 +89,6 @@ end
 function row(t,y) return t.rows[y] and t.rows[y][1] or "" end
 function open_app(tvurl,arg)
   local f=io.open("src/nexus/web.lua","rb") local src=f:read("*a") f:close()
-  settings.get=function() return tvurl end
+  settings.get=function(k) if k=="nexus.lang" then return "pt" end return tvurl end
   assert(load(src,"@web.lua"))(arg)
 end

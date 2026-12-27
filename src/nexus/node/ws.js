@@ -1,5 +1,5 @@
 'use strict';
-// o formato do pacote ws (MIT, https://github.com/websockets/ws) sobre o WebSocket padrao e net.lua
+// the shape of the ws package (MIT, https://github.com/websockets/ws) over the standard WebSocket and net.lua
 const EventEmitter = require('events');
 const { Buffer } = require('buffer');
 const http = require('http');
@@ -7,7 +7,7 @@ const Standard = globalThis.WebSocket;
 
 const payload = data => Buffer.from(data);
 
-// cliente: mesma conexao, eventos no formato do Node
+// client: same connection, events in Node's shape
 class WebSocket extends EventEmitter {
   constructor(url, protocols) {
     super();
@@ -26,7 +26,7 @@ class WebSocket extends EventEmitter {
     this._deliver(() => this._push(binary ? payload(data) : String(data), binary), cb);
   }
   _push(data) { this._ws.send(data); }
-  // como no ws: so lanca se ainda conectando; fechando ou fechado, o erro vai para o callback
+  // as in ws: throws only if still connecting; when closing or closed, the error goes to the callback
   _deliver(push, cb) {
     const state = this.readyState;
     if (state === 0) throw new Error('WebSocket is not open: readyState 0');
@@ -40,7 +40,7 @@ class WebSocket extends EventEmitter {
   terminate() { this._ws.close(); }
 }
 
-// lado do servidor: a conexao ja vem aberta
+// server side: the connection already comes open
 class Peer extends WebSocket {
   constructor() {
     super(null);
@@ -49,7 +49,7 @@ class Peer extends WebSocket {
   }
   get readyState() { return this._state; }
   _push(data, binary) {
-    if (!this._conn.send(data, binary)) throw new Error('mensagem grande demais ou fila de envio cheia');
+    if (!this._conn.send(data, binary)) throw new Error('message too big or send queue full');
   }
   terminate() {
     this._state = 2;

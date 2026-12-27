@@ -72,7 +72,7 @@ for _, mod in ipairs{true, false} do
   local early = c.net.connect("ws://zap.local/", {}, {open = function() heard[#heard + 1] = "abriu" end})
   early:close() -- antes de o nome ser resolvido
   after(W, 2000)
-  S.eq(table.concat(heard, ","), "o nome nada.local nao existe na rede do jogo", how .. "websocket sem nome")
+  S.eq(table.concat(heard, ","), "o nome nada.local n\227o existe na rede do jogo", how .. "websocket sem nome")
 
   -- o nome muda de dono: dentro do prazo do cache a resposta guardada e conferida quando o destino recusa
   S.eq(get(W, c, "http://zap.local/c"), "quatro/c", how .. "antes")

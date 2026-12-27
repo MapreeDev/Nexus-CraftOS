@@ -1,8 +1,8 @@
--- svg: desenho vetorial -> pontos, ja no tamanho da tela
+-- svg: vector drawing -> points, already at screen size
 local V, D = ...
 local M = {}
 local floor, max, min, abs, cos, sin, rad = math.floor, math.max, math.min, math.abs, math.cos, math.sin, math.rad
-local function mul(a, b) -- a depois de b
+local function mul(a, b) -- a after b
   return {a[1] * b[1] + a[3] * b[2], a[2] * b[1] + a[4] * b[2], a[1] * b[3] + a[3] * b[4], a[2] * b[3] + a[4] * b[4],
     a[1] * b[5] + a[3] * b[6] + a[5], a[2] * b[5] + a[4] * b[6] + a[6]}
 end
@@ -25,7 +25,7 @@ local function transform(s)
   return m
 end
 local ARG = {M = 2, L = 2, H = 1, V = 1, C = 6, S = 4, Q = 4, T = 2, A = 7, Z = 0}
--- d -> lista de poligonos {x1,y1,x2,y2,..., closed=} em unidades do desenho
+-- d -> list of polygons {x1,y1,x2,y2,..., closed=} in drawing units
 local function flatten(d, step)
   local polys, cur = {}, nil
   local x, y, sx, sy, cx, cy = 0, 0, 0, 0, nil, nil
@@ -118,23 +118,23 @@ local function flatten(d, step)
   end
   return polys
 end
--- icones que todo site usa: reconhecidos pela geometria (contorno perto das linhas do modelo, e o modelo todo coberto)
--- e desenhados ponto a ponto. Linhas em 0..1 da caixa do desenho.
+-- icons every site uses: recognised by their geometry (outline near the model's lines, and the whole model covered),
+-- and drawn point by point. Lines in 0..1 of the drawing's box.
 local function ringAt(c, r) local t = {} for i = 0, 16 do t[#t + 1] = c + r * cos(i * math.pi / 8) t[#t + 1] = c + r * sin(i * math.pi / 8) end return t end
--- leva as linhas para a caixa 0..1 delas
+-- brings the lines to its own 0..1 box
 local function unit(lines)
   local x1, x2, y1, y2 = 1e9, -1e9, 1e9, -1e9
   for _, l in ipairs(lines) do for i = 1, #l, 2 do x1, x2, y1, y2 = min(x1, l[i]), max(x2, l[i]), min(y1, l[i + 1]), max(y2, l[i + 1]) end end
   for _, l in ipairs(lines) do for i = 1, #l, 2 do l[i], l[i + 1] = (l[i] - x1) / (x2 - x1), (l[i + 1] - y1) / (y2 - y1) end end
   return lines
 end
--- o mesmo para o contorno de um path
+-- the same for the outline of a path
 local function outline(d)
   local lines = flatten(d, 2)
   for _, p in ipairs(lines) do if p.closed then p[#p + 1], p[#p + 2] = p[1], p[2] end end
   return unit(lines)
 end
--- as tres orbitas e o nucleo do atomo
+-- the three orbits and the nucleus of the atom
 local function atom()
   local lines = {}
   for k = 0, 3 do
@@ -163,7 +163,7 @@ local ICONS = {
   {"arrow-up", {{.5, 0, .5, 1}, {0, .5, .5, 0, 1, .5}}, {".#./###/.#./.#.", "..#../.###./#.#.#/..#../..#.."}},
   {"arrow-up-right", {{0, 1, 1, 0}, {0, 0, 1, 0, 1, 1}}, {"####/..##/.#.#/#...", "#####/...##/..#.#/.#..#/#...."}},
   {"search", {ringAt(.43, .43), {.74, .74, 1, 1}}, {"###./#.#./###./...#", ".##../#..#./#..#./.##../....#", ".###../#...#./#...#./#...#./.###../.....#"}},
-  -- detalhe mais fino que um ponto: sem desenho proprio viram um bloco
+  -- detail finer than a point: without its own drawing they become a block
   {"instagram", {{0, 0, 1, 0, 1, 1, 0, 1, 0, 0}, ringAt(.5, .22), {.775, .225, .785, .225}}, {"###/#.#/###", "####/#.##/#..#/####", "#####/#..##/#.#.#/#...#/#####",
     "######/#...##/#.##.#/#.##.#/#....#/######", ".######./#....#.#/#..##..#/#.#..#.#/#.#..#.#/#..##..#/#......#/.######."}},
   {"moon", outline("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"), {"##./#../###", ".##./##../##.#/.##.", ".##../##.../##.../###.#/.###.",
@@ -193,7 +193,7 @@ local function sample(segs, step, out)
   end
   return out
 end
--- segs: contorno em pontos, {x1,y1,x2,y2,...}; devolve o desenho proprio e a caixa dele, ou nil
+-- segs: outline in points, {x1,y1,x2,y2,...}; returns its own drawing and its box, or nil
 local function known(segs, tw, th)
   local x1, x2, y1, y2 = 1e9, -1e9, 1e9, -1e9
   for i = 1, #segs, 2 do x1, x2, y1, y2 = min(x1, segs[i]), max(x2, segs[i]), min(y1, segs[i + 1]), max(y2, segs[i + 1]) end
@@ -201,7 +201,7 @@ local function known(segs, tw, th)
   local m = max(w, h)
   if m < 1.5 or h < 0.5 then return nil end
   local ink = sample(segs, m / 20, {})
-  if #ink > 1600 then return nil end -- desenho cheio de detalhe: nao e icone simples
+  if #ink > 1600 then return nil end -- drawing full of detail: not a simple icon
   for _, ic in ipairs(ICONS) do
     local r = w / h
     if not ic[4] and r > 0.7 and r < 1.45 or ic[4] and r > ic[4] * 0.6 and r < ic[4] * 1.6 then
@@ -219,9 +219,9 @@ local function known(segs, tw, th)
         local pick
         for _, v in ipairs(ic[3]) do
           local gw, gh = v:find("/") - 1, select(2, v:gsub("/", "")) + 1
-          -- os tres riscos pedem 5 pontos: numa caixa de 4 sobra um, desenho mais alto que ela
+          -- the three strokes need 5 points: in a box of 4 one is left over, a drawing taller than it
           local fits = gh <= th or ic[1] == "menu" and th == 4 and gh == 5
-          -- em desenho maior, um desenho proprio menor que ele encolheria o icone
+          -- in a bigger drawing, a smaller own drawing would shrink the icon
           local big = tw > 8 or th > 8
           if gw <= tw and fits and (not big or gw >= w - 0.5) and (not pick or gw <= w + 2.1 and gh <= h + 3) then pick = {v, gw, gh} end
         end
@@ -231,7 +231,7 @@ local function known(segs, tw, th)
     end
   end
 end
--- o elemento com aquele id: nome, atributos e miolo
+-- the element with that id: name, attributes and content
 local function find(s, id)
   local at = s:find("%sid=[\"']" .. id:gsub("%p", "%%%0") .. "[\"']")
   if not at then return nil end
@@ -249,7 +249,7 @@ local function find(s, id)
     p = j + 1
   end
 end
--- <use href="#id"> do proprio desenho vira o que ele aponta (symbol com viewBox: escala para o tamanho do use)
+-- <use href="#id"> of the drawing itself becomes what it points to (symbol with viewBox: scales to the use size)
 local function expand(s)
   if not s:find("<use", 1, true) then return s end
   local n = 0
@@ -277,7 +277,7 @@ local function expand(s)
     return "<g" .. keep .. ' transform="' .. own .. " " .. move .. '">' .. inner .. "</g>"
   end))
 end
--- o arquivo que um <use href="sprite.svg#id"> cita, se o desenho depende de outro
+-- the file that a <use href="sprite.svg#id"> cites, if the drawing depends on another
 local EXTERNAL = "href%s*=%s*[\"']([^\"'#]+)#([^\"']+)[\"']"
 function M.external(s)
   for attrs in s:gmatch("<use([^>]*)>") do
@@ -285,7 +285,7 @@ function M.external(s)
     if file then return file end
   end
 end
--- poe no proprio desenho o que ele usa da folha (e os degrades dela)
+-- puts into the drawing itself what it uses from the sheet (and its gradients)
 function M.sprite(s, sheet)
   local want, defs = M.external(s), {}
   s = s:gsub("<use([^>]*)>", function(attrs)
@@ -303,7 +303,7 @@ end
 local SKIP = {defs = true, clippath = true, mask = true, symbol = true, lineargradient = true, radialgradient = true, pattern = true, filter = true, style = true, title = true, desc = true, metadata = true, marker = true, text = true}
 local PROPS = {"fill", "stroke", "stroke-width", "fill-rule", "opacity", "fill-opacity", "stroke-opacity", "display", "stroke-dasharray", "stroke-dashoffset"}
 
--- corta as linhas quebradas nos tracos do tracejado (dash e off em pontos; y vem em linhas, SS por ponto)
+-- cuts the broken lines into the dashes of the dash pattern (dash and off in points; y comes in rows, SS per point)
 local function dashed(pts, dash, off, SS)
   local total = 0
   for _, d in ipairs(dash) do total = total + d end
@@ -334,16 +334,16 @@ local function dashed(pts, dash, off, SS)
   return out
 end
 
--- s: texto do svg; cw,ch: tamanho em px; tw,th: tamanho em pontos; color: cor atual
+-- s: svg text; cw,ch: size in px; tw,th: size in points; color: current colour
 function M.draw(s, cw, ch, tw, th, color, tick)
   tick = tick or function() end
-  if #s > 400000 or tw < 1 or th < 1 then return nil, "SVG grande demais" end
+  if #s > 400000 or tw < 1 or th < 1 then return nil, "SVG too big" end
   s = expand((s:gsub("<!%-%-.-%-%->", "")))
   local head = s:match("<svg([^>]*)>") or ""
   local at0 = D.attributes("<" .. head, function(x) return x end)
   local vb = nums(at0.viewbox or "")
   if #vb < 4 then vb = {0, 0, tonumber((at0.width or ""):match("^[%d%.]+")) or cw, tonumber((at0.height or ""):match("^[%d%.]+")) or ch} end
-  if vb[3] <= 0 or vb[4] <= 0 then return nil, "SVG vazio" end
+  if vb[3] <= 0 or vb[4] <= 0 then return nil, "empty SVG" end
   local kx, ky = cw / vb[3], ch / vb[4]
   local ox, oy = 0, 0
   if at0.preserveaspectratio ~= "none" then
@@ -351,12 +351,12 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     ox, oy = (cw - vb[3] * k) / 2, (ch - vb[4] * k) / 2
     kx, ky = k, k
   end
-  local SS = th <= 60 and 4 or 2 -- linhas por ponto
+  local SS = th <= 60 and 4 or 2 -- lines per point
   local fx, fy = tw / cw, th / ch
   local base = {kx * fx, 0, 0, ky * fy * SS, (ox - vb[1] * kx) * fx, (oy - vb[2] * ky) * fy * SS}
   local R, G, B, A = {}, {}, {}, {}
   for i = 1, tw * th do R[i], G[i], B[i], A[i] = 0, 0, 0, 0 end
-  -- cores de degrade: media das paradas
+  -- gradient colours: average of the stops
   local grads, cls, href = {}, {}, {}
   local function same(x) return x end
   local heirs = {}
@@ -392,7 +392,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     if not c or c[4] * op <= 0.01 then return nil end
     return c, c[4] * op
   end
-  -- preenche arestas {x1,y1,x2,y2 (y1<y2), dir}
+  -- fills edges {x1,y1,x2,y2 (y1<y2), dir}
   local function fill(edges, c, op, evenodd, cut)
     if #edges == 0 then return end
     local y0, y1 = 1e9, -1e9
@@ -449,8 +449,8 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     end
   end
   local small = tw <= 12 and th <= 12
-  local list = {} -- formas ja em pontos, pintadas depois que o desenho todo foi visto
-  local cx, cy -- meio dos eixos que tem linha bem no centro de uma grade par
+  local list = {} -- shapes already in points, painted after the whole drawing was seen
+  local cx, cy -- middle of the axes that have a line right in the centre of an even grid
   local function shape(sh)
     local pts, st = sh.pts, sh.st
     local m = st.m
@@ -470,7 +470,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
         end
       end
       fill(e, fc, fo, st.rule == "evenodd", st.cut)
-      -- marca minuscula de traco fino (o "certo" de uma caixa): sem engrossar, nenhum ponto passa da metade
+      -- small mark of a thin stroke (the 'right' of a box): without thickening, no point goes past half
       if not sc and tw <= 12 and th <= 12 then
         local x1, x2, y1, y2, area = 1e9, -1e9, 1e9, -1e9, 0
         for _, p in ipairs(pts) do
@@ -495,7 +495,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
         if #dash % 2 == 1 then for i = 1, #dash do dash[#dash + 1] = dash[i] end end
         local total = 0
         for i = 1, #dash do dash[i] = abs(dash[i]) * k total = total + dash[i] end
-        -- repeticao menor que dois pontos nao se ve: fica o traco cheio
+        -- a repetition smaller than two points is not seen: the solid stroke stays
         if total >= 2 then lines = dashed(pts, dash, (tonumber((st["stroke-dashoffset"] or ""):match("^%-?[%d%.]+")) or 0) * k, SS) end
       end
       local function side(x1, y1, x2, y2) if y2 > y1 then e[#e + 1] = {x1, y1, x2, y2, 1} elseif y2 < y1 then e[#e + 1] = {x2, y2, x1, y1, -1} end end
@@ -508,7 +508,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
           local l = math.sqrt(dx * dx + dy * dy)
           if l > 0.01 then
             local nx, ny = -dy / l * hw, dx / l * hw * SS
-            local ext = lines == pts and 0.5 or 0 -- emenda as quinas; o tracejado tem ponta reta
+            local ext = lines == pts and 0.5 or 0 -- joins the corners; the dash has a straight end
             local tx, ty = dx / l * hw * ext, dy / l * hw * ext * SS
             x1, y1, x2, y2 = x1 - tx, y1 - ty, x2 + tx, y2 + ty
             side(x1 + nx, y1 + ny, x2 + nx, y2 + ny) side(x2 + nx, y2 + ny, x2 - nx, y2 - ny)
@@ -519,7 +519,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       fill(e, sc, so, false, st.cut)
     end
   end
-  local masking -- montando um recorte: pinta na hora, no rascunho
+  local masking -- building a clip: paints it right away, in the draft
   local function add(polys, st, round)
     local m, pts = st.m, {}
     for i, p in ipairs(polys) do
@@ -529,9 +529,9 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     end
     local one = small and not round and paintOf(st.stroke, 1) and st.sw * math.sqrt(abs(m[1] * m[4] / SS - m[2] * m[3] / SS)) < 1.5
     local sh = {pts = pts, st = st, one = one}
-    if small and not masking then list[#list + 1] = sh else shape(sh) end -- grande: pinta na hora (entre um tick e outro)
+    if small and not masking then list[#list + 1] = sh else shape(sh) end -- big: paints right away (between one tick and the next)
   end
-  -- cada segmento de reta: fn(poligono, indice do comeco, indice do fim)
+  -- each straight segment: fn(polygon, start index, end index)
   local function segments(sh, fn)
     for _, p in ipairs(sh.pts) do
       local n = #p
@@ -539,7 +539,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       if p.closed and n > 4 then fn(p, n - 1, 1) end
     end
   end
-  -- traco fino em desenho pequeno: um ponto de largura, com as retas no meio dos pontos (espelhadas em torno do centro)
+  -- thin stroke on a small drawing: one point wide, with the lines in the middle of the points (mirrored around the centre)
   local function snap()
     local any
     for _, sh in ipairs(list) do
@@ -578,7 +578,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       end
     end
   end
-  -- o desenho inteiro e um icone conhecido, de uma cor so: devolve a imagem pronta
+  -- the whole drawing is a known icon of one colour only: returns the ready image
   local function icon()
     if tw > 10 or th > 10 or tw < 3 or th < 3 or #list == 0 or #list > 8 then return nil end
     local segs, c, a = {}, nil, nil
@@ -595,7 +595,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
           local n = #segs
           segs[n + 1], segs[n + 2], segs[n + 3], segs[n + 4] = p[i], p[i + 1] / SS, p[j], p[j + 1] / SS
         end)
-        if not sc then -- preenchimento aberto fecha sozinho
+        if not sc then -- an open fill closes itself
           for _, p in ipairs(sh.pts) do
             local n, k = #p, #segs
             if not p.closed and n > 4 then segs[k + 1], segs[k + 2], segs[k + 3], segs[k + 4] = p[n - 1], p[n] / SS, p[1], p[2] / SS end
@@ -620,11 +620,11 @@ function M.draw(s, cw, ch, tw, th, color, tick)
   local top = {m = base, fill = "#000", stroke = "none", sw = 1, op = 1, fo = 1, so = 1}
   local count = 0
   local walk
-  local regions = {} -- o mesmo recorte no mesmo lugar e pintado uma vez
-  -- clipPath e mask: o miolo e pintado num rascunho e vira o quanto cada ponto aparece
+  local regions = {} -- the same clip in the same place is painted once
+  -- clipPath and mask: the content is painted in a draft and becomes how much each point shows
   local function region(ref, st, light)
     local id = ref:match("url%(['\"]?#([^)'\"]+)")
-    if not id or masking then return st.cut end -- recorte dentro de recorte nao conta
+    if not id or masking then return st.cut end -- a clip inside a clip does not count
     local key = id .. table.concat(st.m, " ") .. tostring(st.cut) .. tostring(light)
     if regions[key] ~= nil then return regions[key] or st.cut end
     regions[key] = false
@@ -637,12 +637,12 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     local out, whole, none = {}, true, true
     for i = 1, tw * th do
       local v = A[i]
-      if light and v > 0 then v = min(1, (0.21 * R[i] + 0.72 * G[i] + 0.07 * B[i])) end -- ja multiplicado pela cobertura
+      if light and v > 0 then v = min(1, (0.21 * R[i] + 0.72 * G[i] + 0.07 * B[i])) end -- already multiplied by the coverage
       out[i] = v * (st.cut and st.cut[i] or 1)
       whole, none = whole and out[i] > 0.99, none and out[i] < 0.01
     end
     R, G, B, A, masking = keep[1], keep[2], keep[3], keep[4], keep[5]
-    -- recorte que nao muda nada (a moldura que o Figma poe) ou que sumiria com tudo: ignora
+    -- a clip that changes nothing (the frame Figma adds) or that would hide everything: ignored
     if whole or none then return st.cut end
     regions[key] = out
     return out
@@ -709,9 +709,9 @@ function M.draw(s, cw, ch, tw, th, color, tick)
           elseif name == "circle" or name == "ellipse" then
             local x, y, rx, ry = N("cx"), N("cy"), N("rx", N("r")), N("ry", N("r"))
             local m = st.m
-            local dx, dy = rx * m[1], ry * m[4] / SS -- raios em pontos
+            local dx, dy = rx * m[1], ry * m[4] / SS -- radii in points
             if (st.fill == "none" or st.fill == "transparent") and m[2] == 0 and m[3] == 0 and dx > 1 and dy > 1 and max(dx, dy) < 12 then
-              -- anel pequeno: encaixa na grade de pontos, senao um lado sai fino e o outro borrado
+              -- small ring: fits the grid of points, otherwise one side comes out thin and the other blurred
               local hw = max(st.sw * math.sqrt(m[1] * m[4] / SS), 0.9) / 2
               local function fit(c, r)
                 local d = max(2, floor(2 * (r + hw) + 0.5))
@@ -747,7 +747,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       px[i] = floor(min(1, R[i] / a) * 255 + 0.5) * 65536 + floor(min(1, G[i] / a) * 255 + 0.5) * 256 + floor(min(1, B[i] / a) * 255 + 0.5)
     else px[i] = 0 end
   end
-  if not any then return nil, "SVG sem desenho" end
+  if not any then return nil, "SVG without drawing" end
   return {w = tw, h = th, px = px, a = A, exact = true, words = s:find("<text[ >]") ~= nil}
 end
 M.flatten = flatten

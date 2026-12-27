@@ -1,10 +1,11 @@
--- tunnel: publica um servidor HTTP deste computador num endereço de fora, pelo nexus-relay
---   local t, erro = open{port = 3000, onRequest = function(req, reply) end}; t.url, t.run(), t.close()
---   req = {method, path, headers, body}; reply{status, headers, body}, uma vez por pedido
+-- tunnel: publishes an HTTP server of this computer at an outside address, through the nexus-relay
+--   local t, err = open{port = 3000, onRequest = function(req, reply) end}; t.url, t.run(), t.close()
+--   req = {method, path, headers, body}; reply{status, headers, body}, once per request
 local PADRAO = "http://craft-tv:8791"
 local count = 0
+local i18n = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))((NEXUS_DIR or "/nexus"))
 
--- um relay tem send(caminho, corpo) -> marca; read(evento, esperadas) -> marca, status, corpo
+-- a relay has send(path, body) -> mark; read(event, expected) -> mark, status, body
 local function mod(api, event)
   return {
     send = api.request,
@@ -32,8 +33,8 @@ local function web(base)
     end,
   }
 end
--- como em tv.lua: o mod; senão nexus.tv; senão o endereço padrão, se responder
--- name: o canal ("tunnel" ou "doom"); api: o global nexus_NOME do mod, se houver
+-- as in tv.lua: the mod; else nexus.tv; else the default address, if it answers
+-- name: the channel ("tunnel" or "doom"); api: the mod's global nexus_NAME, if any
 local function find(name, api)
   if api then return mod(api, "nexus_" .. name .. "_response") end
   local url = settings.get("nexus.tv")
@@ -41,7 +42,7 @@ local function find(name, api)
   local r = http.get({url = PADRAO .. "/ok", timeout = 3})
   if r then r.close() return web(PADRAO) end
 end
--- o relay escreve em UTF-8; o jogo mostra Latin-1
+-- the relay writes UTF-8; the game shows Latin-1
 local function latin(s)
   return (tostring(s):gsub("\195([\128-\191])", function(c) return string.char(c:byte() + 64) end))
 end
@@ -65,7 +66,7 @@ local function encode(headers)
   for name, v in pairs(headers or {}) do
     for _, value in ipairs(type(v) == "table" and v or {v}) do
       name, value = tostring(name), tostring(value)
-      -- quebra de linha criaria outro cabeçalho
+      -- a line break would make another header
       if not name:find("[:\r\n]") and not value:find("[\r\n]") then out[#out + 1] = name .. ": " .. value .. "\n" end
     end
   end
@@ -74,8 +75,8 @@ end
 
 local function open(o)
   local relay = find("tunnel", nexus_tunnel)
-  if not relay then return nil, "túnel precisa do nexus-relay.jar (no servidor ou em nexus.tv)" end
-  local waiting = {} -- marca do pedido -> tipo
+  if not relay then return nil, i18n.t("tunnel.needs_relay") end
+  local waiting = {} -- request mark -> kind
   local key, closed, sent, replies = nil, false, false, 0
 
   local function ask(kind, path, body)
@@ -83,7 +84,7 @@ local function open(o)
     if ok then waiting[mark] = kind return true end
     return false, mark
   end
-  -- próxima resposta a um pedido nosso
+  -- next reply to one of our requests
   local function answer()
     while true do
       local mark, status, body = relay.read({os.pullEvent()}, waiting)
@@ -100,12 +101,12 @@ local function open(o)
   local _, status, body = answer()
   local t = {}
   if status == 200 then key, t.url = body:match("^(%x+) (%S+)$") end
-  if not key then return nil, latin(body ~= "" and body or "o relay não respondeu") end
+  if not key then return nil, latin(body and body ~= "" and i18n.relay(body) or i18n.t("net.relay_no_reply")) end
 
   local function shut()
     if not sent then sent = true ask("close", "close?k=" .. key, "") end
   end
-  -- com resposta a caminho, fecha depois que ela chegar
+  -- with a reply on the way, closes after it arrives
   function t.close()
     closed = true
     if replies == 0 then shut() end
@@ -122,11 +123,11 @@ local function open(o)
     end
     local ok, err = pcall(o.onRequest, req, reply)
     if not ok then
-      print("túnel: " .. tostring(err))
-      reply{status = 500, body = "erro no servidor"}
+      print("tunnel: " .. tostring(err))
+      reply{status = 500, body = "server error"}
     end
   end
-  -- atende até close() ou o relay fechar o túnel; quem chama põe em paralelo com o resto
+  -- serves until close() or the relay closes the tunnel; the caller runs it in parallel with the rest
   function t.run()
     local failures = 0
     if not closed then ask("next", "next?k=" .. key) end

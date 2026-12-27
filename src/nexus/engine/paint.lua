@@ -1,8 +1,8 @@
--- paint: fragmentos -> letras e cores; depois reduz para as 16 cores do monitor
+-- paint: fragments -> letters and colours; then reduces to the 16 colours of the monitor
 return function(V)
 local M = {}
-local CW, CH = 8, 12 -- px de CSS por letra; mudam com o zoom
-local Z = 1 -- px de tela por px de CSS
+local CW, CH = 8, 12 -- CSS px per letter; they change with zoom
+local Z = 1 -- screen px per CSS px
 function M.scale() CW, CH, Z = V.cw, V.ch, V.zoom end
 local floor, max, min = math.floor, math.max, math.min
 local function rnd(x) return floor(x + 0.5) end
@@ -13,7 +13,7 @@ local function mix(c, a, under)
   return pack(c[1] * a + ur * (1 - a), c[2] * a + ug * (1 - a), c[3] * a + ub * (1 - a))
 end
 local function lum(c) return 0.3 * floor(c / 65536) + 0.59 * (floor(c / 256) % 256) + 0.11 * (c % 256) end
--- cor que quase some sobre a foto: puxa para o branco ou o preto
+-- a colour that nearly vanishes over the photo: pulls it to white or black
 local function readable(c, under)
   local l = lum(under)
   if math.abs(lum(c) - l) >= 70 then return c end
@@ -31,10 +31,10 @@ local function shift(s, f)
   end
   return dx, dy
 end
--- guarda em cada fragmento ate onde ele desenha (para pular o que esta fora da tela)
+-- keeps in each fragment how far it draws (to skip what is off screen)
 function M.measure(f)
   local a, b = 0, f.h
-  local art = f.b.repl or f.b.ctl or f.b.s.bgimg -- foto ou campo aqui ou dentro
+  local art = f.b.repl or f.b.ctl or f.b.s.bgimg -- photo or field here or inside
   local clip = f.b.s.clip
   for _, k in ipairs(f.kids) do
     if not k.f.e0 then M.measure(k.f) end
@@ -50,7 +50,7 @@ end
 local flatArt
 local BAYER = {[0] = -4, 2, -2, 4, 1, -1, 3, -2, -3, 3, -3, 2, 2, -1, 1, -2}
 
--- logo ou desenho chapado: poucas cores respondem por quase tudo (amostra de ate ~600 pontos)
+-- logo or flat drawing: a few colours answer for almost everything (sample of up to ~600 points)
 function flatArt(im)
   local px, al, cnt, top, all = im.px, im.a, {}, {}, 0
   for o = 1, im.w * im.h, max(1, floor(im.w * im.h / 600)) do
@@ -66,13 +66,13 @@ function flatArt(im)
   for i = 1, min(6, #top) do sum = sum + top[i] end
   return sum >= all * 0.85
 end
--- reduz a foto para o tamanho exato na tela (uma vez so)
+-- shrinks the photo to the exact size on screen (only once)
 function M.resample(im, tw, th, fit, tick)
   if im.exact then return im end
   local iw, ih, px, al = im.w, im.h, im.px, im.a
   local sx, sy, ox, oy = iw / tw, ih / th, 0, 0
   if fit == "cover" or fit == "contain" then
-    local kx, ky = tw * 4 / iw, th * 4 / ih -- ponto = 4 x 4 px
+    local kx, ky = tw * 4 / iw, th * 4 / ih -- point = 4 x 4 px
     local k = fit == "cover" and max(kx, ky) or min(kx, ky)
     sx, sy = 4 / k, 4 / k
     ox, oy = (iw - tw * sx) / 2, (ih - th * sy) / 2
@@ -106,18 +106,18 @@ function M.resample(im, tw, th, fit, tick)
   return {w = tw, h = th, px = P, a = any and A or nil, dith = not flatArt(im)}
 end
 
--- onde a imagem cai, em pontos (4x4 px), dentro das letras x1..x2 / y1..y2 da caixa; o que passa dela por arredondamento sobra na letra seguinte (nunca achata)
+-- where the image falls, in points (4x4 px), inside letters x1..x2 / y1..y2 of the box; what spills past by rounding goes to the next letter (never flattened)
 local function place(px, py, w, h, x1, y1, x2, y2)
-  local dw, dh = CW / 2, CH / 3 -- um ponto
+  local dw, dh = CW / 2, CH / 3 -- one point
   local tw, th = max(1, rnd(w / dw)), max(1, rnd(h / dh))
   local gx, gy = rnd(px / dw), rnd(py / dh)
-  -- icone fica dentro das letras dele (junto do texto); desenho grande vai no ponto certo
+  -- an icon stays inside its letters (next to the text); a big drawing goes at the right point
   if w <= 6 * CW then gx = max(x1 * 2, min(x2 * 2 - tw, gx)) end
   if h <= 4 * CH then gy = max(y1 * 3, min(y2 * 3 - th, gy)) end
   return gx, gy, tw, th
 end
 
--- icone baixo de uma cor so: limiar de cobertura (o maior que ainda guarda a tinta do traco)
+-- small one-colour icon: coverage threshold (the largest that still keeps the stroke's ink)
 local function hard(im)
   local px, al = im.px, im.a
   if not al or im.h > 10 then return nil end
@@ -129,7 +129,7 @@ local function hard(im)
       ink, list[#list + 1] = ink + a, a
     end
   end
-  local tiny = im.w <= 6 and im.h <= 6 -- tao pequeno que a cor importa menos que a forma
+  local tiny = im.w <= 6 and im.h <= 6 -- so small that the colour matters less than the shape
   for i = 1, 3 do if not tiny and hi[i] - lo[i] > 48 then return nil end end
   for _, t in ipairs{0.45, 0.35, 0.28} do
     local n = 0
@@ -139,13 +139,13 @@ local function hard(im)
   return 0.22
 end
 
--- pinta as linhas T0..T1; getimg(caixa, larguraPx, alturaPx, pontosX, pontosY) -> imagem ou nil
+-- paints the lines T0..T1; getimg(box, widthPx, heightPx, pointsX, pointsY) -> image or nil
 function M.paint(root, cols, T0, T1, getimg)
   local tick = function() end
   local h = T1
   local ch, fg, bg, bits, bc, links, sub, corner = {}, {}, {}, {}, {}, {}, {}, {}
-  local ico = {} -- fundo das letras que so tem icone pequeno: o texto passa na frente
-  local ctls, want = {}, {} -- campos (para o forms.lua) e as cores deles
+  local ico = {} -- background of the letters that have only a small icon: the text goes in front
+  local ctls, want = {}, {} -- fields (for forms.lua) and their colours
   for y = T0, T1 do
     local a, b, c = {}, {}, {}
     for x = 1, cols do a[x], b[x], c[x] = " ", 0, 0xFFFFFF end
@@ -164,12 +164,12 @@ function M.paint(root, cols, T0, T1, getimg)
       end
     end
   end
-  -- imagem ja reduzida: 2x3 pontos por letra
+  -- image already shrunk: 2x3 points per letter
   local function picture(im, gx, gy, clip, op, sharp, icon, round, deco)
     local iw, ih, px, al, dith = im.w, im.h, im.px, im.a, im.dith
     local X1, X2 = max(floor(gx / 2), clip[1], 0), min(math.ceil((gx + iw) / 2), clip[3], cols)
     local Y1, Y2 = max(floor(gy / 3), clip[2], T0 - 1), min(math.ceil((gy + ih) / 3), clip[4], T1)
-    -- icone/logo com o mesmo brilho do fundo some: clareia ou escurece o desenho inteiro
+    -- icon/logo with the same brightness as the background disappears: lightens or darkens the whole drawing
     local tint
     if icon then
       local mine, n, theirs, m = 0, 0, 0, 0
@@ -190,7 +190,7 @@ function M.paint(root, cols, T0, T1, getimg)
       local cy = (y - 1) * 3 - gy
       for x = X1 + 1, X2 do
         local q, under, base = {}, S[x], B[x]
-        local line = not under and bt[x] -- risco de borda que ja estava ali continua por baixo
+        local line = not under and bt[x] -- edge stroke that was already there stays underneath
         local R, G, U, hit = 0, 0, 0, false
         local cx = (x - 1) * 2 - gx
         for i = 0, 5 do
@@ -201,7 +201,7 @@ function M.paint(root, cols, T0, T1, getimg)
           if thr then a = a >= thr and 1 or 0 end
           a = a * op
           if round then
-            -- foto redonda: os pontos fora da elipse ficam com a cor de baixo
+            -- round photo: points outside the ellipse keep the colour below
             local ex, ey = (xx + 0.5) * round[1] - 1, (yy + 0.5) * round[2] - 1
             if ex * ex + ey * ey > 1 then a = 0 end
           end
@@ -244,7 +244,7 @@ function M.paint(root, cols, T0, T1, getimg)
     local W, Hh = w * CW, hh * CH
     local len = math.abs(W * dx) + math.abs(Hh * dy)
     local st, memo, last = {}, {}, 0
-    for i, s in ipairs(g.stops) do -- posicao em fracao; nunca antes da parada anterior
+    for i, s in ipairs(g.stops) do -- position as a fraction; never before the previous stop
       local p = s[2]
       if type(p) == "function" then p = p(len) end
       p = len > 0 and p / len or 0
@@ -256,7 +256,7 @@ function M.paint(root, cols, T0, T1, getimg)
       local t = len > 0 and (px * dx + py * dy) / len + 0.5 or 0
       t = max(0, min(1, t))
       local i, n = 0, #st
-      while i < n and t > st[i + 1][2] do i = i + 1 end -- trecho pelo t exato: corte seco fica no lugar
+      while i < n and t > st[i + 1][2] do i = i + 1 end -- stretch by the exact t: a hard cut stays in place
       t = floor(t * 12 + 0.5) / 12
       local k = u * 4096 + i * 16 + rnd(t * 12)
       local v = memo[k]
@@ -272,7 +272,7 @@ function M.paint(root, cols, T0, T1, getimg)
       return v
     end
   end
-  -- titulo: cada letra ocupa 1 a 3 colunas e lv (2 ou 3) linhas de pontos 2x3
+  -- title: each letter takes 1 to 3 columns and lv (2 or 3) rows of 2x3 points
   local function bigText(x, y, t, s, link, clip, op, lv)
     local top, p = rnd(y / CH) + 1, rnd(x / CW)
     local c, a = s.color, s.color[4] * op
@@ -292,7 +292,7 @@ function M.paint(root, cols, T0, T1, getimg)
               local q, v = sub[r][p], 0
               local col = g and mix(c, a, bg[r][p])
               if q then col = col and readable(col, bg[r][p]) end
-              -- sobre foto: fundo liso na letra, senao os tons da foto comem o desenho
+              -- over a photo: flat background in the letter, otherwise the photo's tones eat the drawing
               local flatbg = q and bg[r][p]
               for d = 0, g and 5 or -1 do
                 local px, py = cx * 2 + d % 2, cy * 3 + floor(d / 2)
@@ -310,7 +310,7 @@ function M.paint(root, cols, T0, T1, getimg)
       for r = max(T0, top), min(T1, top + lv - 1) do links[r][#links[r] + 1] = {x1, x2, link} end
     end
   end
-  local unders = {} -- sublinhados: so no fim se sabe se a linha de baixo ficou livre
+  local unders = {} -- underlines: only at the end is it known whether the bottom line stayed free
   local function text(x, y, t, s, link, clip, op)
     local r = rnd(y / CH) + 1
     if r < T0 or r > T1 or r <= clip[2] or r > clip[4] then return end
@@ -337,7 +337,7 @@ function M.paint(root, cols, T0, T1, getimg)
   local function edge(x, y, set, col, clip, op, w)
     if x < 1 or x > cols or y < T0 or y > T1 or x <= clip[1] or x > clip[3] or y <= clip[2] or y > clip[4] or ch[y][x] ~= " " then return end
     local dots = sub[y][x]
-    if dots then -- em cima de foto: pinta os pontos dela
+    if dots then -- over a photo: paints its points
       for _, q in ipairs(set) do local _, i = math.frexp(q) dots[i] = mix(col, col[4] * op, dots[i]) end
       return
     end
@@ -347,7 +347,7 @@ function M.paint(root, cols, T0, T1, getimg)
     if w and w <= 1.5 and math.abs(lum(c) - lum(bg[y][x])) < 80 then c = mix(col, col[4] * op * 0.65, bg[y][x]) end
     bits[y][x], bc[y][x] = v, c
   end
-  -- canto arredondado: tira os pontos de fora, que ficam com a cor de baixo
+  -- rounded corner: removes the points outside, which keep the colour below
   local TRIM = {{1, 7}, {2, 11}, {16, 52}, {32, 56}}
   local function roundBox(x1, y1, x2, y2, clip, size, paintBox)
     local cs, keep, photo = {{x1 + 1, y1 + 1}, {x2, y1 + 1}, {x1 + 1, y2}, {x2, y2}}, {}, {}
@@ -369,7 +369,7 @@ function M.paint(root, cols, T0, T1, getimg)
         d[5] = d[5] - TRIM[i][size]
       end
     end
-    for i, old in pairs(photo) do -- sobre foto: devolve os pontos de fora do canto
+    for i, old in pairs(photo) do -- over a photo: returns the points outside the corner
       local x, y = cs[i][1], cs[i][2]
       if ch[y][x] == " " then
         local b, q = bg[y][x], sub[y][x]
@@ -382,7 +382,7 @@ function M.paint(root, cols, T0, T1, getimg)
       bg[y][x], bits[y][x], bc[y][x], corner[y][x] = d[3], d[5], d[4], d[4]
     end
   end
-  -- caixa pequena com texto no meio (botao, selo, campo): o texto nao sai da linha (os vizinhos estao nela); o fundo se ajeita em volta dele
+  -- small box with text in the middle (button, badge, field): the text does not leave the line (its neighbours are on it); the background fits around it
   local function centre(f, y, y1, y2)
     local first, last, top, bot, seen = nil, nil, 1e9, -1e9, 0
     local function scan(g, gy)
@@ -401,7 +401,7 @@ function M.paint(root, cols, T0, T1, getimg)
     end
     scan(f, y)
     if seen > 8 or not first then return y1, y2 end
-    -- moldura de 2 linhas e texto numa delas: a borda passaria pelo texto
+    -- 2-line frame with text on one of them: the border would run through the text
     if y2 - y1 == 2 and first == last and f.b.s.b1 > 0 and f.b.s.b3 > 0 then return first, last + 1, true end
     if math.abs(top - (f.h - bot)) > CW then return y1, y2 end
     local spare = y2 - y1 - (last - first + 1)
@@ -416,24 +416,24 @@ function M.paint(root, cols, T0, T1, getimg)
     local x1, y1, x2, y2 = rnd(x / CW), rnd(y / CH), rnd((x + f.w) / CW), rnd((y + f.h) / CH)
     if x2 == x1 and f.w * Z >= 3 then x2 = x1 + 1 end
     if y2 == y1 and f.h * Z >= 6 then y2 = y1 + 1 end
-    if f.h * Z <= 3 then y2 = y1 end -- risco (sublinhado de aba, separador): nunca uma faixa de uma linha inteira
-    if f.b.repl and f.h * Z >= 6 and f.h * Z <= 20 then y1 = floor((y + f.h / 2) / CH) y2 = y1 + 1 end -- na linha do meio dele
+    if f.h * Z <= 3 then y2 = y1 end -- stroke (tab underline, separator): never a band of a whole line
+    if f.b.repl and f.h * Z >= 6 and f.h * Z <= 20 then y1 = floor((y + f.h / 2) / CH) y2 = y1 + 1 end -- on its middle line
     local field, texted = false, false
     if not s.hid then
       local boxed = s.bg or s.grad or s.b1 > 0 and s.b3 > 0
       if boxed and not f.b.root and y2 - y1 >= 2 and y2 - y1 <= 6 then y1, y2, texted = centre(f, y, y1, y2) end
-      -- numa linha so, borda em cima e embaixo risca o texto: vira fundo
+      -- on a single line, a top and bottom border would strike through the text: it becomes background
       field = y2 - y1 == 1 and (f.b.field or s.out == "atom" and s.b1 > 0 and s.b3 > 0)
       local bgc = s.bg or field and s.bc1 and {s.bc1[1], s.bc1[2], s.bc1[3], s.bc1[4] * 0.3}
       local function back()
         if bgc and x2 > x1 then
           if y2 == y1 and f.h > 0 and bgc[4] * op > 0.05 then
             local row, set = y1 + 1, TOP
-            if row > clip[4] then row, set = y1, BOT end -- no pe de uma caixa que corta
-            for p = max(x1 + 1, 1), min(x2, cols) do edge(p, row, set, bgc, clip, op) end -- linha fina feita com fundo
+            if row > clip[4] then row, set = y1, BOT end -- at the foot of a box that is cut
+            for p = max(x1 + 1, 1), min(x2, cols) do edge(p, row, set, bgc, clip, op) end -- thin line made with a background
           else
             local fn, solid, opq = flat(bgc, op)
-            -- campo de uma linha com a cor da pagina: escurece para aparecer
+            -- one-line field with the page colour: darkens so it shows
             if field and bgc[4] > 0.05 then
               local page = fn
               fn = function(u) local v = page(u) if math.abs(lum(v) - lum(u)) < 20 then v = mix({0.5, 0.5, 0.55}, 0.25, u) end return v end
@@ -454,20 +454,20 @@ function M.paint(root, cols, T0, T1, getimg)
         if not h then h = bi.bw and w < f.w and min(f.h, w) or f.h end
         local im, X, Y, X9, Y9, GX, GY, pad
         local function ask()
-          -- 1px de folga: 100% da caixa ocupa as mesmas celulas que ela
+          -- 1px of slack: 100% of the box occupies the same cells as it does
           X = w >= f.w - 1 and x1 or floor((x + (f.w - w) * bi.pos[1] + bi.pos[3]) / CW + 0.5)
           Y = h >= f.h - 1 and y1 or floor((y + (f.h - h) * bi.pos[2] + bi.pos[4]) / CH + 0.5)
           X9 = w >= f.w - 1 and x2 or X + max(1, floor(w / CW + 0.5))
           Y9 = h >= f.h - 1 and y2 or Y + max(1, floor(h / CH + 0.5))
           local tw, th
-          if w <= f.w + 1 and h <= f.h + 1 and not (bi.s.fit == "cover") then -- cabe na caixa: ponto exato
+          if w <= f.w + 1 and h <= f.h + 1 and not (bi.s.fit == "cover") then -- fits the box: exact point
             pad = 1
             GX, GY, tw, th = place(x + (f.w - w) * bi.pos[1] + bi.pos[3], y + (f.h - h) * bi.pos[2] + bi.pos[4], w, h, x1, y1, x2, y2)
           else pad, GX, GY, tw, th = 0, X * 2, Y * 3, (X9 - X) * 2, (Y9 - Y) * 3 end
           im = getimg(bi, w, h, tw, th)
         end
         ask()
-        -- sem background-size vale o tamanho da imagem; bem maior que a caixa: folha de icones, ou capa se a caixa e grande
+        -- without background-size the image's size applies; much bigger than the box: a sheet of icons, or a cover if the box is big
         if im and bi.natural and im.nw then
           if im.nw > f.w * 1.2 or im.nh > f.h * 1.2 then
             if f.w >= 200 and f.h >= 100 then bi.s.fit, bi.natural = "cover", nil ask() else im = nil end
@@ -491,7 +491,7 @@ function M.paint(root, cols, T0, T1, getimg)
           if f.b.link and links[row + 1] then links[row + 1][#links[row + 1] + 1] = {x1 + 1, bx2, f.b.link} end
           im = false
         elseif im and im.exact and im.a and im.h <= 12 then
-          -- tracos mais finos que um ponto viram borrao: usa o nome, ou engrossa o desenho
+          -- strokes thinner than a point turn into blur: uses the name, or thickens the drawing
           local soft, all = 0, 0
           for o = 1, im.w * im.h do local v = im.a[o] if v > 0.1 then all = all + 1 if v < 0.75 then soft = soft + 1 end end end
           if soft > all * 0.8 and alt ~= "" and #alt <= bx2 - x1 then
@@ -501,7 +501,7 @@ function M.paint(root, cols, T0, T1, getimg)
           end
         end
         if im then
-          -- risco solto atras de um titulo: fica com a cor dele e nao apaga o texto que ja esta ali
+          -- loose stroke behind a title: keeps its colour and does not erase the text already there
           local deco = alt == "" and s.pos == "absolute" and f.h * Z <= 64 and f.w > 4 * f.h
           picture(im, gx, gy, clip, op, sharp, not deco and f.h * Z <= 64 and (rp == "svg" or (f.b.src or ""):find("%.svg")),
             rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH and {2 / im.w, 2 / im.h}, deco)
@@ -520,9 +520,9 @@ function M.paint(root, cols, T0, T1, getimg)
           if f.b.link then for r = max(T0, y1 + 1), min(T1, y2) do links[r][#links[r] + 1] = {x1 + 1, x2, f.b.link} end end
         end
       end
-      -- numa linha so com texto, o risco de cima ou de baixo atravessaria as letras
+      -- on a single line with text, a top or bottom stroke would cross the letters
       local struck = y2 - y1 == 1 and (texted or f.runs[1] or f.kids[1] and f.kids[1].f.runs[1])
-      -- foto redonda: a borda reta viraria uma moldura quadrada
+      -- round photo: the straight edge would become a square frame
       local frameless = field or f.b.repl and rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH
       if s.b1 > 0 and not frameless and not struck then for p = max(x1 + 1, 1), min(x2, cols) do edge(p, y1 + 1, TOP, s.bc1, clip, op, s.b1) end end
       if s.b3 > 0 and not frameless and not struck then
@@ -538,7 +538,7 @@ function M.paint(root, cols, T0, T1, getimg)
         if c.a <= c.c and c.b <= c.d and c.b <= T1 and c.d >= T0 then
           c.under = bg[max(c.b, T0)][c.a]
           ctls[#ctls + 1] = c
-          -- cores que o campo vai precisar: fundo, texto, borda, exemplo, foco e lista aberta
+          -- colours the field will need: background, text, border, example, focus and open list
           want[c.under], want[pack(s.color[1], s.color[2], s.color[3])] = true, true
           if s.b4 > 0 then want[pack(s.bc4[1], s.bc4[2], s.bc4[3])] = true end
           want[0x808080], want[0xFF9233], want[0x383838], want[0xFFFFFF] = true, true, true, true
@@ -556,7 +556,7 @@ function M.paint(root, cols, T0, T1, getimg)
       elseif ks.pos ~= "static" or ks.tx or ks.op < 1 or (ks.z and (s.inner == "flex" or s.inner == "grid")) then
         list[#list + 1] = {f = k.f, x = x + k.x, y = y + k.y, clip = clip, op = op, z = ks.z or 0, o = k.f.b.ord * 1000 + #list % 1000}
       else one(k.f, x + k.x, y + k.y, clip, op, list) end
-      -- grade com vao de 1 a 3 px sobre o fundo do pai: o vao some no arredondamento e vira risco
+      -- grid with 1 to 3 px gaps over the parent's background: the gap disappears in rounding and becomes a stroke
       if s.bg and s.inner == "grid" and not s.hid and ks.pos == "static" and ks.bg then
         local gc, gr = type(s.gc) == "number" and s.gc or 0, type(s.gr) == "number" and s.gr or 0
         if gc > 0 and gc < 4 or gr > 0 and gr < 4 then
@@ -569,7 +569,7 @@ function M.paint(root, cols, T0, T1, getimg)
         end
       end
     end
-    -- contorno de foco: em volta da caixa, sem mexer no que esta dentro dela
+    -- focus outline: around the box, without touching what is inside it
     local at = s.ring and not s.hid and f.b.n and f.b.n.ust
     if at and (at.focus or at["focus-visible"] or at["focus-within"]) then
       local y9 = max(y2, y1 + 1)
@@ -589,7 +589,7 @@ function M.paint(root, cols, T0, T1, getimg)
     table.sort(list, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.o < b.o end)
     for _, k in ipairs(list) do context(k.f, k.x, k.y, k.clip, k.op) end
   end
-  -- fundo do body/html cobre a tela toda
+  -- body/html background covers the whole screen
   local function canvasBg(f)
     for _, k in ipairs(f.kids) do
       local t = k.f.b.n and k.f.b.n.tag
@@ -603,7 +603,7 @@ function M.paint(root, cols, T0, T1, getimg)
   local cb = canvasBg(root)
   if cb then fill(0, T0 - 1, cols, T1, full, (flat(cb, 1)), true) end
   context(root, 0, 0, full, 1)
-  -- sublinhado na linha de baixo, so onde nao ha texto nem encostado nele
+  -- underline on the bottom line, only where there is no text or touching it
   for _, u in ipairs(unders) do
     local r, x1, x2 = u[1], u[2], u[3]
     local free = r >= T0 and r <= T1
@@ -612,7 +612,7 @@ function M.paint(root, cols, T0, T1, getimg)
     end
     if free then for p = x1, x2 do edge(p, r, TOP, u[4], u[5], u[6]) end end
   end
-  -- bordas viram letras de blocos (2x3 pontos por letra)
+  -- borders become block letters (2x3 points per letter)
   for y = T0, T1 do
     for x, v in pairs(bits[y]) do
       if ch[y][x] == " " and not sub[y][x] then
@@ -624,7 +624,7 @@ function M.paint(root, cols, T0, T1, getimg)
   return {w = cols, a = T0, b = T1, ch = ch, fg = fg, bg = bg, links = links, sub = sub, ctls = ctls, want = want}
 end
 
--- ===== o que mudou de um desenho para o outro =====
+-- ===== what changed from one drawing to the next =====
 local function same(a, b)
   if a == b then return true end
   if type(a) ~= "table" or type(b) ~= "table" then return false end
@@ -644,8 +644,8 @@ local function canvasBg(f)
     end
   end
 end
--- linhas T0..T1 em que o fragmento novo pode pintar diferente do antigo: {[linha] = true};
--- nil quando muda o fundo da tela toda
+-- rows T0..T1 where the new fragment may paint differently from the old: {[row] = true};
+-- nil when the whole-screen background changes
 function M.damage(old, new, T0, T1)
   local a, b = canvasBg(old), canvasBg(new)
   if not (a == b or a and b and same(a, b)) then return nil end
@@ -678,14 +678,14 @@ function M.damage(old, new, T0, T1)
       if s.pos ~= "static" or s.tx or s.ty then local _, d = shift(s, k.f) dy = d end
       ok = walk(k.f, g.kids[i].f, y + k.y + dy) and ok
     end
-    -- caixa baixa: o fundo e a borda dela dependem de onde o texto de dentro caiu
+    -- low box: its background and border depend on where the text inside fell
     if not ok and g.h <= 8 * CH then all(f, y, g, y) end
     return ok
   end
   walk(old, new, 0)
   return set
 end
--- foto e campo se pintam inteiros: a faixa refeita nao pode corta-los ao meio
+-- photos and fields are painted whole: the redone band must not cut them in half
 local function whole(f, y, set, T0, T1)
   if not f.art then return false end
   local s = f.b.s
@@ -700,7 +700,7 @@ local function whole(f, y, set, T0, T1)
   for _, k in ipairs(f.kids) do grown = whole(k.f, y + k.y, set, T0, T1) or grown end
   return grown
 end
--- refaz na faixa pronta so as linhas de set; devolve a faixa nova e quantas linhas pintou
+-- redoes in the ready band only the lines of set; returns the new band and how many lines it painted
 function M.patch(pg, fr, set, getimg)
   while whole(fr, 0, set, pg.a, pg.b) do end
   local out, painted = {w = pg.w, a = pg.a, b = pg.b, ctls = {}, want = {}}, 0
@@ -720,7 +720,7 @@ function M.patch(pg, fr, set, getimg)
     if set[y] then
       local z = y
       while set[z + 1] and z < pg.b do z = z + 1 end
-      -- folga: borda, sublinhado e contorno vem das linhas vizinhas
+      -- slack: border, underline and outline come from the neighbouring lines
       local new = M.paint(fr, pg.w, max(pg.a, y - 3), min(pg.b, z + 3), getimg)
       for _, k in ipairs(KEYS) do for r = y, z do out[k][r] = new[k][r] end end
       for _, c in ipairs(new.ctls) do if touched(c) then
@@ -734,7 +734,7 @@ function M.patch(pg, fr, set, getimg)
   return out, painted
 end
 
--- 16 cores: escolhe as mais usadas e distantes, depois troca cada cor pela mais proxima
+-- 16 colours: picks the most used and most distant, then swaps each colour for the nearest
 local HEX = "0123456789abcdef"
 local function dist(a, b)
   local r, g, u = floor(a / 65536) - floor(b / 65536), floor(a / 256) % 256 - floor(b / 256) % 256, a % 256 - b % 256
@@ -748,7 +748,7 @@ function M.quantize(pg, va, vb)
     for x = 1, pg.w do
       local q = S[x]
       if q and c[x] == " " then for i = 1, 6 do
-        -- foto: agrupa tons parecidos
+        -- photo: groups similar tones
         local v = q[i]
         local k = floor(v / 1048576) * 256 + floor(v / 4096) % 16 * 16 + floor(v / 16) % 16
         local e = pho[k]
@@ -763,7 +763,7 @@ function M.quantize(pg, va, vb)
   for _, e in pairs(pho) do
     local n = e[1]
     local c = floor(e[2] / n) * 65536 + floor(e[3] / n) * 256 + floor(e[4] / n)
-    -- cor viva vale mais que cinza: e o que o olho nota
+    -- a vivid colour is worth more than grey: it is what the eye notices
     local r, g, u = floor(c / 65536), floor(c / 256) % 256, c % 256
     cnt[c] = (cnt[c] or 0) + n / 6 * (1 + 4 * (max(r, g, u) - min(r, g, u)) / 255)
   end
@@ -772,7 +772,7 @@ function M.quantize(pg, va, vb)
   table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.c < b.c end)
   while #list > 400 do list[#list] = nil end
   local pal = {}
-  -- texto, fundo e botao levam a cor exata (ate 11 quando ha foto); as fotos ficam com o resto
+  -- text, background and button take the exact colour (up to 11 when there is a photo); photos keep the rest
   local function choose(limit, only, far)
     while #pal < limit do
       local best, bs
@@ -791,7 +791,7 @@ function M.quantize(pg, va, vb)
   choose(next(pho) and 11 or 16, true, 600)
   local fixed = #pal
   choose(16, false, 60)
-  -- ajuste fino: cada cor vai para o centro das que ela representa
+  -- fine tuning: each colour moves to the centre of the ones it represents
   for _ = 1, #list > #pal and 2 or 0 do
     local acc = {}
     for i = 1, #pal do acc[i] = {0, 0, 0, 0, 0, 0} end
@@ -803,7 +803,7 @@ function M.quantize(pg, va, vb)
       if n > q[5] then q[5], q[6] = n, c end
     end
     for i, q in ipairs(acc) do
-      -- cor chapada (fundo, texto) fica exata
+      -- flat colour (background, text) stays exact
       if i > fixed and q[1] > 0 then pal[i] = q[5] > q[1] * 0.35 and q[6] or floor(q[2] / q[1]) * 65536 + floor(q[3] / q[1]) * 256 + floor(q[4] / q[1]) end
     end
   end
@@ -812,7 +812,7 @@ function M.quantize(pg, va, vb)
   local function near(c)
     local v = memo[c]
     if v then return v end
-    -- dist() sem chamada: foto tem dezenas de milhares de cores diferentes
+    -- dist() without a call: a photo has tens of thousands of different colours
     local r, g, u, bd = floor(c / 65536), floor(c / 256) % 256, c % 256, nil
     for i = 1, #pal do
       local x, y, z = r - PR[i], g - PG[i], u - PU[i]
@@ -829,7 +829,7 @@ function M.quantize(pg, va, vb)
     if v then return v end
     local fi, bi = near(f), near(b)
     if math.abs(lum(pal[fi]) - lum(pal[bi])) < 28 and math.abs(lum(f) - lum(b)) >= 6 or fi == bi and f ~= b then
-      -- texto sumiria no fundo: pega a cor mais proxima que ainda se le
+      -- text would vanish into the background: takes the nearest colour that still reads
       local bd
       for i = 1, #pal do
         if math.abs(lum(pal[i]) - lum(pal[bi])) >= 50 then local d = dist(f, pal[i]) if not bd or d < bd then fi, bd = i, d end end
@@ -840,24 +840,24 @@ function M.quantize(pg, va, vb)
     return v
   end
   local T, F, B = {}, {}, {}
-  -- reaproveitadas a cada letra de foto: criar tabelas aqui era o maior custo
+  -- reused for each photo letter: creating tables here was the biggest cost
   local N, K, R, G, U, E = {}, {}, {}, {}, {}, {{}, {}, {}, {}}
   local C, BIT = {}, {1, 2, 4, 8, 16, 32}
   for i = 1, 16 do C[i] = 0 end
   for y = pg.a, pg.b do
     local f, b, c, S = pg.fg[y], pg.bg[y], pg.ch[y], pg.sub[y]
     local ft, bt = {}, {}
-    -- as letras de foto viram blocos numa copia: a faixa e reaproveitada no proximo desenho
+    -- photo letters become blocks in a copy: the band is reused in the next drawing
     if next(S) then local q = c c = {} for x = 1, pg.w do c[x] = q[x] end end
     for x = 1, pg.w do
       local fi, bi
       local q = S[x]
       if q and c[x] == " " then
-        -- 6 pontos, 2 cores por letra: as duas mais frequentes
+        -- 6 points, 2 colours per letter: the two most frequent
         local n1, n2, n3, n4, n5, n6 = near(q[1]), near(q[2]), near(q[3]), near(q[4]), near(q[5]), near(q[6])
         if n1 == n2 and n1 == n3 and n1 == n4 and n1 == n5 and n1 == n6 then fi, bi = n1, n1
         else
-          -- entre as 4 cores mais presentes, o par que erra menos nos 6 pontos
+          -- among the 4 most present colours, the pair that errs least across the 6 points
           N[1], N[2], N[3], N[4], N[5], N[6] = n1, n2, n3, n4, n5, n6
           local m = 0
           for i = 1, 6 do
@@ -865,7 +865,7 @@ function M.quantize(pg, va, vb)
             if C[n] == 0 then m = m + 1 K[m] = n end
             C[n] = C[n] + 1
           end
-          for i = 2, m do -- mais presente primeiro; empate: menor indice
+          for i = 2, m do -- most present first; tie: lower index
             local k, j = K[i], i - 1
             while j > 0 and (C[K[j]] < C[k] or C[K[j]] == C[k] and K[j] > k) do K[j + 1] = K[j] j = j - 1 end
             K[j + 1] = k

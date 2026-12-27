@@ -1,19 +1,19 @@
--- files: explorador de arquivos (so leitura) e o que toca do disco (MP4 e WebM passam pelo relay)
+-- files: file explorer (read only) and what touches the disk (MP4 and WebM go through the relay)
 local W, t = ...
 local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 local F = {}
 local ROOT, VIEW = "local/arquivos", "local/arquivo/"
-local BIG = 100000 -- texto maior que isso aparece cortado
+local BIG = 100000 -- text longer than this is shown cut off
 -- kind of a file by extension: the key of its name on screen
 local KINDS = {png = "files.image", jpg = "files.image", jpeg = "files.image", webp = "files.image", svg = "files.image",
   nfp = "files.drawing", bimg = "files.video", dfpwm = "files.audio", html = "files.page", htm = "files.page", txt = "files.text",
   md = "files.text", lua = "files.text", json = "files.text", cfg = "files.text", log = "files.text", mp4 = "files.mp4",
   webm = "files.mp4", mov = "files.mp4", mkv = "files.mp4", m4v = "files.mp4"}
 local PLAYS = {dfpwm = true, bimg = true, nfp = true}
-local LARGEST = 8 * 1048576 -- o teto do relay para um video do disco
+local LARGEST = 8 * 1048576 -- the relay's limit for a video on disk
 
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
--- o nome do arquivo sao bytes: cada um vira %XX no endereco
+-- the file name is bytes: each one becomes %XX in the address
 local function enc(s) return (s:gsub("[^%w%._%-]", function(c) return ("%%%02X"):format(c:byte()) end)) end
 local function ext(path) return (path:match("%.(%w+)$") or ""):lower() end
 local function name(path) return path:match("([^/]*)$") end
@@ -74,16 +74,16 @@ local function view(path)
   local cut = #s > BIG and "<p>" .. t("files.truncated") or ""
   return frame(n, back(path) .. "<pre>" .. W.decode(s:sub(1, BIG)):gsub("&", "&amp;"):gsub("<", "&lt;") .. "</pre>" .. cut)
 end
--- pagina de um endereco local/arquivos... ou local/arquivo/...; depois, as imagens dela e se e do
--- proprio explorador (um .html do disco nao ganha os links de arquivo)
+-- page at local/arquivos... or local/arquivo/...; then its images and whether it is the explorer
+-- own page (a .html on disk gets no file links)
 function F.page(url)
   if url:find(VIEW, 1, true) ~= 1 then return listing(W.urldecode(url:sub(#ROOT + 2))), nil, true end
   local html, images, own = view(W.urldecode(url:sub(#VIEW + 1)))
   return html, images, own ~= false
 end
 
--- ===== tocar do disco =====
--- imagens em celulas: {w=, h=, lines = {{texto, frente, fundo}}, secs=, pal=}
+-- ===== playing from disk =====
+-- images in cells: {w=, h=, lines = {{text, front, back}}, secs=, pal=}
 local DEFAULT = {0xF0F0F0, 0xF2B233, 0xE57FD8, 0x99B2F2, 0xDEDE6C, 0x7FCC19, 0xF2B2CC, 0x4C4C4C,
   0x999999, 0x4C99B2, 0xB266E5, 0x3366CC, 0x7F664C, 0x57A64E, 0xCC4C4C, 0x111111}
 local function palette(...)
@@ -98,13 +98,13 @@ local function palette(...)
   for i = 1, 16 do out[i] = string.char(floor(p[i] / 65536) % 256, floor(p[i] / 256) % 256, p[i] % 256) end
   return table.concat(out)
 end
--- o .bimg pode ter vindo de outro jogador: e lido como dado (o formato do textutils.serialize), sem load,
--- porque textutils.unserialize executa o texto. Tetos de tamanho, de valores e de aninhamento
+-- .bimg may come from another player: it is read as data (the textutils.serialize format), without load,
+-- because textutils.unserialize runs the text. Limits on size, values and nesting
 local MAXDATA, MAXVALUES, MAXDEPTH = 1048576, 100000, 16
 local ESCAPES = {a = "\a", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", v = "\v", ["\\"] = "\\",
   ['"'] = '"', ["'"] = "'", ["\n"] = "\n"}
 local function data(s)
-  assert(#s <= MAXDATA, "grande demais")
+  assert(#s <= MAXDATA, "too big")
   local pos, count = 1, 0
   local function take(pattern)
     local a, b, c = s:find("^" .. pattern, pos)
@@ -118,7 +118,7 @@ local function data(s)
   local function quoted(q)
     local out = {}
     while true do
-      local a = assert(s:find(q == '"' and '[\\"]' or "[\\']", pos), "texto sem fim")
+      local a = assert(s:find(q == '"' and '[\\"]' or "[\\']", pos), "unfinished text")
       out[#out + 1] = s:sub(pos, a - 1)
       pos = a + 1
       if s:sub(a, a) == q then return table.concat(out) end
@@ -150,15 +150,15 @@ local function data(s)
       assert(type(key) == "string" or type(key) == "number", "chave")
       t[key] = v
       skip()
-      if not take("[,;]") then assert(take("}"), "faltou }") return t end
+      if not take("[,;]") then assert(take("}"), "missing }") return t end
     end
   end
   function value(depth)
     skip()
     count = count + 1
-    assert(count <= MAXVALUES, "valores demais")
+    assert(count <= MAXVALUES, "too many values")
     if take("{") then
-      assert(depth < MAXDEPTH, "aninhado demais")
+      assert(depth < MAXDEPTH, "nested too deeply")
       return fields(depth + 1)
     end
     local q = take("[\"']")
@@ -167,7 +167,7 @@ local function data(s)
     if eq then
       take("\n")
       local a, b = s:find("]" .. eq .. "]", pos, true)
-      local out = s:sub(pos, assert(a, "texto sem fim") - 1)
+      local out = s:sub(pos, assert(a, "unfinished text") - 1)
       pos = b + 1
       return out
     end
@@ -177,11 +177,11 @@ local function data(s)
     local word = not minus and take("[%a_]+")
     if word == "true" then return true end
     if word == "false" then return false end
-    assert(word == "nil", "nao e um dado")
+    assert(word == "nil", "not a value")
   end
   local out = value(0)
   skip()
-  assert(pos > #s, "sobrou texto")
+  assert(pos > #s, "text left over")
   return out
 end
 local function seconds(v)
@@ -190,7 +190,7 @@ local function seconds(v)
 end
 local function bimg(s)
   local t = data(s)
-  assert(type(t) == "table" and type(t[1]) == "table", "bimg sem quadros")
+  assert(type(t) == "table" and type(t[1]) == "table", "bimg without frames")
   local out = {}
   for i, f in ipairs(t) do
     for _, l in ipairs(f) do assert(type(l) == "table" and type(l[1]) == "string" and type(l[2]) == "string" and type(l[3]) == "string") end
@@ -204,7 +204,7 @@ local function nfp(s)
   while lines[1] and lines[#lines][3] == "" do lines[#lines] = nil end
   return {{lines = lines, pal = palette(), secs = 1}}
 end
--- um quadro do tamanho da tela, centrado; transparente vira texto branco em fundo preto
+-- one frame the size of the screen, centered; transparent becomes white text on a black background
 local function cells(lines, w, h)
   local width = 0
   for _, l in ipairs(lines) do width = max(width, #l[1]) end
@@ -222,7 +222,7 @@ local function cells(lines, w, h)
   return table.concat(out)
 end
 
--- a mesma conversa do relay (tv.lua nao sabe a diferenca): /open, /c/sid/n, /close
+-- the same conversation as the relay (tv.lua does not know the difference): /open, /c/sid/n, /close
 local function source(path)
   local e, title = ext(path), name(path)
   local data = read(path)
@@ -248,7 +248,7 @@ local function source(path)
   local function chunk(k)
     local start = base + k * 2
     local n = min(2 * fps, ceil((secs - start) * fps - 0.001))
-    if n <= 0 then return 410, "fim" end
+    if n <= 0 then return 410, "end" end
     local al = sound and sound:sub(start * 6000 + 1, start * 6000 + 12000) or ""
     local grp = #frames > 1 and 1 or n
     local head, body = {n, fps, grp, #al}, {al}
@@ -287,14 +287,14 @@ local function source(path)
   }
 end
 
--- video que o CraftOS nao decodifica: vai ao relay, se houver um
+-- video that CraftOS cannot decode: goes to the relay, if there is one
 local function movie(path)
   if fs.getSize(path) > LARGEST then return end
   local tv = assert(loadfile((NEXUS_DIR or "/nexus") .. "/tv.lua", nil, _ENV))()
   local relay = tv.find()
   if relay then return tv.upload(relay, read(path), name(path)) end
 end
--- toque num item: endereco para abrir, ou nil e a fonte para o player
+-- touch on an item: address to open, or nil and the source for the player
 function F.open(encoded)
   local path = W.urldecode(encoded)
   if fs.isDir(path) then return path == "" and ROOT or ROOT .. "/" .. enc(path) end

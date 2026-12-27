@@ -1,4 +1,5 @@
 -- toda funcao de webnet usada em src/ existe; enderecos e texto
+dofile("test/env.lua")
 local W = dofile("src/nexus/webnet.lua")
 for _, n in ipairs{"web", "tv"} do
   local s = io.open("src/nexus/" .. n .. ".lua", "rb"):read("*a")

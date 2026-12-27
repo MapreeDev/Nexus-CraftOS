@@ -1,5 +1,6 @@
 -- régua de layout: caixas do motor x caixas do Chrome (expected.json)
 -- uso, na raiz do repositório: luajit test/box/run.lua [caso]
+dofile("test/env.lua")
 colors = {}
 local d = os.getenv("ENG") or "src/nexus/engine"
 local E = assert(loadfile(d .. "/init.lua"))(d)

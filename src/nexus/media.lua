@@ -1,5 +1,5 @@
--- media: acha o video de uma pagina (e de players em iframe) e poe o botao de tocar no lugar
-local W = ...
+-- media: finds the video of a page (and of players in iframes) and puts the play button in its place
+local W, t = ...
 local floor, max, min = math.floor, math.max, math.min
 local M = {}
 
@@ -10,12 +10,12 @@ local function attrs(s)
   for k in s:gsub("=%s*[^%s>]+", ""):gmatch("[%w%-]+") do out[k:lower()] = out[k:lower()] or "" end
   return out
 end
--- blob: e data: nao sao enderecos que o relay possa baixar
+-- blob: and data: are not addresses the relay can download
 local function link(base, href)
   if not href or href == "" or href:find("^%s*blob:") or href:find("^%s*data:") then return end
   return W.resolve(base, href)
 end
--- cada <nome ...>: atributos e, se pedido, o miolo ate o fechamento
+-- each <name ...>: its attributes and, if asked, the body up to the closing tag
 local function tags(html, low, name, inner, fn)
   local i = 1
   while true do
@@ -41,7 +41,7 @@ local function source(base, list)
   end
   return best
 end
--- iframe com cara de player: os de anuncio e de mapa ficam de fora
+-- iframe that looks like a player: ad and map frames are left out
 local function player(a, u)
   if (tonumber(a.width) or 100) < 60 or (tonumber(a.height) or 100) < 60 or u:find("maps") then return false end
   local allow = a.allow or ""
@@ -67,7 +67,7 @@ local function best(seen)
   return seen[1]
 end
 
--- o que o HTML declara: {media = {{url=, poster=}}, frames = {url}, poster=}
+-- what the HTML declares: {media = {{url=, poster=}}, frames = {url}, poster=}
 function M.scan(html, base)
   local found = {media = {}, frames = {}}
   local seen = {}
@@ -115,18 +115,18 @@ function M.scan(html, base)
   return found
 end
 
--- player do Blogger (muitos sites usam): a pagina dele so traz script, que pede o endereco ao servidor com o token do iframe
+-- Blogger player (many sites use it): its page only has a script, which asks the server for the address with the iframe's token
 local function blogger(u)
   local token = u:match("^https://www%.blogger%.com/video%.g%?.-token=([%w_%-]+)")
   if not token then return end
   local body = W.get("https://www.blogger.com/_/BloggerVideoPlayerUi/data/batchexecute?rpcids=WcwnYd&rt=c",
     "f.req=" .. W.urlencode('[[["WcwnYd","[\\"' .. token .. '\\",\\"\\",0]",null,"generic"]]]'), u)
   local found = (body or ""):match('(https://[%w%-%.]+%.googlevideo%.com/videoplayback[^"]*)')
-  if not found then return nil, "O Blogger n\227o entregou o v\237deo (removido ou bloqueado)" end
+  if not found then return nil, t("media.blogger_unavailable") end
   found = found:gsub("\\+u(%x%x%x%x)", function(h) return string.char(tonumber(h, 16) % 256) end):gsub("\\+$", "")
   return {url = found, ref = u}
 end
--- alvo {url=} ou {frame=} -> {url=, ref=} ou {id=} (YouTube), ou nil e o motivo em uma linha
+-- target {url=} or {frame=} -> {url=, ref=} or {id=} (YouTube), or nil and the reason in one line
 function M.resolve(target, page, youtube)
   local first = target.url or target.frame
   local id = youtube(first)
@@ -142,8 +142,8 @@ function M.resolve(target, page, youtube)
     if clip or refused then return clip, refused end
     asked = asked + 1
     local html, kind, code, final = W.get(u, nil, ref)
-    if not html then why = "N\227o abri o player: " .. tostring(kind)
-    elseif code >= 400 then why = "O player recusou o acesso (HTTP " .. code .. ")"
+    if not html then why = t("media.player_open_failed", {kind = tostring(kind)})
+    elseif code >= 400 then why = t("media.player_denied", {code = code})
     else
       local found = M.scan(html, final)
       local clip = found.media[1] and found.media[1].url or best(written(html, final))
@@ -154,7 +154,7 @@ function M.resolve(target, page, youtube)
   end
   -- nothing written down: the browser opens the player page, runs it and watches what it asks for
   if scripted then return scripted end
-  return nil, why or "N\227o achei o v\237deo: o player s\243 monta por script"
+  return nil, why or t("media.video_not_found")
 end
 
 local Page = {}
@@ -171,7 +171,7 @@ function M.saw(p, u, url)
   seen[#seen + 1] = u
   return true
 end
--- os players que estao na arvore agora (os do HTML e os que o script criou)
+-- the players in the tree now (those in the HTML and those the script created)
 function Page:update(root)
   local items, static, base, asked = {}, self.static, self.url, best(self.seen)
   local function item(n, t)
@@ -181,7 +181,7 @@ function Page:update(root)
     for _, c in ipairs(n.children) do
       local a = c.attrs
       if c.tag == "video" then
-        if not (a.autoplay and a.loop and a.muted) then -- fundo animado nao e player
+        if not (a.autoplay and a.loop and a.muted) then -- an animated background is not a player
           local sources = {a}
           if not link(base, a.src) then
             sources = {}
@@ -194,14 +194,14 @@ function Page:update(root)
       elseif c.tag == "iframe" then
         local u = link(base, a.src or a["data-src"])
         if u and player(a, u) then
-          c.ghost = nil -- ocupa o lugar dele na pagina
+          c.ghost = nil -- takes its place on the page
           item(c, {frame = u})
         end
       elseif c.tag and c.tag ~= "svg" then walk(c) end
     end
   end
   walk(root)
-  -- so declarado (og:video, JSON-LD), sem elemento: botao solto
+  -- only declared (og:video, JSON-LD), no element: a loose button
   if not items[1] then
     local m = static.media[1]
     item(nil, asked and {url = asked} or m and {url = m.url, poster = m.poster} or static.frames[1] and {frame = static.frames[1]})
@@ -210,9 +210,9 @@ function Page:update(root)
 end
 function Page:first() return self.items[1] end
 
-local LABEL = " \16 Tocar v\237deo "
--- at: no -> {x, y, largura, altura} em px na montagem pg
+-- at: node -> {x, y, width, height} in px on the pg layout
 function Page:draw(v, pg, at)
+  local LABEL = " " .. t("media.play_video") .. " "
   local side = max(0, floor((v.w - pg.w) / 2))
   local plays = {}
   v.plays = plays
@@ -245,7 +245,7 @@ function Page:draw(v, pg, at)
     put(x, 2, LABEL:sub(1, v.w), fg, bg)
     plays[1] = {x, 2, v.w, 2, self.items[1]}
   end
-  -- por que nao tocou: no alto da pagina, em quantas linhas precisar
+  -- why it did not play: at the top of the page, over as many lines as needed
   local note = self.note or ""
   for i = 0, (#note - 1) / v.w do
     local s = note:sub(i * v.w + 1, (i + 1) * v.w)

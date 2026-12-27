@@ -1,5 +1,5 @@
--- partes do Nexus que so alguns usam: baixadas na primeira vez que sao pedidas, sempre da mesma
--- versao instalada. Usado tambem pelo install.lua (lista das partes e como o codigo e gravado).
+-- parts of Nexus that only some use: downloaded the first time they are asked for, always at the same
+-- installed version. Also used by install.lua (the list of parts and how the code is written).
 local DIR = NEXUS_DIR or "/nexus" -- set by the launcher: the installation may be on a disk
 local ROOT = DIR:gsub("/nexus$", "")
 local M = {MANIFEST = DIR .. "/manifest"}
@@ -8,7 +8,7 @@ local function t(key, args)
   texts = texts or assert(loadfile(DIR .. "/i18n.lua", nil, _ENV))(DIR)
   return texts.t(key, args)
 end
--- has: se um destes ja esta no disco, a parte esta em uso e a atualizacao a mantem
+-- has: if one of these is already on disk, the part is in use and the update keeps it
 M.PARTS = {
   node = {name = "get.part_node", has = "^nexus/node/", "^nexus/node/", "^nexus/js/", "^nexus/tunnel%.lua$", "^nexus/auth%.lua$"},
   -- the engine comes with Node too; dom.lua is what only a page with scripts needs
@@ -24,7 +24,7 @@ M.PARTS = {
   lang_pt = {name = "get.part_lang_pt", has = "^nexus/lang/pt%.lua$", "^nexus/lang/pt%.lua$"},
 }
 
--- partes a que um arquivo pertence; nenhuma = nucleo
+-- parts a file belongs to; none = core
 function M.parts(file)
   local out = {}
   for key, part in pairs(M.PARTS) do
@@ -35,7 +35,7 @@ function M.parts(file)
   return out
 end
 
--- soma do texto como publicado: diz se o arquivo ainda e o da versao instalada
+-- checksum of the text as published: tells whether the file is still the installed version's
 function M.hash(s)
   local h = 7
   for i = 1, #s, 4096 do
@@ -45,12 +45,12 @@ function M.hash(s)
   return #s .. ":" .. string.format("%.0f", h)
 end
 
--- o disco do computador e pequeno: tira recuo, espacos e comentarios. As quebras de linha ficam, para
--- os erros apontarem a linha do codigo original
+-- the computer's disk is small: strips indentation, spaces and comments. Line breaks stay, so
+-- errors point to the line of the original code
 function M.slim(text)
   local out, n, last, space, i, len = {}, 0, "", false, 1, #text
   local function add(token)
-    -- so o espaco que separa duas palavras, ou que juntaria dois sinais num terceiro
+    -- only the space that separates two words, or that would join two signs into a third
     if space and (last:find("[%w_]$") and token:find("^[%w_]")
       or last:sub(-1) == "-" and token:sub(1, 1) == "-"
       or last:sub(-1) == "[" and (token:sub(1, 1) == "[" or token:sub(1, 1) == "=")
@@ -105,7 +105,7 @@ function M.slim(text)
   return (table.concat(out):gsub("\n+$", "\n"))
 end
 
----------------------------------------------------------------- sob demanda
+---------------------------------------------------------------- on demand
 local function readManifest()
   local ok, text = pcall(function()
     local f = fs.open(M.MANIFEST, "r")
@@ -121,7 +121,7 @@ local function readManifest()
   return base, hashes
 end
 
--- texto do arquivo publicado, ou nil; o segundo valor diz que o servidor respondeu que ele nao existe
+-- text of the published file, or nil; the second value says the server answered that it does not exist
 local function fetch(url)
   local r, _, gone = http.get({url = url, binary = true})
   if not r then return nil, gone ~= nil and (not gone.getResponseCode or gone.getResponseCode() == 404) end
@@ -130,7 +130,7 @@ local function fetch(url)
   return body
 end
 
--- a publicada mudou: o instalador atualiza tudo, ja com a parte pedida
+-- the published version changed: the installer updates everything, with the requested part included
 local function update(base, key)
   local script = fetch((base:gsub("src/$", "")) .. "install.lua")
   if not script then return nil, t("get.no_network_update") end
@@ -146,11 +146,11 @@ local function write(path, data)
   if not ok then error(e, 0) end
 end
 
--- true (ja estava ou baixou), "updated" (o Nexus inteiro foi atualizado: recarregue) ou nil e o motivo
+-- true (already there or downloaded), "updated" (all of Nexus was updated: reload) or nil and the reason
 function M.need(key, say)
   local part = M.PARTS[key]
   local base, hashes = readManifest()
-  if not base then return true end -- sem lista (src copiado a mao): os arquivos estao todos ai
+  if not base then return true end -- no list (src copied by hand): the files are all there
   local missing = {}
   for name, hash in pairs(hashes) do
     if M.parts(name)[key] and not fs.exists(ROOT .. "/" .. name) then missing[#missing + 1] = {name = name, hash = hash} end
@@ -172,7 +172,7 @@ function M.need(key, say)
     return nil, t("get.no_space", {part = name, kb = math.ceil((size + 10000) / 1024)})
   end
   if free < size + 10000 then return full() end
-  -- cada arquivo entra inteiro (grava ao lado e troca); se um falhar, saem os que entraram
+  -- each file goes in whole (written beside and swapped); if one fails, the ones that went in are removed
   for i, file in ipairs(missing) do
     local path = ROOT .. "/" .. file.name
     local ok = pcall(function()

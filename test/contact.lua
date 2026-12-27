@@ -1,4 +1,5 @@
 -- formulario de contato (neotrip /pricing): enfeite sobre o texto, borda do campo e linhas feitas com gap
+dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 local function run(css, html, cols, rows, color)

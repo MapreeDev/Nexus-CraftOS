@@ -1,11 +1,13 @@
--- gpu: a placa de vídeo do relay (WebGPU). Nada aqui espera: quem chama passa os eventos a s.event(e).
+-- gpu: the graphics card of the relay (WebGPU). Nothing here waits: the caller passes the events to s.event(e).
 --   local G = assert(loadfile("/nexus/gpu.lua", nil, _ENV))()
 --   local s = G.open(nexus_gpu, function(ok, por_que) end)
---   s.push(G.list("buffer", id, {size = 16, usage = 8}))     -- comandos (ver GpuHost.java)
---   s.flush("&c=1&s=80x30", function(resposta, por_que) end) -- resposta = {errors=, reads=, frame=}; nil: a placa caiu
--- Sem placa (sem configuração, fora do ar, ocupada) open avisa logo e nada quebra.
+-- commands (see GpuHost.java)
+-- reply = {errors=, reads=, frame=}; nil: the card dropped
+-- No card (no setting, offline, busy): open warns at once and nothing breaks.
 local floor, byte, char, format, concat = math.floor, string.byte, string.char, string.format, table.concat
 local DIR = NEXUS_DIR or "/nexus"
+local i18n = assert(loadfile(DIR .. "/i18n.lua", nil, _ENV))(DIR)
+local t = i18n.t
 local tunnel = assert(loadfile(DIR .. "/tunnel.lua", nil, _ENV))()
 local paint = assert(loadfile(DIR .. "/screen.lua", nil, _ENV))()
 
@@ -13,7 +15,7 @@ local M = {}
 local REF, BYTES, LIST = {}, {}, {}
 function M.ref(id) return setmetatable({id}, REF) end
 function M.bytes(s) return setmetatable({s}, BYTES) end
--- lista que pode ter buracos (nil) ou estar vazia
+-- list that may have holes (nil) or be empty
 function M.list(...) return setmetatable({n = select("#", ...), ...}, LIST) end
 function M.array(t, n) t.n = n return setmetatable(t, LIST) end
 
@@ -38,7 +40,7 @@ local function encode(v, out)
     else
       local keys = {}
       for k in pairs(v) do keys[#keys + 1] = k end
-      table.sort(keys) -- o mesmo descritor dá sempre os mesmos bytes
+      table.sort(keys) -- the same descriptor always gives the same bytes
       out[#out + 1] = "m" .. u32(#keys)
       for _, k in ipairs(keys) do
         out[#out + 1] = char(#k) .. k
@@ -79,7 +81,7 @@ function M.decode(s)
     if tag == "a" then
       for i = 1, n do v[i] = read() end
     else
-      assert(tag == "m", "resposta inválida da placa")
+      assert(tag == "m", t("gpu.bad_reply"))
       for _ = 1, n do
         local len = byte(s, p)
         local k = s:sub(p + 1, p + len)
@@ -93,7 +95,7 @@ function M.decode(s)
 end
 
 local OPEN_WAIT, BATCH_WAIT, FORGET = 2.5, 15, 10000
-local none, reason = 0, nil -- "sem placa" vale por alguns segundos, sem perguntar de novo
+local none, reason = 0, nil -- "no card" holds for a few seconds, without asking again
 
 local function latin(s)
   return (tostring(s):gsub("\195([\128-\191])", function(c) return char(c:byte() + 64) end))
@@ -111,7 +113,7 @@ function M.open(api, done)
     if ok then waiting[mark] = kind end
     return ok
   end
-  -- acabou: quem espera um lote fica sabendo
+  -- the work ends: whoever waits for a batch finds out
   local function lose(why)
     local cb = s.pending
     s.state, s.pending = "dead", nil
@@ -124,7 +126,7 @@ function M.open(api, done)
     if s.state ~= "open" or s.pending then return false end
     local body = M.encode(M.array(s.cmds, #s.cmds))
     s.cmds, s.pending = {}, cb
-    if not ask("batch", "b?k=" .. s.key .. query, body) then lose("o relay não respondeu") return false end
+    if not ask("batch", "b?k=" .. s.key .. query, body) then lose(t("net.relay_no_reply")) return false end
     timer = os.startTimer(BATCH_WAIT)
     return true
   end
@@ -136,8 +138,8 @@ function M.open(api, done)
     if e[1] == "timer" then
       if e[2] ~= timer then return false end
       timer = nil
-      if s.state == "opening" then refuse("a placa não respondeu")
-      elseif s.pending then lose("a placa não respondeu") end
+      if s.state == "opening" then refuse(t("gpu.card_no_reply"))
+      elseif s.pending then lose(t("gpu.card_no_reply")) end
       return true
     end
     if not relay then return false end
@@ -148,16 +150,16 @@ function M.open(api, done)
     if kind == "open" then
       timer = nil
       local key, name = tostring(body):match("^(%x+) (.*)$")
-      if s.state ~= "opening" then -- chegou depois da desistência: fecha
+      if s.state ~= "opening" then -- arrived after giving up: close it
         if status == 200 and key then ask("close", "close?k=" .. key, "") end
       elseif status == 200 and key then
         s.key, s.name, s.state = key, latin(name), "open"
         done(true)
-      else refuse(status and body ~= "" and latin(body) or "o relay não respondeu") end
+      else refuse(status and body ~= "" and i18n.relay(latin(body)) or t("net.relay_no_reply")) end
     elseif kind == "batch" and s.pending then
       timer = nil
       local ok, reply = pcall(function()
-        assert(status == 200, status and latin(body) or "o relay não respondeu")
+        assert(status == 200, status and i18n.relay(latin(body)) or t("net.relay_no_reply"))
         local n = int(body, 1)
         local head = M.decode(body:sub(5, 4 + n))
         local reads = {}
@@ -178,14 +180,14 @@ function M.open(api, done)
     done(nil, reason)
     return s
   end
-  -- so pelo mod ou por nexus.tv: procurar o endereço padrão travaria a página por segundos
+  -- only through the mod or nexus.tv: searching the default address would freeze the page for seconds
   relay = (api or settings.get("nexus.tv")) and tunnel.find("gpu", api)
-  if not relay or not ask("open", "open", "") then refuse("WebGPU precisa do nexus-relay com placa de vídeo")
+  if not relay or not ask("open", "open", "") then refuse(t("gpu.needs_relay"))
   else timer = os.startTimer(OPEN_WAIT) end
   return s
 end
 
--- o quadro da placa em cada tamanho pedido: surface.rows[i][y] = {texto, frente, fundo}
+-- the card's frame at each requested size: surface.rows[i][y] = {text, front, back}
 function M.surface()
   local f = {sizes = {}, rows = {}, palette = nil}
   function f.resize(sizes)
@@ -200,7 +202,7 @@ function M.surface()
     end
     return true
   end
-  -- devolve as linhas que mudaram por tamanho ({[i] = {[y] = true}}) e se a paleta mudou
+  -- returns the rows that changed per size ({[i] = {[y] = true}}) and whether the palette changed
   function f.apply(frame)
     if #frame == 0 then return {}, false end
     local changed, palette = {}, false
@@ -212,7 +214,7 @@ function M.surface()
       changed[i] = changed[i] or {}
       changed[i][y + 1] = true
     end)
-    assert(p == #frame + 1, "resposta inválida do relay")
+    assert(p == #frame + 1, t("net.bad_relay_reply"))
     f.fresh = false
     return changed, palette
   end

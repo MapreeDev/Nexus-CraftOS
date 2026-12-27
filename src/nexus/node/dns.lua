@@ -1,5 +1,6 @@
--- ponte do DNS da rede do jogo (names.lua) para o modulo "dns" e o require('craftos').dns:
--- native.dns(operacao, a, b, cb(codigo ou null, valor ou motivo))
+-- bridge from the game network DNS (names.lua) to the "dns" module and require('craftos').dns:
+-- native.dns(operation, a, b, cb(code or null, value or reason))
+local t = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))((NEXUS_DIR or "/nexus")).t
 return function(R, net, host)
 local NULL, obj = R.NULL, host.obj
 
@@ -11,7 +12,7 @@ local OPS = {
   lookup = function(dns, done, name)
     dns.resolve(name, function(id, port)
       if id then done(nil, info(dns.label(name), id, port))
-      else done("ENOTFOUND", "o nome " .. name .. " nao existe na rede do jogo") end
+      else done("ENOTFOUND", t("net.name_not_found", {host = name})) end
     end)
   end,
   register = function(dns, done, name, port)

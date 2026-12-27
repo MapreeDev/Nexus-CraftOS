@@ -136,7 +136,7 @@ run(600)
 click("N\227o")
 
 game.here = {ANA, BIA}
-click("Pedir") see("2 erro deixe so uma pessoa")
+click("Pedir") see("2 erro deixe s\243 uma pessoa")
 game.here, game.mod = {ANA}, false
 click("Pedir") see("3 erro sem o mod")
 game.mod = true
@@ -158,7 +158,7 @@ S.eq(find("Entrar em pc1"), nil, "o aviso morre com a pagina")
 S.eq(#game.asked, before, "sem bilhete")
 
 b.push("char", "p") for c in ("c1/longo"):gmatch(".") do b.push("char", c) end b.push("key", "enter")
-see("desafio")
+see("invalid challenge")
 
 -- pagina da internet: nao existe window.nexus
 b.env.http.get = function() return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end,

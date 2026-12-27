@@ -1,4 +1,4 @@
--- dom: HTML -> arvore de nos
+-- dom: HTML -> node tree
 local M = {}
 local function set(s) local t = {} for w in s:gmatch("%S+") do t[w] = true end return t end
 local VOID = set("area base br col embed hr img input link meta param source track wbr")
@@ -8,10 +8,8 @@ local CLOSED_BY = {
   tr = set("tr tbody tfoot thead"), td = set("td th tr tbody tfoot"), th = set("td th tr tbody tfoot"),
   thead = set("tbody tfoot"), tbody = set("tbody tfoot"), p = BLOCK,
 }
-local SCOPE = {li = set("ul ol menu"), dt = set("dl"), dd = set("dl"), tr = set("table"), td = set("table"), th = set("table"),
-  thead = set("table"), tbody = set("table"), p = set("div section article td th li button main body"), option = set("select")}
 
--- como no navegador, aspa so abre valor logo depois de "="
+-- as in a browser, a quote opens a value only right after "="
 local function tagEnd(s, i)
   while true do
     local a = s:find("[=>]", i)
@@ -52,7 +50,7 @@ local function attributes(s, ent, js)
     if t[name] == nil and (js or name:sub(1, 2) ~= "on") and name ~= "srcset" then
       t[name] = v:find("&", 1, true) and ent(v) or v
     end
-    -- do srcset so a primeira opcao: a lista inteira pesa muito na memoria
+    -- of srcset only the first option: the whole list weighs too much in memory
     if name == "srcset" then
       v = v:match("^[%s,]*(%S+)")
       v = v and v:gsub(",$", "")
@@ -65,7 +63,7 @@ end
 
 M.attributes = attributes
 
--- ===== SVG: com JavaScript o interior vira nos, so quando alguem olha os filhos =====
+-- ===== SVG: with JavaScript the inside becomes nodes, only when someone looks at the children =====
 local CASE = {}
 for w in ([[viewBox preserveAspectRatio gradientUnits gradientTransform patternUnits patternTransform patternContentUnits
 clipPathUnits maskUnits maskContentUnits spreadMethod pathLength stdDeviation textLength lengthAdjust markerWidth markerHeight
@@ -74,7 +72,7 @@ markerUnits refX refY startOffset baseFrequency numOctaves linearGradient radial
 end
 M.CASE = CASE
 local function inXml(p, n) n.parent = p p.children[#p.children + 1] = n end
--- XML: "<x/>" fecha sozinho e nada e omitido
+-- XML: "<x/>" closes itself and nothing is omitted
 local function xml(s, ent, top)
   local cur, i = top, 1
   local function str(t) return t:find("&", 1, true) and ent(t) or t end
@@ -121,7 +119,7 @@ local function lazy(node, body, ent)
   end})
 end
 
--- ===== de volta para HTML =====
+-- ===== back to HTML =====
 local function esc(s) return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
 local function serialize(n, out)
   if n.text then out[#out + 1] = esc(n.text) return end
@@ -138,20 +136,20 @@ local function serialize(n, out)
   out[#out + 1] = "</" .. tag .. ">"
 end
 M.serialize = serialize
--- o script mexeu dentro do <svg>: refaz o texto que o desenho usa
+-- the script changed inside the <svg>: redo the text the drawing uses
 function M.redraw(n)
   local out = {}
   n.stale, n.svg = true, nil
   serialize(n, out)
   n.stale, n.svg = nil, table.concat(out)
 end
--- devolve raiz, lista de folhas de estilo {css=..}|{href=..}, titulo, classes usadas, ids usados
--- js: guarda os scripts e os atributos on*
+-- returns root, list of style sheets {css=..}|{href=..}, title, classes used, ids used
+-- js: keeps the scripts and the on* attributes
 function M.parse(html, ent, tick, js)
   local root = {tag = "#root", attrs = {}, children = {}}
   local cur, sheets, title = root, {}, nil
   local classes, ids, count = {}, {}, 0
-  -- <template shadowrootmode>: o conteudo vira a arvore de sombra do pai
+  -- <template shadowrootmode>: the content becomes the parent's shadow tree
   local function shadow(host, body, mode)
     local inner, _, _, cls, is = M.parse(body, ent, tick, true)
     local s = {tag = "#fragment", attrs = {}, children = {}, host = host, mode = mode, declared = true}
@@ -172,7 +170,7 @@ function M.parse(html, ent, tick, js)
     n.parent = cur cur.children[#cur.children + 1] = n
   end
   if js and html:find("\r", 1, true) then html = html:gsub("\r\n?", "\n") end
-  local i, lower = 1, nil
+  local i = 1
   while true do
     local a = html:find("<", i, true)
     if (a or #html + 1) > i then
@@ -206,7 +204,7 @@ function M.parse(html, ent, tick, js)
           local raw = html:sub(p, e - 1)
           local at = attributes(raw, ent, js)
           while CLOSED_BY[cur.tag] or cur.tag == "span" do
-            -- fecha <p>, <li>, <td>... que ficaram abertos
+            -- closes <p>, <li>, <td>... that were left open
             local n, hit = cur, nil
             while n and n.parent do
               if CLOSED_BY[n.tag] and CLOSED_BY[n.tag][name] then hit = n break end
@@ -230,7 +228,7 @@ function M.parse(html, ent, tick, js)
               while true do
                 local c1, c2, nm = html:find("</([%a]+)[^>]*>", q)
                 if not c1 then z, z2 = #html + 1, #html break end
-                if name == "template" then -- um template pode conter outros
+                if name == "template" then -- a template may contain others
                   for _ in html:sub(q, c1 - 1):gmatch("<[tT][eE][mM][pP][lL][aA][tT][eE][%s/>]") do depth = depth + 1 end
                 end
                 if nm:lower() == name then
@@ -256,8 +254,8 @@ function M.parse(html, ent, tick, js)
             end
             if name == "template" and at.shadowrootmode then
             elseif name == "svg" or name == "textarea" or name == "script" and js then add(node)
-            elseif js or name == "iframe" then -- o iframe de um player ocupa lugar (media.lua)
-              -- o React conta estes nos ao hidratar; o desenho os ignora
+            elseif js or name == "iframe" then -- the iframe of a player takes up room (media.lua)
+              -- React counts these nodes when hydrating; the drawing ignores them
               node.ghost = true
               local body = node.body
               if name == "style" then node.code = body
@@ -280,7 +278,7 @@ function M.parse(html, ent, tick, js)
       end
     end
   end
-  -- garante <html><body> mesmo quando o site nao escreve as tags
+  -- makes sure of <html><body> even when the site does not write the tags
   local function child(n, tag) for _, c in ipairs(n.children) do if c.tag == tag then return c end end end
   local function wrap(p, tag, keep)
     local n = {tag = tag, attrs = {}, children = {}, parent = p}
@@ -295,7 +293,7 @@ function M.parse(html, ent, tick, js)
   local h = child(root, "html") or wrap(root, "html")
   if not child(h, "body") and not child(h, "frameset") then wrap(h, "body", "head") end
   if js and not child(h, "head") then
-    -- como no navegador, <title> e <meta> soltos no comeco vao para o <head>
+    -- as in a browser, a loose <title> and <meta> at the start go to the <head>
     local head, b = {tag = "head", attrs = {}, children = {}, parent = h}, child(h, "body")
     local from = b and b.children or {}
     while from[1] and (from[1].ghost and from[1].tag ~= "iframe" and from[1].tag ~= "noscript" or from[1].tag == "title") do

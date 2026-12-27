@@ -1,4 +1,5 @@
 -- src/nexus/players.lua: o global nexus_players do mod
+dofile("test/env.lua")
 local say = print
 local function check(ok, what) if not ok then error("falhou: " .. tostring(what), 2) end end
 local function load() return assert(loadfile("src/nexus/players.lua"))() end

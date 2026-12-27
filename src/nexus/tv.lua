@@ -1,10 +1,12 @@
--- tv: player de video do Nexus; o relay (nexus-relay.jar) converte o YouTube em quadros e DFPWM
+-- tv: Nexus video player; the relay (nexus-relay.jar) turns YouTube into frames and DFPWM
 local floor, max, min = math.floor, math.max, math.min
-local HALF = 48000 -- amostras por parte de som (1 s)
+local i18n = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))((NEXUS_DIR or "/nexus"))
+local t = i18n.t
+local HALF = 48000 -- samples per audio part (1 s)
 local PADRAO = "http://craft-tv:8791"
 local RELEASE = "https://github.com/MapreeDev/Nexus-CraftOS/releases/latest"
 
--- um relay tem request(caminho[, corpo]) e read(evento) -> caminho, status, corpo (sem status: falhou)
+-- a relay has request(path[, body]) and read(event) -> path, status, body (no status: it failed)
 local function web(base)
   return {
     request = function(path, body) http.request({url = base .. path, body = body, binary = true, timeout = 60}) end,
@@ -18,7 +20,7 @@ local function web(base)
     end,
   }
 end
--- o mod no servidor: global nexus_relay, sem rede
+-- the server mod: global nexus_relay, no network
 local function mod(api)
   local asked, refused = {}, 0
   return {
@@ -39,7 +41,7 @@ local function mod(api)
     end,
   }
 end
--- o mod; senao nexus.tv, se configurado; senao o endereco padrao, se responder; senao nada
+-- the mod; else nexus.tv if set; else the default address if it answers; else nothing
 local function find()
   if nexus_relay then return mod(nexus_relay) end
   local url = settings.get("nexus.tv")
@@ -47,7 +49,7 @@ local function find()
   local r = http.get({url = PADRAO .. "/ok", timeout = 3})
   if r then r.close() return web(PADRAO) end
 end
--- pedido que espera a resposta: status, corpo
+-- request that waits for the reply: status, body
 local function get(relay, path)
   relay.request(path)
   while true do
@@ -55,8 +57,8 @@ local function get(relay, path)
     if p == path then return status, body end
   end
 end
--- o relay para um video do disco: no primeiro /open manda os bytes em pedacos, e o /open vira o do envio.
--- O resto passa direto: quem toca não sabe a diferenca
+-- relay for a disk video: the first /open sends the bytes in pieces, and that /open becomes the upload's.
+-- everything else passes through: the player does not know the difference
 local PIECE = 65536
 local function upload(relay, data, title)
   local id, at, sending, asked, opened, again = nil, 0, nil, nil, nil, true
@@ -83,13 +85,13 @@ local function upload(relay, data, title)
           return send()
         end
         sending = nil
-        -- UTF-8, como o que vem do relay
-        if status == 404 and not id then body = "O relay n\195\163o aceita v\195\173deo do disco: atualize o nexus-relay.jar" end
+        -- the text is Latin-1 from the language table, so decode leaves it as it is
+        if status == 404 and not id then body = t("tv.relay_no_upload") end
         return asked, status, body
       end
       if path ~= opened then return path, status, body end
       opened = nil
-      -- o relay ja tinha jogado o envio fora: manda de novo, uma vez
+      -- the relay had already dropped the upload: send it again, once
       if status == 404 and again then
         id, at, again = nil, 0, false
         return send()
@@ -99,14 +101,14 @@ local function upload(relay, data, title)
     end,
   }
 end
--- pagina para quando nao ha relay; com id, mostra a capa e o titulo do video
+-- page for when there is no relay; with an id, shows the cover and the video title
 local function missing(id, fetch)
-  local notice = '<p>Sem v\237deo: falta o nexus-relay.jar. <a href="' .. RELEASE .. '">Baixar</a></p>'
+  local notice = "<p>" .. t("tv.no_relay_jar") .. ' <a href="' .. RELEASE .. '">' .. t("tv.download_link") .. "</a></p>"
   local video = ""
   if id then
     local body = fetch("https://www.youtube.com/oembed?format=json&url=https://youtu.be/" .. id)
     local ok, info = pcall(textutils.unserialiseJSON, body or "")
-    local title = ok and type(info) == "table" and info.title or "V\237deo do YouTube"
+    local title = ok and type(info) == "table" and info.title or t("tv.youtube_video")
     video = "<h3>" .. title:gsub("&", "&amp;"):gsub("<", "&lt;") .. "</h3>" ..
       '<img src="https://i.ytimg.com/vi/' .. id .. '/hqdefault.jpg" alt="">'
   end
@@ -114,9 +116,9 @@ local function missing(id, fetch)
     notice .. video
 end
 
-local volume = 1 -- 0 a 3, como o speaker.playAudio; vale ate fechar o navegador
--- tocar{relay=, id=video (ou query="u=...&r=..."), t=segundo, views=fn, detect=fn, decode=fn}
--- volta quando o jogador sai, com o motivo se o video nao tocou
+local volume = 1 -- 0 to 3, as in speaker.playAudio; kept until the browser closes
+-- play{relay=, id=video (or query="u=...&r=..."), t=second, views=fn, detect=fn, decode=fn}
+-- returns when the player exits, with the reason if the video did not play
 local function play(o)
   local views, spk = o.views(), {}
   for _, n in ipairs(peripheral.getNames()) do
@@ -134,9 +136,9 @@ local function play(o)
     end
   end
   local sid, openPath, title, dur, secs = nil, nil, "", 0, 2
-  local base, pos, t0 = o.t or 0, 0, nil -- inicio da sessao no video, posicao nela, ancora do relogio
+  local base, pos, t0 = o.t or 0, 0, nil -- session start in the video, position in it, clock anchor
   local paused, ended, err = false, false, nil
-  local live -- transmissao: sem duracao nem avanco, sempre na borda
+  local live -- stream: no duration or seeking, always at the live edge
   local chunks, fly, nfly, nxt, ndec, dec, lastk = {}, {}, 0, 0, 0, nil, nil
 
   local ask = o.relay.request
@@ -167,7 +169,7 @@ local function play(o)
     ended, err = false, nil
     dec = #spk > 0 and require("cc.audio.dfpwm").make_decoder()
     openPath = "/open?" .. (o.query or "v=" .. o.id) .. "&s=" .. table.concat(list, ",") .. "&t=" .. base
-    msg("carregando...")
+    msg(t("tv.loading"))
     ask(openPath)
   end
   local function seek(d)
@@ -184,7 +186,7 @@ local function play(o)
     for i = 1, #sizes do c.v[i] = p p = p + n[4 + i] end
     return c
   end
-  -- o decodificador tem estado: decodifica os pedacos em ordem
+  -- the decoder has state: decode the parts in order
   local function decode()
     while #spk > 0 and chunks[ndec] do
       local c = chunks[ndec]
@@ -242,10 +244,10 @@ local function play(o)
   end
   local function clock(s) s = floor(s) return ("%d:%02d"):format(floor(s / 60), s % 60) end
   local function chrome()
-    local st = err and "erro" or ended and "fim" or paused and "pausado" or not t0 and "carregando" or ""
-    if st == "" and volume ~= 1 then st = "vol " .. floor(volume * 100 + 0.5) end
+    local st = err and t("tv.state_error") or ended and t("tv.state_ended") or paused and t("tv.state_paused") or not t0 and t("tv.state_loading") or ""
+    if st == "" and volume ~= 1 then st = t("tv.volume", {pct = floor(volume * 100 + 0.5)}) end
     local low = (paused or ended) and " >  " or " || "
-    low = low .. (live and " ao vivo " or " <<  >>  " .. clock(base + now()) .. "/" .. clock(dur) .. " ") .. st
+    low = low .. (live and " " .. t("tv.live") .. " " or " <<  >>  " .. clock(base + now()) .. "/" .. clock(dur) .. " ") .. st
     for _, v in ipairs(views) do
       local a, z = (" <  " .. title):sub(1, v.w - 5), low:sub(1, v.w)
       a, z = a .. (" "):rep(v.w - 5 - #a) .. " - + ", z .. (" "):rep(v.w - #z)
@@ -262,23 +264,23 @@ local function play(o)
   local function step()
     if sid and not err then
       if not paused and not ended then
-        local t = now()
-        local k = floor(t / secs)
+        local at = now()
+        local k = floor(at / secs)
         local c = chunks[k]
-        if (lastk and k >= lastk) or (c and c.n < secs * c.fps and t - k * secs >= c.n / c.fps) then
+        if (lastk and k >= lastk) or (c and c.n < secs * c.fps and at - k * secs >= c.n / c.fps) then
           stop() ended = true
         elseif t0 and not c then
-          -- pedaco atrasado: para o relogio e retoma do comeco dele
+          -- part is late: stop the clock and resume from its start
           t0, pos = nil, k * secs
-          msg("carregando...")
+          msg(t("tv.loading"))
         elseif not t0 and c then
           t0 = os.epoch("utc") - pos * 1000
           for _, s in ipairs(spk) do s.at = floor(pos * HALF) end
         end
         feed()
       end
-      local t = now()
-      local k = floor(t / secs)
+      local at = now()
+      local k = floor(at / secs)
       for i in pairs(chunks) do if i < k - 1 then chunks[i] = nil end end
       nxt = max(nxt, k)
       while nfly < 2 and nxt <= k + 3 and not (lastk and nxt >= lastk) do
@@ -287,7 +289,7 @@ local function play(o)
         ask(u)
         nxt, nfly = nxt + 1, nfly + 1
       end
-      if chunks[k] then for _, v in ipairs(views) do draw(v, chunks[k], k, t) end end
+      if chunks[k] then for _, v in ipairs(views) do draw(v, chunks[k], k, at) end end
     end
     chrome()
   end
@@ -296,36 +298,36 @@ local function play(o)
     if u == openPath then
       local id, d, s, kind, name = body:match("^(%x+) (%d+) (%d+) ?(%a*)\n(.*)$")
       openPath = nil
-      if not id then err = "resposta inesperada do servi\231o" msg(err) return end
+      if not id then err = t("tv.unexpected_reply") msg(err) return end
       sid, dur, secs, title, live = id, tonumber(d), tonumber(s), o.decode(name), kind == "vivo"
     elseif fly[u] then
       chunks[fly[u].k] = parse(body)
       fly[u], nfly = nil, nfly - 1
       decode()
-    elseif u:find("/open?", 1, true) == 1 then -- resposta de um avanco antigo
+    elseif u:find("/open?", 1, true) == 1 then -- reply to an old seek
       local id = body:match("^%x+")
       if id then ask("/close/" .. id) end
     end
   end
-  -- code nil: o pedido nem chegou, e body diz por que
+  -- code nil: the request never arrived, and body says why
   local function failure(u, code, body)
-    local said = code and o.decode(body) or ""
+    local said = code and o.decode(i18n.relay(body)) or ""
     local f = fly[u]
     if u == openPath then
       openPath = nil
-      err = said ~= "" and said or "O servi\231o de v\237deo est\225 fora do ar (" .. tostring(code or body) .. ")"
+      err = said ~= "" and said or t("tv.service_down", {code = tostring(code or body)})
       msg(err)
     elseif f and code == 410 then
       fly[u], nfly = nil, nfly - 1
       lastk = min(lastk or f.k, f.k)
-    elseif f and code == 404 then -- a sessao expirou (pausa longa)
+    elseif f and code == 404 then -- the session expired (long pause)
       open(base + now())
     elseif f and f.tries < 3 then
       f.tries = f.tries + 1
       ask(u)
     elseif f then
       stop()
-      err = said ~= "" and said or "Perdi a conex\227o com o servi\231o de v\237deo"
+      err = said ~= "" and said or t("tv.lost_connection")
       msg(err)
     end
   end
@@ -357,7 +359,7 @@ local function play(o)
     while true do
       local e = {os.pullEvent()}
       local k = e[1]
-      -- respostas de outros programas passam por aqui tambem: read so devolve as do relay
+      -- replies from other programs pass here too: read only returns the relay's
       local path, status, body = o.relay.read(e)
       if path then
         if status and status < 400 then answer(path, body) else failure(path, status, body) end

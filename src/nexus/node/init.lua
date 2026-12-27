@@ -1,8 +1,9 @@
--- hospedeiro Node.js minimo do motor JS: modulos, laco de eventos, console e acesso ao CraftOS
+-- minimal Node.js host for the JS engine: modules, event loop, console and access to CraftOS
 local DIR = ...
 local env = _ENV or getfenv()
+local t = assert(loadfile(DIR .. "/i18n.lua", nil, env))(DIR).t
 local co, unpack = coroutine, table.unpack or unpack
--- evento com a contagem: pode ter nil no meio
+-- event with its count: it may have nil in the middle
 local function event(...) return {n = select("#", ...), ...} end
 local R = assert(loadfile(DIR .. "/js/init.lua", nil, env))(DIR .. "/js")
 local net = assert(loadfile(DIR .. "/net.lua", nil, env))()
@@ -26,7 +27,7 @@ local function mkerr(code, message)
 end
 local function jsError(code, message) R.THROW(mkerr(code, message)) end
 
----------------------------------------------------------------- saida
+---------------------------------------------------------------- output
 local function out(s, color)
   local c = color and term.isColor() and colors[color]
   local old = c and term.getTextColor()
@@ -37,7 +38,7 @@ end
 
 function net.onwarn(message) out(message .. "\n", "yellow") end
 
----------------------------------------------------------------- erros e saida do programa
+---------------------------------------------------------------- errors and program exit
 local exiting, code = false, 0
 local EXIT = setmetatable({m = "exit"}, R.FATAL)
 local function stop(c) exiting, code = true, c error(EXIT, 0) end
@@ -67,10 +68,10 @@ local function guard(f, ...)
   if not fine and why ~= EXIT then out(tostring(why) .. "\n", "red") exiting, code = true, 1 end
 end
 
----------------------------------------------------------------- laco de eventos: filas
+---------------------------------------------------------------- event loop: queues
 local ticks, head, immediates, handles = {}, 1, {}, 0
 local jobs = R.jobs
--- process.nextTick vem antes das promises; o que uma promise agendar roda depois delas
+-- process.nextTick comes before promises; what a promise schedules runs after them
 local function drain()
   repeat
     while head <= #ticks and not exiting do
@@ -85,7 +86,7 @@ end
 R.jobs = drain
 local function hold(n) handles = handles + n end
 
--- um laco sincrono comprido tambem precisa ceder, senao o CraftOS mata o programa
+-- a long synchronous loop must also yield, or CraftOS kills the program
 local inbox, ceded, intask = {}, os.epoch("utc"), 0
 R.tick = function()
   if os.epoch("utc") - ceded < 1000 then return end
@@ -95,15 +96,15 @@ R.tick = function()
     repeat
       local e = event(os.pullEventRaw())
       if e[1] == "terminate" then stopped = true
-      elseif e[1] ~= "node_yield" and intask == 0 then inbox[#inbox + 1] = e end -- numa corrotina o laco ja os tratou
+      elseif e[1] ~= "node_yield" and intask == 0 then inbox[#inbox + 1] = e end -- inside a coroutine the loop has already handled them
     until stopped or e[1] == "node_yield"
   end)
   ceded = os.epoch("utc")
   if stopped then stop(130) end
 end
 
----------------------------------------------------------------- corrotinas (tunel, chamadas que cedem)
--- cada uma recebe todos os eventos que pedir, como no parallel do CraftOS
+---------------------------------------------------------------- coroutines (tunnel, calls that yield)
+-- each one receives all the events it asks for, as in CraftOS parallel
 local tasks = {}
 local function resume(t, ...)
   intask = intask + 1
@@ -118,7 +119,7 @@ local function spawn(f, ...)
   resume(t, ...)
   return t
 end
--- chamada sincrona a uma funcao que pode ceder: termina aqui mesmo, sem perder eventos
+-- synchronous call to a function that may yield: finishes right here, without losing events
 local function block(f)
   local t = spawn(f)
   while tasks[t] do
@@ -128,8 +129,8 @@ local function block(f)
     if not t.filter or t.filter == e[1] then resume(t, unpack(e, 1, e.n)) end
   end
 end
-local bridge -- modulo craftos, quando carregado
-local tunnels = {} -- abertos, para fechar na saida
+local bridge -- craftos module, when loaded
+local tunnels = {} -- open ones, to close on exit
 local players -- players.lua
 local names -- node/dns.lua
 local function listeners(o)
@@ -159,7 +160,7 @@ local function deliver(e)
   end
 end
 
----------------------------------------------------------------- teclado
+---------------------------------------------------------------- keyboard
 local stdin, line = nil, ""
 local function key(e)
   if not stdin then return end
@@ -177,7 +178,7 @@ local function key(e)
   end
 end
 
----------------------------------------------------------------- arquivos (nativo do modulo fs)
+---------------------------------------------------------------- files (native of the fs module)
 local function absolute(p)
   p = R.TOS(p)
   if p:sub(1, 1) ~= "/" then p = (shell and shell.dir() or "") .. "/" .. p end
@@ -191,7 +192,7 @@ local function fail(code_, syscall, path)
   R.THROW(e)
 end
 local function parent(p) return p:match("^(.*)/") == "" and "/" or p:match("^(.*)/") end
--- chama o fs do CraftOS: disco cheio (ou so leitura) vira o erro do Node, nunca um erro do Lua
+-- calls the CraftOS fs: a full disk (or read-only) becomes the Node error, never a Lua error
 local function disk(syscall, path, f, ...)
   local ok, why = pcall(f, ...)
   if not ok then fail(tostring(why):find("space") and "ENOSPC" or "EROFS", syscall, path) end
@@ -203,7 +204,7 @@ local function into(p, syscall)
   if not fs.isDir(parent(p)) then fail("ENOTDIR", syscall, p) end
 end
 
----------------------------------------------------------------- texto <-> bytes
+---------------------------------------------------------------- text <-> bytes
 local function encoding(enc)
   enc = enc and R.TOS(enc):lower() or "utf8"
   if enc == "utf-8" then return "utf8" end
@@ -217,7 +218,7 @@ local function encode(s, enc)
   if enc == "latin1" then return s end
   if enc == "hex" then return (s:match("^%x*"):gsub("%x%x?", function(h) return #h == 2 and string.char(tonumber(h, 16)) or "" end)) end
   s = s:gsub("-", "+"):gsub("_", "/"):gsub("[^A-Za-z0-9+/]", "")
-  if #s % 4 == 1 then s = s:sub(1, -2) end -- como o Node: o que sobra nao vira erro
+  if #s % 4 == 1 then s = s:sub(1, -2) end -- as Node does: leftover characters are not an error
   return R.call(R.G(GO, "atob"), nil, s)
 end
 local function decode(s, enc)
@@ -229,14 +230,14 @@ local function decode(s, enc)
   if enc == "base64url" then b64 = b64:gsub("%+", "-"):gsub("/", "_"):gsub("=", "") end
   return b64
 end
--- string Lua com os bytes de um valor JS: texto (na codificacao pedida) ou Uint8Array
+-- Lua string with the bytes of a JS value: text (in the requested encoding) or Uint8Array
 local function bytes(v, enc)
   if type(v) == "string" then return encode(v, enc) end
   if v == nil or v == NULL then return "" end
   return R.bytes.raw(v)
 end
 
----------------------------------------------------------------- modulos
+---------------------------------------------------------------- modules
 local BUILTIN = {assert = true, buffer = true, console = true, events = true, fs = true, ["fs/promises"] = true, http = true,
   https = true, dns = true, ["dns/promises"] = true, os = true, path = true, process = true, querystring = true, timers = true, url = true, util = true, ws = true, craftos = true}
 local cache, builtins = {}, {}
@@ -246,7 +247,7 @@ local function wrap(src, name, params)
   local ok, f = pcall(R.compile, "(function (" .. params .. ") {" .. src .. "\n})", name)
   if ok then return f() end
   local v = type(f) == "table" and getmetatable(f) == R.EXC and f.v
-  if type(v) == "table" then R.S(v, "message", R.TOS(R.G(v, "message")) .. " em " .. name) end
+  if type(v) == "table" then R.S(v, "message", t("node.error_in_file", {message = R.TOS(R.G(v, "message")), file = name})) end
   error(f, 0)
 end
 
@@ -304,12 +305,12 @@ local function folder(p)
   end
   return file("/" .. fs.combine(p, "index"))
 end
--- "node:nome" para os embutidos, senao o caminho do arquivo
+-- "node:name" for the built-ins, otherwise the file path
 local function resolve(spec, dir)
   local name = spec:match("^node:(.*)")
   if BUILTIN[name or spec] then return "node:" .. (name or spec) end
   local hit
-  if name then -- node:coisa que nao temos
+  if name then -- node:something we do not have
   elseif spec:match("^%.%.?/") or spec == "." or spec == ".." or spec:sub(1, 1) == "/" then
     local p = "/" .. fs.combine(spec:sub(1, 1) == "/" and "" or dir, spec)
     hit = file(p) or folder(p)
@@ -382,7 +383,7 @@ load_ = function(path, isMain)
   return R.G(m, "exports")
 end
 
--- import: arquivo ES vai direto; CommonJS e embutidos ganham um modulo ES que reexporta
+-- import: an ES file goes straight in; CommonJS and built-ins get an ES module that re-exports
 local RESERVED = {}
 for w in ("await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements "
   .. "import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield"):gmatch("%a+") do RESERVED[w] = true end
@@ -412,8 +413,9 @@ R.loadModule = function(spec, from)
   return src, path
 end
 
----------------------------------------------------------------- nativos dos modulos embutidos
-local waiting = {} -- url da internet -> pedidos em ordem
+---------------------------------------------------------------- native parts of the built-in modules
+-- internet url -> requests in order
+local waiting = {}
 local function headerObj(t) local o = obj() for k, v in pairs(t) do R.S(o, k:lower(), v) end return o end
 local function headerTable(h)
   local t = {}
@@ -421,8 +423,8 @@ local function headerTable(h)
   return t
 end
 local function later(f) ticks[#ticks + 1] = {fn(f), n = 1} end
--- pedido de um servidor (rede do jogo ou tunel) para o manipulador JS
--- quem pediu, quando net.lua conferiu (req.socket.player); senao undefined
+-- request from a server (game network or tunnel) to the JS handler
+-- who asked, when net.lua checked it (req.socket.player); otherwise undefined
 local function playerObj(p) return p and obj{uuid = p.uuid, name = p.name} or nil end
 local function incoming(handler, req, from, reply)
   guard(R.call, handler, nil, req.method, req.path, headerObj(req.headers), R.bytes.pour(req.body or ""), from,
@@ -444,7 +446,7 @@ native = obj{
     if not stdin then hold(1) end
     stdin = function(s) R.call(f, nil, s .. "\n") end
   end),
-  -- arquivos
+  -- files
   stat = fn(function(p)
     p = absolute(p)
     need(p, "stat")
@@ -507,11 +509,11 @@ native = obj{
     need(a, syscall)
     into(b, syscall)
     if a == b then return end
-    if fs.isDir(b) then -- nunca apagar uma arvore por engano, como no Node
+    if fs.isDir(b) then -- never delete a tree by mistake, as Node does
       if not fs.isDir(a) then fail("EISDIR", syscall, b) end
       if #fs.list(b) > 0 then fail("ENOTEMPTY", syscall, b) end
     end
-    -- antes de apagar o destino: copiar precisa caber
+    -- before deleting the target: copying must fit
     if R.T(copy) and fs.getSize(a) > fs.getFreeSpace("/") then fail("ENOSPC", syscall, b) end
     if fs.exists(b) then fs.delete(b) end
     disk(syscall, b, fs[R.T(copy) and "copy" or "move"], a, b)
@@ -532,12 +534,12 @@ native = obj{
       local ok, value, why = pcall(function()
         players = players or assert(loadfile(DIR .. "/players.lua", nil, env))()
         if not name then return true end
-        return players[name](a, b) -- players.lua confere os tipos
+        return players[name](a, b) -- players.lua checks the types
       end)
       hold(-1)
       if not cb then return end
       if not ok then why, value = tostring(value), nil end
-      -- depois: quem pediu ainda nao pos o catch
+      -- later: whoever asked has not set the catch yet
       later(function() R.call(cb, nil, value == nil and tostring(why) or NULL, bridge.value(value)) end)
     end)
   end),
@@ -545,7 +547,7 @@ native = obj{
   -- bytes
   encode = fn(function(s, enc) return R.bytes.pour(encode(R.TOS(s), enc)) end),
   decode = fn(function(a, enc) return decode(R.bytes.raw(a), enc) end),
-  -- rede
+  -- network
   dns = fn(function(...)
     names = names or assert(loadfile(DIR .. "/node/dns.lua", nil, env))()(R, net, {obj = obj, arr = arr, hold = hold, later = later,
       call = function(f, ...) if f then guard(R.call, f, nil, ...) drain() end end})
@@ -557,14 +559,14 @@ native = obj{
     hold(1)
   end),
   unlisten = fn(function(port) if net.close(port) then hold(-1) end end),
-  -- endereco publico (tunnel.lua): devolve {url, close} ou o motivo
+  -- public address (tunnel.lua): returns {url, close} or the reason
   publish = fn(function(port, handler)
     local t, why
     block(function()
       local ok, a, b = pcall(function()
         return assert(loadfile(DIR .. "/tunnel.lua", nil, env))().open{port = port, onRequest = function(req, reply)
           if (req.headers or {}).upgrade then
-            return reply{status = 426, headers = {["content-type"] = "text/plain"}, body = "WebSocket pelo endereco publico ainda nao existe"}
+            return reply{status = 426, headers = {["content-type"] = "text/plain"}, body = "WebSocket on the public address does not exist yet"}
           end
           incoming(handler, req, "tunnel", function(status, h, body) return reply{status = status, headers = h, body = body} end)
         end}
@@ -585,7 +587,7 @@ native = obj{
     tunnels[task] = close
     return obj{url = t.url, close = fn(close)}
   end),
-  -- WebSocket do servidor: accept(conn, path, headers, from) diz se aceita
+  -- server WebSocket: accept(conn, path, headers, from) says whether it accepts
   upgrade = fn(function(port, accept)
     net.upgrade(port, function(conn, req)
       local handlers, yes
@@ -638,7 +640,7 @@ native = obj{
   end),
 }
 
----------------------------------------------------------------- globais
+---------------------------------------------------------------- globals
 local function lazy(name, get)
   R.define(GO, name, {get = fn(get, name), set = fn(function(v) R.define(GO, name, {value = v, hasValue = true, writable = true, configurable = true}) end),
     enumerable = false, configurable = true})
@@ -650,7 +652,7 @@ lazy("URL", function() return R.G(builtin("url"), "URL") end)
 lazy("URLSearchParams", function() return R.G(builtin("url"), "URLSearchParams") end)
 lazy("fetch", function() return R.G(builtin("http"), "fetch") end)
 lazy("process", function() return builtin("process") end)
--- o mesmo WebSocket das paginas; cada conexao segura o programa ate fechar
+-- the same WebSocket as the pages; each connection keeps the program alive until it closes
 lazy("WebSocket", function()
   return assert(loadfile(DIR .. "/websocket.lua", nil, env))()(R, function(url, protocols, on)
     local message, error_, open, close = on.message, on.error, on.open, on.close
@@ -690,7 +692,7 @@ R.hidden(console, "dir", fn(function(v) out(R.inspect(v) .. "\n") end, "dir"))
 R.hidden(console, "group", fn(function(...) if select("#", ...) > 0 then say(nil, nil, ...) end indent = indent .. "  " end, "group"))
 R.hidden(console, "groupEnd", fn(function() indent = indent:sub(3) end, "groupEnd"))
 
----------------------------------------------------------------- laco
+---------------------------------------------------------------- loop
 local function response(r)
   local h = {}
   for k, v in pairs(r.getResponseHeaders()) do h[k] = v end
@@ -712,7 +714,7 @@ local function dispatch(e)
   deliver(e)
   craftosEvent(e)
 end
--- fases como no Node: timers, um evento de E/S, setImmediate
+-- phases as in Node: timers, an I/O event, setImmediate
 local function loop()
   while not exiting do
     drain()
@@ -733,7 +735,6 @@ local function loop()
   end
 end
 
-local USAGE = "uso: node [arquivo.js | -e codigo] [argumentos]"
 return function(args)
   local argv = {"/node"}
   local start
@@ -744,7 +745,7 @@ return function(args)
     R.hidden(GO, "__filename", name) R.hidden(GO, "__dirname", ".")
   end
   if args[1] == "-e" then
-    if not args[2] then print(USAGE) return 9 end
+    if not args[2] then print(t("node.usage")) return 9 end
     for i = 3, #args do argv[#argv + 1] = args[i] end
     start = function() globals("[eval]") R.compile(args[2], "[eval]")() end
   elseif args[1] then
@@ -755,7 +756,7 @@ return function(args)
   else
     start = function()
       globals("[repl]")
-      out("Node no CraftOS. .exit sai\n> ")
+      out(t("node.repl_banner") .. "\n> ")
       hold(1)
       stdin = function(s)
         if s == ".exit" then stop(0) end

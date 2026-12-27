@@ -1,8 +1,8 @@
--- value: comprimentos, calc() e cores
+-- value: lengths, calc() and colours
 local M = {vw = 288, vh = 288, root = 16}
 local floor, max, min = math.floor, math.max, math.min
 
--- separa no nivel de cima (fora de parenteses e aspas)
+-- splits at the top level (outside parentheses and quotes)
 function M.split(s, sep)
   local out, i, st, n = {}, 1, 1, #s
   local pat = sep == " " and "[%s%(\"']" or "[" .. sep .. "%(\"']"
@@ -26,13 +26,13 @@ end
 local split = M.split
 local function trim(s) return (s:match("^%s*(.-)%s*$")) end
 M.trim = trim
--- aspas curvas, travessoes, reticencias e <> tipograficos (webnet guarda em Windows-1252) nas letras que a fonte do jogo tem
+-- curly quotes, dashes, ellipses and typographic <> (webnet keeps them in Windows-1252) on the letters the game font has
 local SHOW = {["\145"] = "'", ["\146"] = "'", ["\147"] = '"', ["\148"] = '"', ["\139"] = "<", ["\155"] = ">",
   ["\128"] = "EUR", ["\133"] = "...", ["\150"] = "-", ["\151"] = "-", ["\153"] = "(TM)"}
 local function show(s) return (s:gsub("[\128\133\139\145-\148\150\151\153\155]", SHOW)) end
 M.show = show
 
--- comprimento -> numero | funcao(base) | "auto" | nil
+-- length -> number | function(base) | "auto" | nil
 local UNIT = {px = 1, pt = 4 / 3, pc = 16, ["in"] = 96, cm = 37.8, mm = 3.78, ch = 8, ex = 8, q = 0.945, deg = 1, s = 1, ms = 0.001, turn = 360, rad = 57.2958}
 local parseExpr
 local function atom(s, i, fs)
@@ -133,7 +133,7 @@ function M.len(s, fs)
 end
 function M.reset() lenCache = {} end
 
--- ===== cores: {r,g,b,a} de 0 a 1 =====
+-- ===== colours: {r,g,b,a} from 0 to 1 =====
 local NAMED = {}
 for n, h in ([[black000000 white ffffff red ff0000 green 008000 blue 0000ff yellow ffff00 orange ffa500 gray 808080 grey 808080
 silver c0c0c0 maroon 800000 purple 800080 fuchsia ff00ff magenta ff00ff lime 00ff00 olive 808000 navy 000080 teal 008080 aqua 00ffff
@@ -271,8 +271,8 @@ function parseColor(s)
 end
 M.color = parseColor
 
--- gradiente linear -> {ang=, stops={{cor,pos}..}} ; demais imagens -> nil
--- pos = px|funcao(comprimento da linha do gradiente), resolvida na pintura
+-- linear gradient -> {ang=, stops={{colour,pos}..}} ; other images -> nil
+-- pos = px|function(length of the gradient line), resolved when painting
 function M.gradient(s)
   local fn, body = s:match("^%-?[%a%-]-(l?i?n?e?a?r?%-gradient)(%b())")
   if not s:find("linear-gradient", 1, true) then return nil end
@@ -306,8 +306,8 @@ function M.gradient(s)
   for k = 2, #stops - 1 do stops[k][2] = stops[k][2] or part((k - 1) / (#stops - 1)) end
   return {ang = ang, stops = stops}
 end
--- ===== fonte dos titulos grandes (propria): 1 digito base 32 por linha de pontos =====
--- pequena: 2 linhas de letras (6 pontos de altura, ate 5 de largura); minusculas usam as linhas 2-5
+-- ===== font for the big titles (our own): 1 base-32 digit per row of dots =====
+-- small: 2 rows of letters (6 dots high, up to 5 wide); lowercase uses rows 2-5
 local SMALL = {A = "25755", B = "65656", C = "34443", D = "65556", E = "74647", F = "74644", G = "34553", H = "55755",
   I = "72227", J = "11152", K = "55655", L = "44447", M = "hrlhh", N = "hpljh", O = "25552", P = "65644", Q = "25563",
   R = "65655", S = "34216", T = "72222", U = "55557", V = "55552", W = "hhlla", X = "55255", Y = "55222", Z = "71247",
@@ -320,7 +320,7 @@ local SMALL = {A = "25755", B = "65656", C = "34443", D = "65556", E = "74647", 
   [";"] = "01011", ["'"] = "11000", ["\""] = "55000", ["-"] = "00700", ["_"] = "00007", ["+"] = "02720", ["="] = "07070",
   ["?"] = "61202", ["("] = "24442", [")"] = "21112", ["/"] = "11244", ["$"] = "36236", ["%"] = "51245", ["&"] = "25256",
   ["#"] = "57575"}
--- grande: 3 linhas de letras (9 pontos): maiusculas 1-7, minusculas 3-7, descida 8-9
+-- big: 3 rows of letters (9 dots): capitals 1-7, lowercase 3-7, descenders 8-9
 local LARGE = {A = "ehhvhhh", B = "uhhuhhu", C = "ehggghe", D = "uhhhhhu", E = "vgguggv", F = "vgguggg", G = "ehgnhhf",
   H = "hhhvhhh", I = "7222227", J = "72222ic", K = "hikokih", L = "ggggggv", M = "hrllhhh", N = "hhpljhh", O = "ehhhhhe",
   P = "uhhuggg", Q = "ehhhlid", R = "uhhukih", S = "fgge11u", T = "v444444", U = "hhhhhhe", V = "hhhhha4", W = "hhhllla",
@@ -334,7 +334,7 @@ local LARGE = {A = "ehhvhhh", B = "uhhuhhu", C = "ehggghe", D = "uhhhhhu", E = "
   ["!"] = "1111101", [":"] = "0033033", [";"] = "00330332", ["'"] = "1110000", ["\""] = "5550000", ["-"] = "000f000",
   ["_"] = "000000v", ["+"] = "044v440", ["="] = "00v0v00", ["?"] = "eh12404", ["("] = "1222221", [")"] = "2111112",
   ["/"] = "11248gg", ["$"] = "4fke5u4", ["%"] = "op248j3", ["&"] = "cik8lid", ["#"] = "aavavaa"}
--- acentos (latin1): codigo -> letra e marca (1 agudo, 2 grave, 3 circunflexo, 4 til, 5 trema, 6 cedilha)
+-- accents (latin1): code -> letter and mark (1 acute, 2 grave, 3 circumflex, 4 tilde, 5 umlaut, 6 cedilla)
 local ACC = {}
 for base, list in pairs({a = "224:2 225:1 226:3 227:4 228:5", e = "232:2 233:1 234:3 235:5", i = "236:2 237:1 238:3 239:5",
   o = "242:2 243:1 244:3 245:4 246:5", u = "249:2 250:1 251:3 252:5", c = "231:6", n = "241:4"}) do
@@ -343,12 +343,12 @@ for base, list in pairs({a = "224:2 225:1 226:3 227:4 228:5", e = "232:2 233:1 2
     ACC[string.char(code - 32)] = {base:upper(), tonumber(m)}
   end
 end
--- marcas com 5 pontos de largura (2 linhas) e com 3 (1 linha)
+-- marks 5 dots wide (2 rows) and 3 (1 row)
 local MARK5 = {{2, 4}, {8, 4}, {4, 10}, {9, 22}, {0, 10}}
 local MARK3 = {1, 4, 2, 3, 5}
-local LOW = {a = "357", e = "763", i = "111", o = "757", u = "557"} -- vogais baixas, sob a marca
+local LOW = {a = "357", e = "763", i = "111", o = "757", u = "557"} -- low vowels, under the mark
 local cache = {{}, {}, {}}
--- letra c no tamanho lv (2 ou 3 linhas) -> linhas de pontos, largura em pontos, largura em letras
+-- letter c at size lv (2 or 3 rows) -> dot rows, width in dots, width in letters
 function M.glyph(c, lv)
   local q = cache[lv][c]
   if q == nil then
@@ -356,7 +356,7 @@ function M.glyph(c, lv)
     local g = font[a and a[1] or c]
     q = false
     if g then
-      local rows, all, w = {}, 0, 0
+      local rows, w = {}, 0
       for i = 1, lv * 3 do rows[i] = tonumber(g:sub(i, i), 32) or 0 end
       for i = 1, #rows do
         local v, b = rows[i], 0
@@ -367,7 +367,7 @@ function M.glyph(c, lv)
       if mark == 6 then
         if lv == 3 then rows[8], rows[9] = 4, 12 else rows[6] = 2 end
       elseif mark then
-        -- abre espaco para a marca encolhendo a letra
+        -- makes room for the mark by shrinking the letter
         local low = a[1] >= "a"
         if lv == 3 then
           if not low then rows = {0, 0, rows[1], rows[3], rows[4], rows[5], rows[7], 0, 0} end
@@ -395,7 +395,7 @@ function M.bigWidth(s, lv)
   end
   return n
 end
--- data:image/svg+xml,... -> texto do SVG (outros formatos embutidos ficam de fora)
+-- data:image/svg+xml,... -> SVG text (other embedded formats are left out)
 function M.dataSvg(u)
   local head, body = u:match("^data:image/svg%+xml([^,]*),(.*)$")
   if not head then return nil end

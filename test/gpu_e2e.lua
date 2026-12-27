@@ -7,7 +7,7 @@ local base = assert(..., "uso: luajit test/gpu_e2e.lua URL")
 local queue = {}
 os.getComputerID = function() return 9 end
 os.startTimer = function() return -1 end
-settings = {get = function(k) if k == "nexus.tv" then return base end end}
+settings = {get = function(k) if k == "nexus.tv" then return base end if k == "nexus.lang" then return "pt" end end}
 local body, out = os.tmpname(), os.tmpname()
 http = {request = function(o)
   local f = io.open(body, "wb") f:write(o.body or "") f:close()

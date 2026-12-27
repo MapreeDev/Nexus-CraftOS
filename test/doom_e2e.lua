@@ -11,7 +11,7 @@ local tv = ffi.new("struct tv")
 local function now() ffi.C.gettimeofday(tv, nil) return tonumber(tv.s) + tonumber(tv.us) / 1e6 end
 local say = io.write
 os.getComputerID = function() return 3 end
-settings = {get = function() return base end}
+settings = {get = function(name) if name == "nexus.lang" then return "pt" end return base end}
 MON.w, MON.h = 164, 52
 for _, t in ipairs{PC, MON} do
   t.isColour = function() return true end
@@ -135,7 +135,7 @@ else
   end
   step(0, wait)
   step(0.2, up("w"))
-  step(0.1, function() assert(PC.rows[19][1]:find("Vida 75%  Armadura 20%", 1, true), "placar em texto: " .. PC.rows[19][1]) end)
+  step(0.1, function() assert(PC.rows[19][1]:find("Health 75%  Armor 20%", 1, true), "placar em texto: " .. PC.rows[19][1]) end)
   step(0.1, key("leftCtrl")) -- o Doom falso toca um som
   step(0.3, up("leftCtrl"))
 end

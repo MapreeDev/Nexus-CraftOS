@@ -1,4 +1,5 @@
 -- imagem com width em % e sem height: usa a proporcao medida (nxratio)
+dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 local p = E.parse{html = '<style>body{margin:0}</style><img src=a width="50%" nxratio="4">', entities = function(s) return s end, load = function() return {} end}

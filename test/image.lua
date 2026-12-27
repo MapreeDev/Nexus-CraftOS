@@ -1,4 +1,5 @@
 -- endereco que devolve imagem vira pagina com a imagem, em vez de erro
+dofile("test/env.lua")
 os.epoch = os.epoch or function() return os.time() * 1000 end
 local W = assert(loadfile("src/nexus/webnet.lua"))(nil, assert(loadfile("src/nexus/sitedata.lua"))())
 local kind

@@ -1,7 +1,8 @@
 -- achar o video da pagina (sem navegador): <video>, og:video, JSON-LD, iframes e endereco direto
+dofile("test/env.lua")
 bit32 = bit32 or {}
 local W = dofile("src/nexus/webnet.lua")
-local M = assert(loadfile("src/nexus/media.lua"))(W)
+local M = assert(loadfile("src/nexus/media.lua"))(W, assert(loadfile("src/nexus/i18n.lua"))("src/nexus").t)
 local fails = 0
 local function eq(a, b, m) if a ~= b then fails = fails + 1 print("FALHOU " .. m .. ": " .. tostring(a) .. " ~= " .. tostring(b)) end end
 local PAGE = "https://site.test/ver/1"

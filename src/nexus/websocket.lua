@@ -1,5 +1,5 @@
--- WebSocket padrao (o do navegador) sobre net.connect; usado pelas paginas e pelo Node.
--- install(R, connect): connect(url, protocolos, on) -> conexao de net.lua. Devolve o construtor
+-- standard WebSocket (the browser's) over net.connect; used by the pages and by Node.
+-- install(R, connect): connect(url, protocols, on) -> connection of net.lua. Returns the constructor
 local SOURCE = [==[
 (function (connect, raw, pour) {
 const CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
@@ -61,7 +61,7 @@ class WebSocket {
     else if (ArrayBuffer.isView(data)) ok = this._conn.send(raw(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)), true);
     else if (typeof Blob === 'function' && data instanceof Blob) return data.arrayBuffer().then(b => this.send(b));
     else ok = this._conn.send(String(data), false);
-    if (!ok) throw new Error('mensagem grande demais ou fila de envio cheia');
+    if (!ok) throw new Error('message too big or send queue full');
   }
   close(code, reason) {
     if (code !== undefined && code !== 1000 && !(code >= 3000 && code <= 4999)) throw new Error('InvalidAccessError: invalid close code ' + code);
@@ -76,7 +76,7 @@ return WebSocket;
 ]==]
 
 return function(R, connect)
-  -- funcoes JS de open/message/... viram as de Lua que net.lua chama
+  -- the JS open/message/... functions become the Lua ones that net.lua calls
   local link = R.FN(function(_, url, protocols, on)
     local list = {}
     for i = 1, R.G(protocols, "length") do list[i] = R.TOS(R.G(protocols, tostring(i - 1))) end

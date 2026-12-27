@@ -1,4 +1,5 @@
 -- fidelidade de imagem: proporcao, posicao em pontos e arte plana sem pontilhado
+dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 -- desenha a pagina e devolve a caixa (em pontos) de tudo que nao e branco

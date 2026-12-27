@@ -1,6 +1,6 @@
--- o speaker como saida do AudioContext das paginas (js/webapi.lua). So notas, pelo playNote.
--- Como nos navegadores, so depois de um gesto na pagina; e cada gesto libera um tanto de notas,
--- para uma pagina nao ficar tocando sem parar.
+-- the speaker as the output of the pages' AudioContext (js/webapi.lua). Notes only, through playNote.
+-- As in browsers, only after a gesture on the page; and each gesture releases some notes,
+-- so that a page does not keep playing forever.
 local PER_GESTURE, PER_SECOND = 60, 8
 local INSTRUMENT = {sine = "harp", square = "bit", sawtooth = "banjo", triangle = "pling"}
 local M = {}
@@ -15,7 +15,7 @@ function M.play(page, frequency, kind)
     if peripheral.hasType(name, "speaker") then speaker = peripheral.wrap(name) break end
   end
   if not speaker then return end
-  -- o bloco de notas vai de fa#3 (185 Hz) duas oitavas acima; fora disso, muda de oitava
+  -- the note block goes from F#3 (185 Hz) two octaves up; outside that, it changes octave
   local pitch = math.floor(12 * math.log(frequency / 185) / math.log(2) + 0.5)
   if pitch < 0 then pitch = pitch % 12 elseif pitch > 24 then pitch = 13 + (pitch - 13) % 12 end
   if #recent >= PER_SECOND then table.remove(recent, 1) end

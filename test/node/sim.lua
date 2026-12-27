@@ -129,6 +129,7 @@ function M.world()
       end,
     }
     env.os, env.fs, env._G, env._ENV = os_, fs, env, env
+    env.settings = {get = function(name, default) if name == "nexus.lang" then return "pt" end return default end}
     env.peripheral = {
       getNames = function() return C.modem and {"back"} or {} end,
       hasType = function(_, t) return t == "modem" end,

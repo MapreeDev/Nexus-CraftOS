@@ -1,4 +1,5 @@
 -- WebP com perda: compara com a decodificacao do Pillow (.ppm) pelo erro medio
+dofile("test/env.lua")
 local function read(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 local function diff(im, name)

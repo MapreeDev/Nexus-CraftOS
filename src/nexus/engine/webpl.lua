@@ -1,16 +1,16 @@
--- webpl: WebP sem perda (VP8L) -> w, h, {0xAARRGGBB...}
+-- webpl: lossless WebP (VP8L) -> w, h, {0xAARRGGBB...}
 local floor, byte = math.floor, string.byte
 local P2 = {} for i = 0, 40 do P2[i] = 2 ^ i end
 local ORD = {17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
--- distancias curtas: linha * 16 + (8 - coluna)
+-- short distances: row * 16 + (8 - column)
 local PLANE = {24,7,23,25,40,6,39,41,22,26,38,42,56,5,55,57,21,27,54,58,37,43,72,4,71,73,20,28,53,59,
   70,74,36,44,88,69,75,52,60,3,87,89,19,29,86,90,35,45,68,76,85,91,51,61,104,2,103,105,18,30,102,106,34,46,
   84,92,67,77,101,107,50,62,120,1,119,121,83,93,17,31,100,108,66,78,118,122,33,47,117,123,49,63,99,109,82,94,
   0,116,124,65,79,16,32,98,110,48,115,125,81,95,64,114,126,97,111,80,113,127,96,112}
 
-local function broken() error("WebP quebrado", 0) end
+local function broken() error("broken WebP", 0) end
 
--- tabela de Huffman: 9 bits direto, o resto por tamanho (bits lidos do menor)
+-- Huffman table: 9 bits direct, the rest by length (bits read from the lowest)
 local function codes(len, n)
   local cnt, nxt, used, last = {}, {}, 0, 0
   for i = 0, 15 do cnt[i] = 0 end
@@ -19,7 +19,7 @@ local function codes(len, n)
     if l > 0 then cnt[l] = cnt[l] + 1 used = used + 1 last = i end
   end
   local lut, long = {}, {}
-  if used <= 1 then -- um simbolo so: nao gasta bits
+  if used <= 1 then -- a single symbol: uses no bits
     for q = 0, 511 do lut[q] = last * 16 end
     return {lut = lut, long = long}
   end
@@ -38,7 +38,7 @@ local function codes(len, n)
   return {lut = lut, long = long}
 end
 
--- ===== contas por canal em 0xAARRGGBB =====
+-- ===== maths per channel in 0xAARRGGBB =====
 local function add(x, y)
   local x1, x2, x3 = x % 256, x % 65536, x % 16777216
   local y1, y2, y3 = y % 256, y % 65536, y % 16777216
@@ -162,7 +162,7 @@ local function decode(s, pos, len, tick, raw, W, H)
 
   local function size(bits, v) return floor((v + P2[bits] - 1) / P2[bits]) end
 
-  -- imagem codificada: a principal (main) pode trocar de codigos por blocos
+  -- coded image: the main one can switch codes per block
   local function image(w, h, main)
     local cbits, csize, cache = 0, 0, {}
     if get(1) == 1 then
@@ -180,7 +180,7 @@ local function decode(s, pos, len, tick, raw, W, H)
         local g = floor(meta[i] / 256) % 65536
         meta[i] = g
         if g >= ngroups then ngroups = g + 1 end
-        -- cada grupo custa ~40 KB; o arquivo quebrado pede ate 65536
+        -- each group costs ~40 KB; a broken file asks for up to 65536
         if g >= 1000 then broken() end
       end
     end
@@ -193,7 +193,7 @@ local function decode(s, pos, len, tick, raw, W, H)
       local extra = floor((c - 2) / 2)
       return (2 + c % 2) * P2[extra] + get(extra) + 1
     end
-    -- multiplica em duas partes para nao passar da precisao do double
+    -- multiplies in two parts so as not to exceed the precision of a double
     local shift = P2[32 - cbits]
     local function remember(p)
       local lo = p % 65536
@@ -232,7 +232,7 @@ local function decode(s, pos, len, tick, raw, W, H)
           if csize > 0 then remember(p) end
         end
         n = n + count
-        -- a copia pode parar no meio de outro bloco
+        -- the copy may stop in the middle of another block
         step = 0
       else
         local p = cache[v - 280]
@@ -253,8 +253,8 @@ local function decode(s, pos, len, tick, raw, W, H)
     get(1)
     if get(3) ~= 0 then broken() end
   end
-  -- sem cabecalho e o alfa de um VP8: vale o limite do VP8
-  if w * h > (raw and 2500000 or 1000000) then error("WebP grande demais", 0) end
+  -- no header and the alpha of a VP8: the VP8 limit applies
+  if w * h > (raw and 2500000 or 1000000) then error("WebP too big", 0) end
 
   local todo, seen, xs = {}, {}, w
   while get(1) == 1 do
@@ -277,7 +277,7 @@ local function decode(s, pos, len, tick, raw, W, H)
   local px = image(xs, h, true)
   if (pos - 1) * 8 - nb > last * 8 then broken() end
 
-  -- desfaz as transformadas na ordem inversa
+  -- undoes the transforms in reverse order
   for k = #todo, 1, -1 do
     local t = todo[k]
     local tw, bits, data = t.w, t.bits, t.data
@@ -293,7 +293,7 @@ local function decode(s, pos, len, tick, raw, W, H)
         end
       end
       px = out
-    elseif t.type == 2 then -- soma o verde no vermelho e no azul
+    elseif t.type == 2 then -- adds green to red and blue
       for i = 1, tw * h do
         if tick and i % 4096 == 1 then tick() end
         local p = px[i]

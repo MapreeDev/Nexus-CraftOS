@@ -1,6 +1,7 @@
--- motor: HTML + CSS -> pagina pronta para blit
+-- engine: HTML + CSS -> page ready to blit
 -- render{html=, cols=, rows=, entities=fn, load=fn(href)->css|nil, tick=fn, status=fn}
 local dir = ...
+local t = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))(NEXUS_DIR or "/nexus").t
 local function use(name, ...)
   local f = assert(loadfile(dir .. "/" .. name .. ".lua", nil, _ENV or getfenv()))
   return f(...)
@@ -12,7 +13,7 @@ local L = use("layout")(V, C)
 local P = use("paint")(V)
 local UA = use("ua")
 local M = {V = V, C = C, D = D}
--- janela e tamanho da letra em px de CSS; o zoom divide os dois (164 letras a 150% = 875 px)
+-- window and letter size in CSS px; zoom divides both (164 letters at 150% = 875 px)
 function M.viewport(cols, rows, zoom)
   V.zoom, V.cw, V.ch = zoom, 8 / zoom, 12 / zoom
   V.vw, V.vh = math.floor(cols * V.cw + 0.5), math.floor(rows * V.ch + 0.5)
@@ -20,8 +21,8 @@ function M.viewport(cols, rows, zoom)
   P.scale()
 end
 M.viewport(51, 19, 1)
--- o tick cede a vez, e outra tela pode mudar o zoom no meio da montagem
-local ticker -- montagem calada (sem tick) herda o ultimo, como o layout ja fazia
+-- the tick yields the turn, and another screen may change the zoom during the build
+local ticker -- silent build (no tick) inherits the last one, as layout already did
 local function held(tick, cols, rows, zoom)
   ticker = tick or ticker
   local t = ticker
@@ -31,7 +32,7 @@ local snapshot
 
 function M.parse(o)
   local st = o.status or function() end
-  st("lendo HTML")
+  st(t("engine.reading_html"))
   local p = {}
   p.root, p.sheets, p.title, p.classes, p.ids = D.parse(o.html, o.entities, o.tick, o.js)
   p.tags = {html = true, body = true}
@@ -40,15 +41,15 @@ function M.parse(o)
   local want = {}
   for _, s in ipairs(p.sheets) do if s.href then want[#want + 1] = s.href end end
   if #want > 0 then
-    st("baixando CSS")
+    st(t("engine.downloading_css"))
     local got = o.load(want)
     for _, s in ipairs(p.sheets) do if s.href then s.css = got[s.href] or "" end end
   end
   return p
 end
--- HTML solto (innerHTML), com os atributos on*
+-- loose HTML (innerHTML), with the on* attributes
 function M.fragment(html, ent) return (D.parse(html, ent, nil, true)) end
--- as folhas de cada arvore de sombra, uma vez por texto diferente
+-- the style sheets of each shadow tree, once per different text
 local NONE = {}
 local function shadowSheets(bk, root)
   local added = {}
@@ -74,12 +75,12 @@ local function shadowSheets(bk, root)
   end
   walk(root)
 end
--- a cascata ja lida vale enquanto as folhas e tudo o que as regras usam continuam la
--- (remontar depois de um script nao rele megas de CSS; a janela faz parte da chave)
+-- the cascade already read stays valid while the sheets and everything the rules use are still there
+-- (rebuilding after a script does not reread megabytes of CSS; the window is part of the key)
 local function fresh(c, p)
   if not c or #c.css ~= #p.sheets then return false end
   for i, s in ipairs(p.sheets) do if c.css[i] ~= s.css then return false end end
-  -- nome novo so obriga a reler se alguma regra foi descartada por falta dele
+  -- a new name only forces a reread if some rule was discarded for lack of it
   for _, k in ipairs{"classes", "ids", "tags"} do
     local used = c.bk.used
     for w in pairs(p[k]) do if not used[k][w] and used.miss and used.miss[w] then return false end end
@@ -93,11 +94,11 @@ local function book(p, key, tick, st)
     bk.tick, bk.stack, bk.on, bk.anc = tick or function() end, {}, {}, {{}, {}, {}}
     return bk
   end
-  st("lendo CSS")
-  local used = {} -- copia: os nomes que aparecerem depois se comparam com os desta leitura
+  st(t("engine.reading_css"))
+  local used = {} -- copy: the names that appear later are compared with those of this reading
   for _, k in ipairs{"classes", "ids", "tags"} do used[k] = {} for w in pairs(p[k]) do used[k][w] = true end end
   local bk = C.book(used, tick, p.hot)
-  p.dep = p.dep or {up = {}, side = {}, upside = {}, gen = 0} -- gen: a mesma para as copias de p
+  p.dep = p.dep or {up = {}, side = {}, upside = {}, gen = 0} -- gen: the same, for the copies of p
   bk.dep = p.dep
   C.add(bk, UA, true)
   local css = {}
@@ -106,18 +107,18 @@ local function book(p, key, tick, st)
     if C.media(s.media) then C.add(bk, s.css) end
   end
   bk.scoped = p.root.scoped
-  if bk.scoped then shadowSheets(bk, p.root) return bk end -- as folhas das sombras vivem na arvore
-  -- computador e monitor: duas janelas; com mais (outro zoom), recomeca
+  if bk.scoped then shadowSheets(bk, p.root) return bk end -- the shadow sheets live in the tree
+  -- computer and monitor: two windows; with more (another zoom), it starts over
   if not p.books or p.nbooks >= 2 then p.books, p.nbooks = {}, 0 end
   if not p.books[key] then p.nbooks = p.nbooks + 1 end
   p.books[key] = {bk = bk, css = css}
   return bk
 end
--- ===== o que mudou desde a ultima montagem =====
--- Compara o DOM com um retrato (vale para qualquer caminho que mexa nele) e anota em cada elemento
--- a geracao em que mudou: tv na subarvore, kv nos filhos que sao elementos, sh no proprio estilo,
--- av no dos descendentes, sd/sdd nos irmaos seguintes. Junta tambem os nomes que as regras usam e
--- refaz o texto dos <svg> em que o script mexeu
+-- ===== what changed since the last build =====
+-- Compares the DOM with a snapshot (valid for any path that changes it) and notes on each element
+-- the generation in which it changed: tv in the subtree, kv in the children that are elements, sh in its own style,
+-- av in the descendants, sd/sdd in the next siblings. Also collects the names the rules use and
+-- rebuilds the text of the <svg> that the script changed
 function M.rescan(p)
   p.dep = p.dep or {up = {}, side = {}, upside = {}, gen = 0}
   local dep = p.dep
@@ -129,7 +130,7 @@ function M.rescan(p)
     if side[x] then c.sd = g end
     if upside[x] then c.sdd = g end
   end
-  local function classes(c, a, b) -- as que so um dos lados tem
+  local function classes(c, a, b) -- the ones only one side has
     local other = " " .. (b or ""):gsub("%s+", " ") .. " "
     for w in (a or ""):gmatch("%S+") do if not other:find(" " .. w .. " ", 1, true) then note(c, "." .. w) end end
   end
@@ -139,7 +140,7 @@ function M.rescan(p)
     elseif k == "id" then if a then note(c, "#" .. a) end if b then note(c, "#" .. b) end end
   end
   local tags = p.tags
-  -- elemento nunca visto: so o retrato, sem comparar (e a carga da pagina inteira)
+  -- element never seen: only the snapshot, without comparing (this is the whole page load)
   local function first(c)
     local now, t, n = c.attrs, NONE, 0
     for k, v in pairs(now) do
@@ -164,7 +165,7 @@ function M.rescan(p)
         if q.tag then
           list[i], q.up = q, c
           tags[q.tag] = true
-          if q.sa then q.av = g end -- ja tinha retrato: veio de outro lugar
+          if q.sa then q.av = g end -- already had a snapshot: it came from elsewhere
           first(q)
         else list[i] = q.text or false end
       end
@@ -199,7 +200,7 @@ function M.rescan(p)
     if tag == "svg" then
       if c.sv ~= c.svg then c.sv, changed = c.svg, true end
     else
-      if c.shadow then look(c.shadow) end -- pagina com sombra e sempre remontada inteira: so os nomes
+      if c.shadow then look(c.shadow) end -- page with shadow is always rebuilt whole: only the names
       local old, i, edit, els = c.snap, 0, false, false
       for _, q in ipairs(c.children) do
         local e = q.text or false
@@ -210,7 +211,7 @@ function M.rescan(p)
             tags[q.tag] = true
             first(q)
           else
-            if q.up ~= c then q.av, q.tv, q.up, changed = g, g, c, true end -- veio de outro pai: outros ancestrais
+            if q.up ~= c then q.av, q.tv, q.up, changed = g, g, c, true end -- came from another parent: other ancestors
             if look(q) then changed = true end
           end
         end
@@ -236,10 +237,10 @@ function M.rescan(p)
   elseif look(p.root) and dep.hasAll then dep.all = g end
   p.scanned = true
 end
--- caixas e fragmentos, aproveitando da montagem anterior o que nao mudou
+-- boxes and fragments, reusing from the previous build what did not change
 local function build(p, bk, width, tick)
   bk.stack, bk.on, bk.anc = {}, {}, {{}, {}, {}}
-  -- a primeira montagem da pagina nao grava nada (carga sem custo): so depois do primeiro retrato
+  -- the first build of a page saves nothing (free load): only after the first snapshot
   local inc = p.root.sa and not (bk.scoped or bk.whole) and {map = bk.map or setmetatable({}, {__mode = "v"}), g = p.dep.gen, all = p.dep.all or 0}
   bk.map = inc and inc.map or nil
   local boxes = L.build(p.root, bk, tick, inc or nil)
@@ -253,15 +254,15 @@ function M.render(p, o)
   M.viewport(o.cols, o.rows, zoom)
   local tick = held(o.tick, o.cols, o.rows, zoom)
   V.reset()
-  -- quem mexeu no DOM sem chamar rescan() tambem ve a mudanca
+  -- whoever changed the DOM without calling rescan() also sees the change
   if p.root.sa and not p.scanned then M.rescan(p) end
   p.scanned = false
   p.hot = p.hot or {}
   local bk = book(p, o.cols .. "|" .. o.rows .. "|" .. zoom, tick, st)
-  st("montando caixas")
+  st(t("engine.building_boxes"))
   if bk.dyn then
-    if bk.dyn.checked or bk.dyn["placeholder-shown"] or bk.dyn.invalid then snapshot(p) end -- antes de montar
-    if p.fragment and not p.target then -- o #id do endereco vira :target
+    if bk.dyn.checked or bk.dyn["placeholder-shown"] or bk.dyn.invalid then snapshot(p) end -- before building
+    if p.fragment and not p.target then -- the #id of the address becomes :target
       local function find(n)
         for _, c in ipairs(n.children) do
           if c.tag then
@@ -277,7 +278,7 @@ function M.render(p, o)
   end
   local boxes, fr = build(p, bk, o.cols * V.cw, tick)
   local pg = {fr = fr, w = o.cols, zoom = zoom, rows = o.rows, h = P.measure(fr), title = p.title, rules = bk.count, seen = bk.seen}
-  -- a faixa ja pintada da pagina anterior: strip() refaz nela so o que mudou
+  -- the already painted strip of the previous page: strip() redoes only what changed in it
   if bk.map then pg.strip, bk.pg, pg.live = bk.pg and bk.pg.strip, pg, true end
   if bk.dyn then
     pg.bk, pg.boxes, pg.p = bk, boxes, p
@@ -285,7 +286,7 @@ function M.render(p, o)
   return pg
 end
 
--- ===== estados =====
+-- ===== states =====
 function snapshot(p)
   local out = {}
   local function walk(n)
@@ -319,7 +320,7 @@ local function flags(p, want)
   mark(want.target, "target")
   return set
 end
--- o que mudou desde o ultimo desenho: {no, estado}
+-- what changed since the last drawing: {no, state}
 local function changes(p, set)
   local out, old = {}, p.marked or {}
   for n, t in pairs(old) do for s in pairs(t) do if not (set[n] and set[n][s]) then out[#out + 1] = {n, s} end end end
@@ -342,7 +343,7 @@ local function number(n)
   for _, c in ipairs(n.children) do if c.tag then sib[#sib + 1] = c c.sib, c.idx, c.parent = sib, #sib, n end end
   return sib
 end
--- estilo (e o de ::before/::after) de cada elemento sob as raizes
+-- style (and of ::before/::after) of each element under the roots
 local function styles(pg, roots)
   local bk, top, out = pg.bk, pg.p.root, {}
   bk.stack, bk.on, bk.anc = {}, {}, {{}, {}, {}}
@@ -366,7 +367,7 @@ local function styles(pg, roots)
     while n do if roots[n] then return true end n = n.parent end
   end
   for r in pairs(roots) do
-    if covered(r) then -- um ancestral ja anda por ele
+    if covered(r) then -- an ancestor already walks through it
     elseif r == top or not r.parent then for _, c in ipairs(number(r)) do walk(c, bk.base, {}) end
     else number(r.parent) walk(r, above(r.parent)) end
   end
@@ -379,8 +380,8 @@ local function differs(a, b)
   return false
 end
 local function hidden(d) return d.display == "none" and 1 or d.visibility == "hidden" and 2 or tonumber(d.opacity) == 0 and 3 end
--- aplica want = {hover=, active=, focus=, visible=, target=} a pagina p e as suas montagens pgs
--- devolve as montagens que mudaram, se algo escondido apareceu e se o foco ganhou estilo do site
+-- applies want = {hover=, active=, focus=, visible=, target=} to page p and its builds pgs
+-- returns the builds that changed, whether something hidden appeared, and whether the focus got the site's style
 function M.state(p, pgs, want, tick)
   local dirty, revealed, styled = {}, false, false
   if not p.hot then return dirty, revealed, styled end
@@ -393,11 +394,11 @@ function M.state(p, pgs, want, tick)
     for _, c in ipairs(pg.bk and list or {}) do
       local n = c[1]
       for _, e in ipairs(pg.bk.dyn[c[2]] or {}) do
-        -- ja dentro do alcance: nem compara
+        -- already in range: does not even compare
         if (e.has or e.sib or not roots[n]) and M.C.hits(n, e) then
           if e.has then roots[p.root] = true
           elseif e.sib and n.parent then
-            local sib = number(n.parent) -- o elemento e os irmaos depois dele
+            local sib = number(n.parent) -- the element and the siblings after it
             for i = n.idx, #sib do roots[sib[i]] = true end
           else roots[n] = true end
         end
@@ -413,7 +414,7 @@ function M.state(p, pgs, want, tick)
     if key then n[key] = g end
     while n do n.tv, n = g, n.parent or n.up end
   end
-  -- o contorno do foco muda a caixa e a tinta mesmo sem mudar o estilo
+  -- the focus outline changes the box and the ink even without changing the style
   local focused = false
   for _, c in ipairs(list) do if c[2]:find("^focus") then touch(c[1]) focused = true end end
   for _, q in ipairs(todo) do
@@ -441,11 +442,11 @@ function M.state(p, pgs, want, tick)
   end
   return dirty, revealed, styled
 end
--- desenha as linhas a..b da pagina
+-- draws lines a..b of the page
 function M.strip(pg, a, b, getimg, va, vb)
   M.viewport(pg.w, pg.rows, pg.zoom)
   local st, raw, painted = pg.strip, nil, nil
-  -- a faixa anterior cobre o que aparece: refaz so as linhas em que os fragmentos mudaram
+  -- the previous strip covers what shows: redoes only the lines where the fragments changed
   if st and st.raw and st.fr ~= pg.fr and st.h == pg.h and st.a <= (va or a) and st.b >= (vb or b) then
     local set, n = P.damage(st.fr, pg.fr, st.a, st.b), 0
     for _ in pairs(set or {}) do n = n + 1 end
@@ -453,26 +454,26 @@ function M.strip(pg, a, b, getimg, va, vb)
   end
   raw = raw or P.paint(pg.fr, pg.w, a, b, getimg)
   local out = P.quantize(raw, va, vb)
-  -- a faixa crua so fica na pagina que ja foi redesenhada (memoria)
+  -- the raw strip only stays on the page that was already redrawn (memory)
   out.raw, out.fr, out.h, out.repainted = pg.live and raw, pg.fr, pg.h, painted
   return out
 end
 M.I = use("image")
 M.resample, M.show = P.resample, V.show
 M.S = use("svg", V, D)
--- bytes -> imagem no tamanho pedido
+-- bytes -> image at the requested size
 function M.decode(s, w, h, tw, th, color, tick)
   local k = M.I.kind(s)
   if k == "svg" then
     local im, err = M.S.draw(s, w, h, tw, th, color, tick)
-    -- o tamanho proprio do SVG vale como o de uma foto
+    -- the SVG's own size counts as that of a photo
     local root = im and s:match("<svg[^>]*>")
     local nw, nh = (root or ""):match('%swidth="([%d%.]+)"'), (root or ""):match('%sheight="([%d%.]+)"')
     if nw and nh then im.nw, im.nh = math.floor(nw + 0.5), math.floor(nh + 0.5) end
     return im, err
   end
   if not k then return nil, "formato" end
-  if k == "webp" then -- sob demanda: need("webp") baixa e diz o motivo se nao der (get.lua)
+  if k == "webp" then -- on demand: need("webp") downloads it and says why if it fails (get.lua)
     if not M.W then
       M.noW = M.noW or M.need and M.need("webp")
       if M.noW then return nil, M.noW end

@@ -1,4 +1,5 @@
 -- explorador de arquivos (sem navegador): lista, abre, mostra e toca do disco
+dofile("test/env.lua")
 local W = dofile("src/nexus/webnet.lua")
 local disk = {["a.txt"] = "linha <1>\n", ["z"] = {}, ["disk"] = {["foto.png"] = "\137PNG", ["som.dfpwm"] = string.rep("x", 15000),
   ["ani.bimg"] = [==[{

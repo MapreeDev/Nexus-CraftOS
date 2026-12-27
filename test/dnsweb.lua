@@ -90,7 +90,7 @@ S.eq(game.asked[1], "4 abc", "o bilhete e do numero do computador, nao do nome")
 
 -- outra pagina, e de volta so pelo nome na barra
 go("nada.local")
-see("nao existe na rede do jogo")
+see("n\227o existe na rede do jogo")
 go("zap.local")
 see("pagina do zap")
 
@@ -103,7 +103,7 @@ go("local/rede")
 see("Nenhum site .local no ar")
 
 go("nada.local")
-see("nao existe na rede do jogo")
+see("n\227o existe na rede do jogo")
 go("ws://zap.local")
 see("pagina do zap")
 

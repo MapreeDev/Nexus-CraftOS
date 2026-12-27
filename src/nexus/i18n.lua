@@ -31,10 +31,19 @@ function I.relay(message)
   if not code then return message end
   local key, values = "relay." .. code, {}
   for name, value in args:gmatch(" (%w+)=(%S*)") do
-    values[name] = value:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+    value = value:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+    values[name] = I.relay(value) -- a message inside another
   end
   local found = I.t(key, values)
   return found == key and text or found
+end
+
+-- the text nodes of a page the relay built; only known codes, so a title such as "[MV] Song" stays
+function I.page(html)
+  return (html:gsub(">(%[([%l%d_]+)[^%]<]*%] [^<]*)", function(message, code)
+    if I.t("relay." .. code) == "relay." .. code then return nil end
+    return ">" .. I.relay(message):gsub("<", "&lt;")
+  end))
 end
 
 return I

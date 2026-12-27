@@ -1,13 +1,15 @@
--- sitedata: um pote so de cookies (RFC 6265bis, o que importa) e o localStorage.
--- O que tem validade vai para um arquivo do computador; quem usa o computador consegue ler.
+-- sitedata: one jar of cookies (RFC 6265bis, the part that matters) and localStorage.
+-- What has an expiry goes to a file on the computer; whoever uses the computer can read it.
 local file = ...
+local DIR = NEXUS_DIR or "/nexus"
+local t = assert(loadfile(DIR .. "/i18n.lua", nil, _ENV))(DIR).t
 local D = {}
-local MAX_FILE, MAX_ORIGIN = 49152, 16384 -- no disco: total e localStorage de cada origem
+local MAX_FILE, MAX_ORIGIN = 49152, 16384 -- on disk: total, and localStorage of each origin
 local PER_DOMAIN, TOTAL, MAX_COOKIE, MAX_AGE = 50, 300, 4096, 400 * 86400
 
 local function now() return math.floor(os.epoch("utc") / 1000) end
 
--- ===== enderecos =====
+-- ===== addresses =====
 local function split(u)
   local scheme, auth, path = tostring(u):match("^(%a+)://([^/?#]*)([^?#]*)")
   if not scheme then return "", "", "/" end
@@ -34,7 +36,7 @@ function D.referer(from, to)
   if not a or from:find("^https:") and to:find("^http:") then return nil end
   return a == D.origin(to) and (from:gsub("#.*", "")) or a .. "/"
 end
--- cabecalhos da resposta em minusculas; o CC pode entregar o mesmo nome com duas grafias
+-- response headers in lowercase; the CC may send the same name in two spellings
 function D.lower(headers)
   local out = {}
   for k, v in pairs(headers or {}) do
@@ -44,8 +46,8 @@ function D.lower(headers)
   return out
 end
 
--- ===== dominios =====
--- lista minima de sufixos publicos: ninguem grava cookie que valha para todos os sites deles
+-- ===== domains =====
+-- minimal list of public suffixes: nobody stores a cookie that would be valid for all their sites
 local SECOND = {com = true, net = true, org = true, gov = true, edu = true, co = true, ac = true}
 local SUFFIX = {}
 for s in ([[github.io gitlab.io pages.dev workers.dev r2.dev vercel.app netlify.app herokuapp.com web.app firebaseapp.com
@@ -68,11 +70,11 @@ local function under(host, domain) return host == domain or host:sub(-#domain - 
 local function site(url) return siteOf(unscoped(hostOf(url))) end
 local function cross(from, url) return from ~= nil and site(from) ~= site(url) end
 
--- ===== o pote =====
-local jar = {} -- dominio -> "nome\0path" -> cookie
-local stores = {} -- origem -> {local = {}, session = {}}
+-- ===== the jar =====
+local jar = {} -- domain -> "name\0path" -> cookie
+local stores = {} -- origin -> {local = {}, session = {}}
 local seq, total, last = 0, 0, ""
--- chamado quando ha o que gravar (o navegador agrupa e grava depois)
+-- called when there is something to write (the browser groups and writes later)
 D.changed = function() end
 
 local MONTH = {jan = 1, feb = 2, mar = 3, apr = 4, may = 5, jun = 6, jul = 7, aug = 8, sep = 9, oct = 10, nov = 11, dec = 12}
@@ -82,7 +84,7 @@ local function date(s)
   if not m then return nil end
   y = tonumber(y)
   if y < 100 then y = y + (y < 70 and 2000 or 1900) end
-  -- dias desde 1970, sem depender do fuso do os.time
+  -- days since 1970, without depending on the timezone of os.time
   if m <= 2 then y = y - 1 end
   local yoe = y % 400
   local doy = math.floor((153 * (m > 2 and m - 3 or m + 9) + 2) / 5) + d - 1
@@ -120,7 +122,7 @@ local function put(c)
   if total > TOTAL then drop(oldest()) end
 end
 
--- um Set-Cookie (ou uma atribuicao a document.cookie)
+-- a Set-Cookie (or an assignment to document.cookie)
 local function keep(url, line, script, foreign)
   local scheme, _, path = split(url)
   local host, secure = hostOf(url), scheme == "https"
@@ -160,7 +162,7 @@ local function keep(url, line, script, foreign)
   if script and c.httponly then return end
   local old = jar[c.domain] and jar[c.domain][name .. "\0" .. c.path]
   if old and script and old.httponly then return end
-  -- pagina sem https nao mexe num cookie Secure
+  -- a page without https does not touch a Secure cookie
   if not secure then
     for d, list in pairs(jar) do
       for _, o in pairs(list) do
@@ -171,10 +173,10 @@ local function keep(url, line, script, foreign)
   put(c)
   D.changed()
 end
--- from: pagina que fez o pedido (nil = o proprio usuario); top: navegacao de tela cheia
+-- from: the page that made the request (nil = the user); top: top-level navigation
 function D.set(url, header, from, top)
   local foreign = not top and cross(from, url)
-  -- varios Set-Cookie chegam juntos, separados por virgula (a data de Expires tambem tem uma)
+  -- several Set-Cookie headers arrive together, separated by commas (the Expires date has one too)
   for one in header:gsub(",%s*([^;,=%s]+=)", "\n%1"):gmatch("[^\n]+") do keep(url, one, false, foreign) end
 end
 function D.write(url, line) keep(url, line, true) end
@@ -196,7 +198,7 @@ local function matching(url, keepIf)
   for i, c in ipairs(out) do out[i] = c.name .. "=" .. c.value end
   return table.concat(out, "; ")
 end
--- cabecalho Cookie do pedido; o = {from, top, method}
+-- Cookie header of the request; o = {from, top, method}
 function D.header(url, o)
   o = o or {}
   local foreign = cross(o.from, url)
@@ -211,7 +213,7 @@ function D.store(origin)
   return stores[origin]
 end
 
--- ===== arquivo =====
+-- ===== file =====
 local function esc(s) return (s:gsub("[%%\t\r\n]", function(c) return ("%%%02X"):format(c:byte()) end)) end
 local function unesc(s) return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
 local function serialize()
@@ -224,7 +226,7 @@ local function serialize()
     out[#out + 1], size = line, size + #line + 1
     return true
   end
-  -- cookies primeiro, os mais novos antes: se faltar espaco saem os velhos
+  -- cookies first, newest first: if space runs out, the old ones go
   local list, t = {}, now()
   for _, l in pairs(jar) do
     for _, c in pairs(l) do if c.expires and c.expires > t then list[#list + 1] = c end end
@@ -241,7 +243,7 @@ local function serialize()
   for _, o in ipairs(origins) do
     local t2, keys, used = stores[o]["local"], {}, 0
     for k in pairs(t2) do keys[#keys + 1] = k end
-    -- os pequenos (a sessao, o tema) antes dos caches
+    -- the small ones (session, theme) before the caches
     table.sort(keys, function(a, b) local x, y = #a + #t2[a], #b + #t2[b] if x ~= y then return x < y end return a < b end)
     for _, k in ipairs(keys) do
       used = used + #k + #t2[k]
@@ -250,7 +252,7 @@ local function serialize()
   end
   return out[1] and table.concat(out, "\n") .. "\n" or ""
 end
--- grava so se mudou; disco cheio nao derruba nada e o arquivo antigo fica
+-- writes only if it changed; a full disk breaks nothing and the old file stays
 function D.save()
   if not file then return end
   local text = serialize()
@@ -283,7 +285,7 @@ local function load_()
 end
 if file then pcall(load_) end
 
--- ===== dados dos sites =====
+-- ===== site data =====
 function D.sites()
   local by = {}
   local function at(host)
@@ -304,7 +306,7 @@ function D.sites()
   table.sort(out, function(a, b) return a.site < b.site end)
   return out
 end
--- sem site apaga tudo
+-- no site: clears everything
 function D.clear(site)
   for domain, list in pairs(jar) do
     if not site or siteOf(domain) == site then
@@ -314,7 +316,7 @@ function D.clear(site)
   end
   for o, st in pairs(stores) do
     if not site or siteOf(hostOf(o)) == site then
-      -- a mesma tabela pode estar em uso por uma pagina aberta
+      -- the same table may be in use by a page that is open
       for _, t in pairs(st) do for k in pairs(t) do t[k] = nil end end
       stores[o] = nil
     end
@@ -323,16 +325,16 @@ function D.clear(site)
 end
 local function html(s) return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 function D.page()
-  local out = {"<title>Dados dos sites</title><style>body{margin:0;background:#1c1917;color:#fafaf9}h3{color:#ff9233;margin:8px 16px}" ..
-    "p{margin:0 16px 12px}a{background:#44403c;color:#fafaf9;padding:0 8px;text-decoration:none}.s{color:#a8a29e}</style><h3>Dados dos sites</h3>"}
+  local out = {"<title>" .. t("sitedata.title") .. "</title><style>body{margin:0;background:#1c1917;color:#fafaf9}h3{color:#ff9233;margin:8px 16px}" ..
+    "p{margin:0 16px 12px}a{background:#44403c;color:#fafaf9;padding:0 8px;text-decoration:none}.s{color:#a8a29e}</style><h3>" .. t("sitedata.title") .. "</h3>"}
   local sites = D.sites()
   for _, s in ipairs(sites) do
     local name = html(s.site)
-    out[#out + 1] = ("<p><b>%s</b> <a href=\"browser:dados:%s\">Apagar</a><br><span class=s>%d cookie(s), %d bytes guardados</span>")
-      :format((name:gsub("~(%d+)$", " (pc%1)")), name, s.cookies, s.bytes)
+    out[#out + 1] = ("<p><b>%s</b> <a href=\"browser:dados:%s\">%s</a><br><span class=s>%s</span>")
+      :format((name:gsub("~(%d+)$", " (pc%1)")), name, t("sitedata.delete"), t("sitedata.usage", {n = s.cookies, bytes = s.bytes}))
   end
-  out[#out + 1] = sites[1] and '<p><a href="browser:dados:*">Apagar tudo</a>' or "<p>Nenhum site guardou nada."
-  out[#out + 1] = "<p class=s>Quem usa este computador consegue ler o que fica gravado."
+  out[#out + 1] = sites[1] and '<p><a href="browser:dados:*">' .. t("sitedata.delete_all") .. "</a>" or "<p>" .. t("sitedata.empty")
+  out[#out + 1] = "<p class=s>" .. t("sitedata.privacy_note")
   return table.concat(out)
 end
 return D

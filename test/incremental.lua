@@ -1,5 +1,6 @@
 -- redesenho incremental = remontagem do zero, celula a celula e cor a cor, depois de mutacoes sorteadas
 -- uso: incremental.lua [casos] [primeira semente]   (CSS=nome roda so uma folha)
+dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 local CASES, FIRST = tonumber(arg and arg[1]) or 120, tonumber(arg and arg[2]) or 1

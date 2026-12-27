@@ -2,7 +2,7 @@
 const querystring = require('querystring');
 const path = require('path');
 
-// URLSearchParams segue application/x-www-form-urlencoded: espaco vira +
+// URLSearchParams follows application/x-www-form-urlencoded: space becomes +
 const enc = s => encodeURIComponent(s).replace(/%20/g, '+').replace(/[!'()~]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 const dec = s => querystring.unescape(s.replace(/\+/g, ' '));
 
@@ -114,7 +114,7 @@ class URL {
   toJSON() { return this.href; }
 }
 
-// url.parse legado: aceita caminho sem protocolo
+// legacy url.parse: accepts a path without a protocol
 function parse(s, parseQuery) {
   const u = split(String(s));
   const host = u.authority === undefined ? null : u.authority.slice(u.authority.lastIndexOf('@') + 1).toLowerCase();

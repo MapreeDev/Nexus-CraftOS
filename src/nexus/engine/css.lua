@@ -1,4 +1,4 @@
--- css: folhas de estilo -> regras; regras + no -> estilo final (cascata, camadas, var())
+-- css: style sheets -> rules; rules + node -> final style (cascade, layers, var())
 return function(V)
 local M = {}
 local split, trim = V.split, V.trim
@@ -19,8 +19,8 @@ visibility opacity z-index top right bottom left inset inset-inline inset-block 
 inset-block-end transform translate scale transform-origin aspect-ratio box-sizing vertical-align inline-size block-size max-inline-size min-inline-size
 all content container container-type direction column-count column-width columns grid-template-rows grid-auto-rows grid-template-areas grid-area table-layout border-spacing border-collapse border-radius mask mask-image -webkit-mask -webkit-mask-image clip object-fit clip-path -webkit-line-clamp -ee-clearfix line-height
 outline outline-color outline-style box-shadow text-decoration text-decoration-line]])
-local INHERIT = {"direction", "border-collapse", "border-spacing", "color", "visibility", "white-space", "text-align", "text-transform", "list-style-type", "line-height", "text-decoration-line"} -- o sublinhado vale para o que esta dentro
-local ALIAS = {["text-decoration"] = "text-decoration-line", -- so a linha importa, e assim "inherit" vale
+local INHERIT = {"direction", "border-collapse", "border-spacing", "color", "visibility", "white-space", "text-align", "text-transform", "list-style-type", "line-height", "text-decoration-line"} -- the underline applies to what is inside
+local ALIAS = {["text-decoration"] = "text-decoration-line", -- only the line matters, so "inherit" works
   ["inline-size"] = "width", ["block-size"] = "height", ["max-inline-size"] = "max-width", ["min-inline-size"] = "min-width",
   ["grid-gap"] = "gap", mask = "mask-image", ["-webkit-mask"] = "mask-image", ["-webkit-mask-image"] = "mask-image", ["-webkit-background-clip"] = "background-clip"}
 for _, p in ipairs({"margin", "padding"}) do
@@ -31,8 +31,8 @@ for a, b in pairs({["inline-start"] = "left", ["inline-end"] = "right", ["block-
   ALIAS["inset-" .. a], ALIAS["border-" .. a] = b, "border-" .. b
 end
 
--- ===== seletores =====
--- estados: os de DYN so existem depois de um toque/tecla; os outros saem do proprio elemento
+-- ===== selectors =====
+-- states: the DYN ones exist only after a touch or key; the others come from the element itself
 local DYN = words("hover active focus focus-visible focus-within target")
 local STATE = words("hover active focus focus-visible focus-within target disabled checked invalid required placeholder-shown")
 local function checkedNow(n)
@@ -49,7 +49,7 @@ local function state(n, s)
   local a = n.attrs
   if s == "disabled" then return a.disabled ~= nil or n.off == true end
   if s == "required" then return a.required ~= nil end
-  local ck, ev = n.uck, n.uev -- retrato do ultimo desenho (M.state compara com o de agora)
+  local ck, ev = n.uck, n.uev -- snapshot of the last drawing (M.state compares it with the current one)
   if ck == nil then ck = checkedNow(n) end
   if ev == nil then ev = emptyNow(n) end
   if s == "checked" then return ck and (n.tag == "input" or n.tag == "option") end
@@ -58,8 +58,8 @@ local function state(n, s)
   if a.type == "checkbox" or a.type == "radio" then return not ck end
   return ev
 end
-local blind = false -- casa ignorando estados: quem poderia ser afetado
--- regra descartada por falta de um nome: se ele aparecer na pagina, a folha tem de ser relida
+local blind = false -- matches ignoring states: who could be affected
+-- rule discarded for lack of a name: if it shows up on the page, the sheet must be read again
 local function miss(used, w) used.miss = used.miss or {} used.miss[w] = true end
 local compile
 local function ident(s, i)
@@ -80,7 +80,7 @@ local function ident(s, i)
   end
   return table.concat(out), j
 end
--- fecha parenteses respeitando "\(" dos seletores do Tailwind
+-- closes parentheses, respecting "\(" in Tailwind selectors
 local function closing(s, i)
   local d = 0
   while true do
@@ -125,7 +125,7 @@ local function nth(a)
   if x then return tonumber(x) or (x == "-" and -1 or 1), tonumber(y) or 0 end
   return 0, tonumber(a) or -1
 end
--- devolve cadeia da direita para a esquerda, ou nil se nunca vai casar
+-- returns the chain from right to left, or nil if it never matches
 function compile(s, used)
   local parts, spec, i, n = {}, 0, 1, #s
   local cur, comb = {}, nil
@@ -168,12 +168,12 @@ function compile(s, used)
         spec = spec + 100
         i = e + 1
       elseif c == ":" then
-        -- ::before e ::after so valem no fim: viram uma caixa do proprio elemento
+        -- ::before and ::after count only at the end: they become a box of the element itself
         local pe = s:sub(i):lower():match("^::?(%a+)$")
         if pe == "before" or pe == "after" then pseudo = pe break end
         local slotted = s:match("^::slotted%((.*)%)$", i)
         if slotted then
-          -- o que vem antes (slot[name=x]) nao e conferido
+          -- what comes before (slot[name=x]) is not checked
           local l, b = list(slotted, used)
           if #l == 0 then return nil end
           return {{ps = {{"is", l}}}, spec = b + 1, slotted = true}
@@ -227,7 +227,7 @@ function compile(s, used)
         elseif w == "first-child" or w == "last-child" or w == "only-child" or w == "first-of-type" or w == "last-of-type" or w == "only-of-type" or w == "empty" then
           cur.ps[#cur.ps + 1] = {w}
           spec = spec + 100
-        else return nil end -- visited, autofill... nunca casam aqui
+        else return nil end -- visited, autofill... never match here
       else
         local w, j = ident(s, i)
         if j == i then return nil end
@@ -288,11 +288,11 @@ end
 function stated(l)
   for _, sel in ipairs(l) do for _, c in ipairs(sel) do if next(states(c, {})) then return true end end end
 end
--- escopo (texto das folhas) da regra que esta sendo casada: e o que :host procura
+-- scope (text of the sheets) of the rule being matched: it is what :host looks for
 local scope
 local function simple(n, c)
   if c.host then
-    -- subindo da arvore de sombra, o no da raiz faz o papel do hospedeiro
+    -- going up from the shadow tree, the root node plays the host's role
     if n.host then n = n.host elseif not (n.shadow and n.shadow.sk == scope) then return false end
     for _, sel in ipairs(c.host) do if match(n, sel, 1) then return true end end
     return #c.host == 0
@@ -376,14 +376,14 @@ function match(n, sel, k)
   return false
 end
 M.match, M.compile = match, compile
--- o elemento n poderia ser o composto k da regra, em algum estado?
+-- could the element n be the compound k of the rule, in some state?
 function M.hits(n, e)
   blind = true
   local ok = simple(n, e.sel[e.k])
   blind = false
   return ok
 end
--- regra com estado: anota em bk.dyn[estado] onde ele aparece e o alcance (irmaos, :has)
+-- rule with a state: notes in bk.dyn[state] where it appears, and its reach (siblings, :has)
 local function watch(bk, sel)
   local sib, hot = false, nil
   for k = 1, #sel do
@@ -404,11 +404,11 @@ local function watch(bk, sel)
   return hot
 end
 
--- ===== o que uma mudanca alcanca (estilo incremental) =====
--- nomes: ".classe", "#id", "[atributo", ":estado". up: valem para descendentes; side: para os
--- irmaos seguintes; upside: para descendentes dos irmaos
+-- ===== what a change reaches (incremental style) =====
+-- names: ".class", "#id", "[attribute", ":state". up: applies to descendants; side: to the following siblings;
+-- upside: to the descendants of the siblings
 local STRUCT = words("first-child last-child only-child empty nth-child nth-last-child nth-of-type nth-last-of-type first-of-type last-of-type only-of-type")
-local function deps(bk, sel, desc, sib) -- bk: o dep da pagina, somado de todas as folhas lidas
+local function deps(bk, sel, desc, sib) -- bk: the page's dep, summed over all the sheets read
   local function note(x)
     if desc then bk.up[x] = true end
     if sib then bk.side[x] = true if desc then bk.upside[x] = true end end
@@ -427,7 +427,7 @@ local function deps(bk, sel, desc, sib) -- bk: o dep da pagina, somado de todas 
       elseif p[1] == "is" or p[1] == "not" then
         for _, q in ipairs(p[2]) do deps(bk, q, desc, sib) end
       elseif p[1] == "has" then
-        -- .a:has(x) muda os ancestrais de x; antes de um combinador (ou com irmaos), qualquer um
+        -- .a:has(x) changes the ancestors of x; before a combinator (or with siblings), any one of them
         if desc or sib then bk.hasAll = true else bk.hasSelf = true end
         for _, q in ipairs(p[2]) do
           if q[1] == "+" or q[1] == "~" then bk.hasAll = true end
@@ -443,7 +443,7 @@ local function deps(bk, sel, desc, sib) -- bk: o dep da pagina, somado de todas 
   end
 end
 
--- ===== condicoes =====
+-- ===== conditions =====
 local function px(s) local v = V.len(trim(s), 16) return type(v) == "number" and v or 0 end
 local function media1(q)
   q = trim(q:lower())
@@ -527,8 +527,8 @@ local function supports(q)
   return ok
 end
 
--- ===== folhas =====
--- book: guarda tudo o que a cascata precisa
+-- ===== sheets =====
+-- book: keeps everything the cascade needs
 function M.book(used, tick, hot)
   return {used = used, hot = hot or {}, tick = tick or function() end, layers = {}, nlayer = 0, order = 0,
     byClass = {}, byId = {}, byTag = {}, byAttr = {}, any = {}, initial = {}, noInherit = {}, count = 0, seen = 0,
@@ -624,11 +624,11 @@ end
 function addRules(bk, sels, decls, layer)
   for _, q in ipairs(sels) do
     local sel = compile(q, bk.used)
-    -- as regras da pagina ganham das que a sombra poe no hospedeiro e nos filhos dele
+    -- the page's rules win over those the shadow puts on the host and on its children
     local layer = bk.sk and (sel.slotted or sel[1].host) and layer - 10 or layer
     bk.order = bk.order + 1
     bk.count = bk.count + 1
-    -- classes/ids/tags que algum ancestral precisa ter (descarta a regra sem andar na arvore)
+    -- classes/ids/tags that some ancestor must have (discards the rule without walking the tree)
     local need
     for k = 1, #sel - 1 do
       local comb, a = sel[k].comb, sel[k + 1]
@@ -655,16 +655,16 @@ function addRules(bk, sels, decls, layer)
     t[#t + 1] = r
   end
 end
--- sk: a folha e de uma arvore de sombra, e so vale para quem tem as mesmas folhas
+-- sk: the sheet is from a shadow tree, and it only applies to elements with the same sheets
 function M.add(bk, css, ua, sk)
   css = css:gsub("/%*.-%*/", ""):gsub("<!%-%-", ""):gsub("%-%->", "")
   bk.sk = sk
-  block(bk, css, nil, ua and 0 or 90) -- 0 = padrao do navegador; 90 = fora de @layer
+  block(bk, css, nil, ua and 0 or 90) -- 0 = browser default; 90 = outside @layer
   bk.sk = nil
 end
 
--- ===== arvore de sombra =====
--- os filhos que aparecem na tela: a sombra no lugar dos filhos, e no <slot> o que foi encaixado
+-- ===== shadow tree =====
+-- the children that show on screen: the shadow in place of the children, and at the <slot> what was slotted
 function M.flat(n)
   if n.shadow then return n.shadow.children end
   if n.tag ~= "slot" then return n.children end
@@ -684,7 +684,7 @@ local function treeScope(n)
     p = p.parent
   end
 end
--- a regra r alcanca n, que esta na arvore de escopo sc?
+-- does rule r reach n, which is in the scope tree sc?
 local function reaches(r, n, sc)
   if r.l == 0 then return true end
   if not r.sk then return not sc end
@@ -695,7 +695,7 @@ local function reaches(r, n, sc)
   return r.sk == sc or r.sel[1].host ~= nil and n.shadow ~= nil and n.shadow.sk == r.sk
 end
 
--- ===== valores =====
+-- ===== values =====
 local function subst(v, vars, depth)
   if not v:find("var(", 1, true) then return v end
   if depth > 24 then return nil end
@@ -766,7 +766,7 @@ local EXP = {
     for _, lay in ipairs(split(v, ",")) do
       for _, t in ipairs(split(trim(lay), " ")) do if V.color(t) then d["background-color"] = t end end
     end
-    -- posicao / tamanho da camada que tem a imagem
+    -- position / size of the layer that has the image
     d["background-size"], d["background-position"] = nil, nil
     for _, lay in ipairs(split(v, ",")) do
       if lay:find("url(", 1, true) then
@@ -843,7 +843,7 @@ for _, p in ipairs({"width", "style", "color"}) do
 end
 for _, s in ipairs(SIDES) do EXP["border-" .. s] = function(d, v) borderSide(d, v, {s}) end end
 
--- ===== cascata =====
+-- ===== cascade =====
 local FS = {["xx-small"] = 9, ["x-small"] = 10, small = 13, medium = 16, large = 18, ["x-large"] = 24, ["xx-large"] = 32}
 local function byKey(a, b) return a.k < b.k end
 local function count(bk, n, d)
@@ -853,7 +853,7 @@ local function count(bk, n, d)
   if id then C[2][id] = (C[2][id] or 0) + d end
   if n.tag then C[3][n.tag] = (C[3][n.tag] or 0) + d end
 end
--- deixa em bk.anc exatamente os ancestrais que comecam em p
+-- leaves in bk.anc exactly the ancestors that start at p
 local function sync(bk, p)
   local st, on = bk.stack, bk.on
   local q, chain = p, nil
@@ -873,12 +873,12 @@ local function inlineDecls(bk, text)
     if not p then break end
     i = p + 1
   end
-  -- animacoes de entrada comecam em opacity:0 e so o JavaScript as revela
+  -- entry animations start at opacity:0 and only JavaScript reveals them
   for j = #ds, 1, -1 do if ds[j][1] == "opacity" and tonumber(ds[j][2]) == 0 or ds[j][1] == "transform" then table.remove(ds, j) end end
   bk.inline[text] = ds
   return ds
 end
--- largura do container: a declarada no ancestral mais proximo; sem ela, a da janela
+-- container width: the one declared on the nearest ancestor; without it, the window's
 local function contains(n, q)
   local w, p = V.vw, n.parent
   while p do
@@ -896,8 +896,8 @@ local function contains(n, q)
   return ok
 end
 
--- devolve d (propriedades finais em texto) e vars; elementos com as mesmas regras e o mesmo
--- pai recebem as MESMAS tabelas (ninguem as altera depois)
+-- returns d (final properties as text) and vars; elements with the same rules and the same
+-- parent get the SAME tables (nobody changes them later)
 function M.compute(bk, n, pd, pvars, pseudo)
   local book = bk
   if pseudo then
@@ -933,7 +933,7 @@ function M.compute(bk, n, pd, pvars, pseudo)
   if n.attrs.id then look(book.byId[n.attrs.id]) end
   for a in pairs(n.attrs) do look(book.byAttr[a]) end
   if pseudo then
-    -- sem "content" nao ha caixa
+    -- without "content" there is no box
     local any = false
     for j = 1, nf do for _, d in ipairs(found[j].d) do if d[1] == "content" then any = true end end end
     if not any then return nil end
@@ -952,7 +952,7 @@ function M.compute(bk, n, pd, pvars, pseudo)
     if not x then x = {} node[style] = x end
     node = x
   end
-  -- atributo antigo align="center": vale se o CSS nao disser outra coisa
+  -- old attribute align="center": applies if the CSS says nothing else
   local al = not pseudo and n.attrs.align
   if al and n.tag ~= "img" and n.tag ~= "table" then
     al = al:lower()
@@ -982,7 +982,7 @@ function M.compute(bk, n, pd, pvars, pseudo)
     rawset(vars, d[1], v)
   end
   if next(bk.noInherit) and rawequal(vars, pvars) then
-    -- filho nao pode ver as variaveis "inherits:false" do pai
+    -- a child cannot see the parent's variables with inherits:false
     own = false
   end
   for j = 1, #found do
@@ -1027,7 +1027,7 @@ function M.compute(bk, n, pd, pvars, pseudo)
   for _, p in ipairs(INHERIT) do if d[p] == nil then d[p] = pd[p] end end
   if d.color == "currentcolor" or d.color == "currentColor" then d.color = pd.color end
   if d.color and not V.color(d.color) then d.color = pd.color end
-  -- tamanho da fonte em px (so serve de base para "em")
+  -- "em" base: font size in px (only used as the base for "em")
   local pf, f = pd.fs or 16, d["font-size"]
   local r = pf
   if f then

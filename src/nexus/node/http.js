@@ -1,6 +1,6 @@
 'use strict';
-// servidor e cliente no formato do http do Node (comportamento de lib/_http_server.js, MIT);
-// o transporte e a rede do jogo ou o http do CraftOS
+// server and client in the shape of Node's http (behaviour of lib/_http_server.js, MIT);
+// the transport is the game network or the CraftOS http
 const EventEmitter = require('events');
 const { Buffer } = require('buffer');
 const { URL } = require('url');
@@ -15,7 +15,7 @@ const fail = (code, message) => Object.assign(new Error(message), { code });
 const toBytes = (chunk, enc) => typeof chunk === 'string' ? Buffer.from(chunk, enc) : chunk;
 const redirects = s => s === 301 || s === 302 || s === 303 || s === 307 || s === 308;
 
-// corpo que chega inteiro, entregue como 'data' + 'end' quando alguem escuta
+// body that arrives whole, delivered as 'data' + 'end' when someone listens
 class IncomingMessage extends EventEmitter {
   constructor(headers, body) {
     super();
@@ -59,7 +59,7 @@ class IncomingMessage extends EventEmitter {
   }
 }
 
-// cabecalhos guardados por nome em minusculas
+// headers stored by lowercase name
 class Outgoing extends EventEmitter {
   constructor() {
     super();
@@ -163,7 +163,7 @@ class Server extends EventEmitter {
       process.nextTick(() => this.emit('error', e));
       return this;
     }
-    // publico (fora do jogo) so com public: true escrito no codigo
+    // public (outside the game) only with public: true written in the code
     if (options.public) {
       const tunnel = native.publish(port, this._onRequest);
       if (typeof tunnel === 'string') {
@@ -182,7 +182,7 @@ class Server extends EventEmitter {
     else this._register(String(options.name), ready);
     return this;
   }
-  // listen({ name }): o nome.local e parte do listen; se nao der, o servidor nao fica ouvindo
+  // listen({ name }): the name.local is part of the listen; if it fails, the server does not keep listening
   _register(name, ready) {
     native.dns('register', name, this._port, (code, why) => {
       if (!this.listening) return code || native.dns('down', this._port);
@@ -254,7 +254,7 @@ class ClientRequest extends Outgoing {
     if (this.destroyed) return;
     if (this._timeout) this._timer = setTimeout(() => this.emit('timeout'), this._timeout);
     this.emit('finish');
-    // destroy() cancela o pedido para o processo poder terminar
+    // destroy() cancels the request so the process can finish
     this._cancel = native.request(this._url, this.method, this._flat(), body.length ? body : null, false, null, (code, status, headers, data) => {
       if (this.destroyed) return;
       clearTimeout(this._timer);
@@ -331,7 +331,7 @@ function fetch(input, init = {}) {
     const go = (url, hops) => {
       native.request(url.href, method, headers._map, body, follow, null, (code, status, h, data) => {
         if (code) return reject(Object.assign(new TypeError('fetch failed'), { cause: fail(code, code + ': ' + url.href) }));
-        // a internet o CraftOS ja segue; a rede do jogo segue aqui
+        // the CraftOS internet already follows; the game network follows here
         if (follow && redirects(status) && h.location) {
           if (hops >= 5) return reject(Object.assign(new TypeError('fetch failed'), { cause: new Error('redirect count exceeded') }));
           if (status === 303 || ((status === 301 || status === 302) && method === 'POST')) { method = 'GET'; body = undefined; }

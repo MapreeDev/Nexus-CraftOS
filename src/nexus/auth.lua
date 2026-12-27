@@ -1,4 +1,4 @@
--- HMAC-SHA256 em Lua (bit32), para conferir as mensagens da rede do jogo (net.lua)
+-- HMAC-SHA256 in Lua (bit32), to check the messages of the game network (net.lua)
 local band, bxor, bnot, shr, ror = bit32.band, bit32.bxor, bit32.bnot, bit32.rshift, bit32.rrotate
 local byte, char, floor = string.byte, string.char, math.floor
 local K = {
@@ -14,7 +14,7 @@ local M = {}
 
 local function word(n) return char(floor(n / 16777216) % 256, floor(n / 65536) % 256, floor(n / 256) % 256, n % 256) end
 
--- resumo em 32 bytes; tick() a cada bloco de 4 KB deixa quem chama ceder
+-- 32-byte digest
 function M.sha256(s)
   local h1, h2, h3, h4, h5, h6, h7, h8 = 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
   local len = #s
@@ -44,14 +44,14 @@ end
 function M.hex(s) return (s:gsub(".", function(c) return ("%02x"):format(c:byte()) end)) end
 
 local function pad(key, v) return (key:gsub(".", function(c) return char(bxor(c:byte(), v)) end)) end
--- HMAC-SHA256 em hex (RFC 2104)
+-- HMAC-SHA256 in hex (RFC 2104)
 function M.hmac(key, data)
   if #key > 64 then key = M.sha256(key) end
   key = key .. ("\0"):rep(64 - #key)
   return M.hex(M.sha256(pad(key, 0x5c) .. M.sha256(pad(key, 0x36) .. data)))
 end
 
--- a mensagem em um texto sem ambiguidade (tipo, tamanho, valor); nil se nao for dado simples ou for grande
+-- the message as an unambiguous text (type, size, value); nil if it is not plain data or too big
 local function canon(v, depth, out, size)
   local t = type(v)
   if t == "table" then
@@ -78,7 +78,7 @@ local function canon(v, depth, out, size)
   out[#out + 1] = t:sub(1, 1) .. #s .. ":" .. s
   return size
 end
--- MAC de msg (sem o campo mac), presa a quem manda e a quem recebe
+-- MAC of msg (without the mac field), bound to the sender and the receiver
 function M.seal(key, from, to, msg)
   local out = {from .. ">" .. to}
   return canon(msg, 0, out, 0) and M.hmac(key, table.concat(out)) or nil

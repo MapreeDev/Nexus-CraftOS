@@ -43,7 +43,7 @@ http.request = function(o)
 end
 -- o relay (mod): 30 s de video preto com som
 local REL, sizes = {}, {}
-local refuse, live
+local refuse, live, hold
 nexus_relay = {request = function(path)
   REL[#REL + 1] = path
   local id, body, code = #REL, "ok", 200
@@ -60,7 +60,7 @@ nexus_relay = {request = function(path)
     end
     body = table.concat(head, " ") .. "\n" .. table.concat(parts)
   end
-  Q[#Q + 1] = {"nexus_relay_response", id, code, body}
+  if not (hold and path:find("^/c/")) then Q[#Q + 1] = {"nexus_relay_response", id, code, body} end
   return id
 end}
 local disk = {["a.txt"] = "conteudo do arquivo", ["musica.dfpwm"] = string.rep("x", 30000)}
@@ -253,6 +253,17 @@ browse(function()
   eq(last("/open?"):match("&t=(%d+)"), "0", "sem posicao")
   send({"key", "backspace"})
   live = nil
+end)
+-- a part that is late: the player says it is loading and goes on
+browse(function()
+  typed("play site.test/slow.mp4")
+  see("Filme", "player open")
+  for _ = 1, 6 do send({"nada"}) end
+  hold = true
+  rounds = rounds + 100 -- 10 s: past the parts received
+  see("carregando", "late part")
+  send({"key", "backspace"})
+  hold = nil
 end)
 print = show
 print(fails == 0 and "PLAYER OK" or ("PLAYER " .. fails .. " falhas"))

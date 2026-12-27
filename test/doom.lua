@@ -1,4 +1,5 @@
 -- src/nexus/doom.lua contra um relay de mentira: desenho, teclas, toque, som, sair e erros
+dofile("test/env.lua")
 dofile("test/sim.lua")
 unpack = table.unpack or unpack
 local function check(ok, what) if not ok then error("falhou: " .. tostring(what), 2) end end
@@ -39,7 +40,7 @@ local timers = {}
 os.startTimer = function(d) timers[#timers + 1] = d return #timers end
 os.cancelTimer = function() end
 os.getComputerID = function() return 7 end
-settings = {get = function() end}
+settings = {get = function(name) if name == "nexus.lang" then return "pt" end end}
 http = {get = function() return nil, "Unknown host" end, request = function() end}
 
 local sent, seq = {}, 0
@@ -226,7 +227,7 @@ end
 -- por HTTP, sem o mod: o relay cai e o programa desiste
 nexus_doom = nil
 local reqs = {}
-settings = {get = function() return "http://relay:1" end}
+settings = {get = function(name) if name == "nexus.lang" then return "pt" end return "http://relay:1" end}
 http.request = function(o) reqs[#reqs + 1] = o.url end
 start()
 check(reqs[1]:find("^http://relay:1/doom/open%?id=7&n=%d+$"), reqs[1])

@@ -2,7 +2,8 @@
 local base = assert(..., "uso: luajit test/tunnel_e2e.lua http://127.0.0.1:porta")
 local say = print
 print = function() end
-settings = {get = function() return base end}
+NEXUS_DIR = "src/nexus"
+settings = {get = function(name) if name == "nexus.lang" then return "pt" end return base end}
 os.getComputerID = function() return 3 end
 sleep = function() os.execute("sleep 0.05") end
 

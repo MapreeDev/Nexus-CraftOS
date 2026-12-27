@@ -1,6 +1,6 @@
 -- home page. new: published version newer than the installed one; zap: computer running a Zap server
 local VERSION, new, zap, t = ...
-local apps = {{t("home.video"), "browser:edit:play ", t("home.video_hint")}, {t("home.files"), "browser:arquivos", t("home.files_hint")},
+local apps = {{t("home.video"), "browser:edit:play ", t("home.video_hint")}, {t("files.title"), "browser:arquivos", t("home.files_hint")},
   {"NexusNet", "browser:nexusnet", t("home.nexusnet_hint")}, {"Doom", "browser:doom", t("home.doom_hint")}, {t("home.lan"), "browser:rede", t("home.lan_hint")}}
 if zap then apps[#apps + 1] = {"Zap", "http://pc" .. zap .. "/", t("home.zap_hint")} end
 local function links(class, list)

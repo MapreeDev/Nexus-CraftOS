@@ -1,24 +1,26 @@
--- DNS da rede do jogo: nome.local -> computador e porta; net.lua carrega so quando um nome aparece.
--- Com o nexus-relay como mod (global nexus_dns) o registro e um so, no servidor, e o numero do computador
--- vem do jogo. Sem o mod, pergunta-se na rede (rednet, protocolo "nxdns") e quem hospeda responde:
--- nesse modo o nome pode ser forjado. Nada de funcao passa por evento (o CC as perde).
+-- DNS of the game network: name.local -> computer and port; net.lua loads only when a name shows up.
+-- With the nexus-relay as a mod (global nexus_dns) the registry is single, on the server, and the computer number
+-- comes from the game. Without the mod, the network is asked (rednet, protocol "nxdns") and the host answers:
+-- in that mode the name can be forged. No function goes through an event (CC drops them).
 local online = ...
 local env = _ENV or getfenv()
+local i18n = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, env))((NEXUS_DIR or "/nexus"))
+local t, relay = i18n.t, i18n.relay
 local os = os
 local M = {TTL = 10, WAIT = 0.6}
 local PROTO, MAXNAMES = "nxdns", 32
 local api = nexus_dns
 
 local G = env._G or _G
-G.__nexus_names = G.__nexus_names or {} -- sem o mod: nomes dos programas deste computador, nome -> porta
-G.__nexus_known = G.__nexus_known or {} -- sem o mod: a quem cada nome levou, para as disputas
+G.__nexus_names = G.__nexus_names or {} -- without the mod: names of the programs on this computer, name -> port
+G.__nexus_known = G.__nexus_known or {} -- without the mod: who each name went to, for disputes
 local shared, known = G.__nexus_names, G.__nexus_known
-local mine = {} -- registrados por este programa: nome -> porta
+local mine = {} -- registered by this program: name -> port
 local cache, warnings, asking, waiting = {}, {}, {}, {}
 local serial = 0
 
 local function int(v, a, b) return type(v) == "number" and v % 1 == 0 and v >= a and v <= b end
--- "Zap.local" -> "zap"; nil se nao pode ser nome
+-- "Zap.local" -> "zap"; nil if it cannot be a name
 function M.label(name)
   local s = tostring(name):lower():gsub("%.local$", "")
   if #s <= 32 and s:match("^[a-z0-9-]+$") and not s:match("^pc%d+$") and s ~= "localhost" then return s end
@@ -28,7 +30,7 @@ local function newId()
   serial = serial + 1
   return os.getComputerID() .. "-" .. os.epoch("utc") .. "-" .. serial .. "-" .. math.random(1000000000)
 end
--- f roda numa volta seguinte do laco de eventos, como uma resposta da rede
+-- f runs on a later turn of the event loop, like a network reply
 local function later(f)
   local id = newId()
   waiting[id] = f
@@ -37,7 +39,7 @@ end
 
 local function row(name, id, port, up) return {name = name, id = id, port = port, up = up} end
 
--- quem responde pelo nome (nil: todos); cb(lista de {name, id, port, up})
+-- who answers for the name (nil: everyone); cb(list of {name, id, port, up})
 local function query(label, cb)
   if api then
     return later(function()
@@ -55,7 +57,7 @@ local function query(label, cb)
   rednet.broadcast({v = 1, t = "q", id = id, name = label}, PROTO)
 end
 
--- um dono por nome: o ja conhecido, se respondeu; o usuario e avisado da disputa e da troca
+-- one owner per name: the known one, if it answered; the user is warned of the dispute and the change
 local function choose(name, rows)
   if api then return rows[1] end
   local pick, disputed = rows[1], false
@@ -63,16 +65,16 @@ local function choose(name, rows)
     if r.id == known[name] then pick = r end
     disputed = disputed or r.id ~= rows[1].id
   end
-  local full, old = name .. ".local", warnings[name] -- os avisos cabem na barra de estado
-  if disputed then warnings[name] = full .. " em disputa: usando pc" .. pick.id
-  elseif known[name] and known[name] ~= pick.id then warnings[name] = full .. " agora \233 pc" .. pick.id .. " (era pc" .. known[name] .. ")"
+  local old = warnings[name] -- warnings fit in the status bar
+  if disputed then warnings[name] = t("names.disputed", {name = name, id = pick.id})
+  elseif known[name] and known[name] ~= pick.id then warnings[name] = t("names.moved", {name = name, id = pick.id, old = known[name]})
   else warnings[name] = nil end
   if M.onwarn and warnings[name] and warnings[name] ~= old then M.onwarn(warnings[name]) end
   known[name] = pick.id
   return pick
 end
 
--- cb(id, porta, veioDoCache) ou cb(nil)
+-- cb(id, port, fromCache) or cb(nil)
 function M.resolve(name, cb)
   local label = M.label(name)
   if not label then return later(function() cb() end) end
@@ -88,7 +90,7 @@ end
 function M.forget(name) cache[M.label(name) or ""] = nil end
 function M.warning(name) return warnings[M.label(name) or ""] end
 
--- cb(lista ordenada de {name, id, port, up}), um dono por nome
+-- cb(sorted list of {name, id, port, up}), one owner per name
 function M.list(cb)
   query(nil, function(rows)
     local by, names, out = {}, {}, {}
@@ -102,42 +104,42 @@ function M.list(cb)
   end)
 end
 
--- pagina local/rede do navegador: os sites no ar
+-- browser local/network page: the sites online
 function M.page(rows)
-  local out = {"<title>Rede</title><h1>Sites da rede</h1>"}
+  local out = {"<title>" .. t("home.lan") .. "</title><h1>" .. t("names.page_heading") .. "</h1>"}
   for _, r in ipairs(rows) do
     if r.up then
-      out[#out + 1] = ('<p><a href="http://%s.local/">%s.local</a> pc%d, porta %d</p>'):format(r.name, r.name, r.id, r.port)
+      out[#out + 1] = ('<p><a href="http://%s.local/">%s.local</a> %s</p>'):format(r.name, r.name, t("names.site_port", {id = r.id, port = r.port}))
     end
   end
-  if not out[2] then out[2] = "<p>Nenhum site .local no ar agora.</p>" end
+  if not out[2] then out[2] = "<p>" .. t("names.no_sites") .. "</p>" end
   return table.concat(out)
 end
 
----------------------------------------------------------------- posse
-local INVALID = "nome (a-z, 0-9 e -, at\233 32; pcN e localhost s\227o reservados) ou porta inv\225lidos"
-local OTHER = "o nome j\225 \233 de outro computador"
+---------------------------------------------------------------- ownership
 
--- cb() ou cb(codigo, motivo), sempre depois
+local function invalid() return t("relay.dns_invalid") end
+
+-- cb() or cb(code, reason), always later
 function M.register(name, port, cb)
   local label = M.label(name)
-  if not (label and int(port, 1, 65535)) then return later(function() cb("EINVAL", INVALID) end) end
+  if not (label and int(port, 1, 65535)) then return later(function() cb("EINVAL", invalid()) end) end
   if api then
     return later(function()
       local ok, code, why = api.register(label, port)
-      if not ok then return cb(code, why) end
+      if not ok then return cb(code, why and relay(why)) end
       mine[label], cache[label] = port, nil
       cb()
     end)
   end
   local function keep()
     mine[label], shared[label], cache[label] = port, port, nil
-    online() -- para ouvir as perguntas
+    online() -- to hear the questions
     cb()
   end
-  if shared[label] then return later(keep) end -- outro programa deste computador
+  if shared[label] then return later(keep) end -- another program on this computer
   query(label, function(rows)
-    if rows[1] then return cb("EEXIST", OTHER) end
+    if rows[1] then return cb("EEXIST", t("relay.dns_owned")) end
     keep()
   end)
 end
@@ -146,7 +148,7 @@ local function down(label)
   mine[label] = nil
   if api then api.down(label) else shared[label] = nil end
 end
--- o servidor da porta fechou, ou o programa saiu: a posse fica, so sai do ar
+-- the server on the port closed, or the program exited: ownership stays, it only goes offline
 function M.down(port)
   for label, p in pairs(mine) do if p == port then down(label) end end
 end
@@ -154,19 +156,19 @@ function M.stop()
   for label in pairs(mine) do down(label) end
 end
 
--- o dono solta o nome; devolve nada, ou codigo e motivo
+-- the owner releases the name; returns nothing, or code and reason
 function M.unregister(name)
   local label = M.label(name)
-  if not label then return "EINVAL", INVALID end
+  if not label then return "EINVAL", invalid() end
   if api then
     local ok, code, why = api.unregister(label)
-    if not ok then return code, why end
-  elseif not shared[label] then return "ENOTFOUND", "o nome n\227o existe"
+    if not ok then return code, why and relay(why) end
+  elseif not shared[label] then return "ENOTFOUND", t("relay.dns_not_found")
   else shared[label] = nil end
   mine[label], cache[label] = nil, nil
 end
 
----------------------------------------------------------------- eventos
+---------------------------------------------------------------- events
 local function answer(from, m)
   local found = {}
   for name, port in pairs(mine) do
@@ -174,7 +176,7 @@ local function answer(from, m)
   end
   if found[1] then rednet.send(from, {v = 1, t = "a", id = m.id, names = found}, PROTO) end
 end
--- resposta da rede: nada e confiavel; o computador e o remetente, nunca o que a mensagem diz
+-- network reply: nothing is trusted; the computer is the sender, never what the message says
 local function heard(from, m)
   local q = asking[m.id]
   if not q or type(m.names) ~= "table" then return end
@@ -187,7 +189,7 @@ local function heard(from, m)
   end
 end
 
--- verdadeiro se o evento era do DNS
+-- true if the event was from DNS
 function M.event(e)
   if e[1] == "nexus_dns" then
     local f = waiting[e[2]]

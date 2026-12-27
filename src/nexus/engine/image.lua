@@ -1,6 +1,6 @@
--- image: JPEG e PNG (WebP em webp.lua) -> {w=, h=, px={0xRRGGBB...}, a={0..1}|nil}
--- JPEG sai em 1/4 do tamanho usando so as 4 primeiras frequencias de cada bloco:
--- 1 ponto da imagem = 1 ponto do monitor (4 px), sem fazer a transformada inteira
+-- image: JPEG and PNG (WebP in webp.lua) -> {w=, h=, px={0xRRGGBB...}, a={0..1}|nil}
+-- JPEG comes out at 1/4 the size, using only the first 4 frequencies of each block:
+-- 1 point of the image = 1 point of the monitor (4 px), without doing the whole transform
 local M = {}
 local floor, byte, max, min = math.floor, string.byte, math.max, math.min
 local P2 = {} for i = 0, 48 do P2[i] = 2 ^ i end
@@ -70,15 +70,15 @@ function M.jpeg(s, tick)
           end
           if nc == 1 then comps[1].h, comps[1].v, hm, vm = 1, 1, 1, 1 end
           mx, my = math.ceil(W / 8 / hm), math.ceil(H / 8 / vm)
-          if mx * my > 40000 then return nil, "grande demais" end
+          if mx * my > 40000 then return nil, "too big" end
           for _, c in ipairs(comps) do
             c.bw, c.bh = mx * c.h, my * c.v
             c.rw, c.rh = math.ceil(math.ceil(W * c.h / hm) / 8), math.ceil(math.ceil(H * c.v / vm) / 8)
             c.dc, c.f1, c.f2, c.f4 = {}, {}, {}, {}
           end
-        elseif m >= 0xC3 and m <= 0xCF and m ~= 0xC8 and m ~= 0xCC then return nil, "tipo de JPEG"
+        elseif m >= 0xC3 and m <= 0xCF and m ~= 0xC8 and m ~= 0xCC then return nil, "unsupported JPEG type"
         elseif m == 0xDA then
-          if not comps then return nil, "JPEG quebrado" end
+          if not comps then return nil, "broken JPEG" end
           local ns = byte(s, p)
           local scan = {}
           for k = 1, ns do
@@ -88,7 +88,7 @@ function M.jpeg(s, tick)
           local ss, se, ah = byte(s, p + 1 + ns * 2), byte(s, p + 2 + ns * 2), byte(s, p + 3 + ns * 2)
           local al = P2[ah % 16]
           ah = floor(ah / 16)
-          -- acha o fim dos dados e os pontos de reinicio
+          -- finds the end of the data and the restart points
           local segs, st, q = {}, e, e
           while true do
             local a = s:find("\255", q, true)
@@ -107,7 +107,7 @@ function M.jpeg(s, tick)
               while nb < k do
                 local b = byte(data, pos)
                 pos = pos + 1
-                if b == 255 then pos = pos + 1 end -- pula o 00 depois do FF
+                if b == 255 then pos = pos + 1 end -- skips the 00 after FF
                 acc = acc * 256 + (b or 0)
                 nb = nb + 8
               end
@@ -210,7 +210,7 @@ function M.jpeg(s, tick)
               end
             end
             seen = seen + 1
-            -- progressivo: cor media de tudo + detalhe do brilho ja basta
+            -- progressive: average colour of everything plus the brightness detail is enough
             if prog and ss > 0 and se >= 2 then break end
           end
         end
@@ -218,13 +218,13 @@ function M.jpeg(s, tick)
       end
     end
   end
-  if not comps or seen == 0 then return nil, "JPEG sem dados" end
+  if not comps or seen == 0 then return nil, "JPEG without data" end
   local w, h = max(1, floor(W / 4 + 0.5)), max(1, floor(H / 4 + 0.5))
   local px, Y, Cb, Cr = {}, comps[1], comps[2], comps[3]
   local qy = qt[Y.tq]
   local q0, q1, q2, q4 = qy[0] / 8, qy[1] * 0.11327, qy[2] * 0.11327, qy[4] * 0.10262
   local cb0, cr0 = Cb and qt[Cb.tq][0] / 8, Cr and qt[Cr.tq][0] / 8
-  -- pontos por bloco: brilho sem subamostragem = 2x2 por bloco de 8
+  -- points per block: brightness without subsampling = 2x2 per 8x8 block
   local ydc, y1, y2, y4 = Y.dc, Y.f1, Y.f2, Y.f4
   local n2 = 0
   for y = 0, h - 1 do
@@ -265,7 +265,7 @@ do
   for i = 0, 29 do local e = i < 4 and 0 or floor((i - 2) / 2) DB[i], DE[i] = b, e b = b + P2[e] end
 end
 local function codes(len, n)
-  -- tabela invertida (deflate le do bit menor) de 9 bits + restante
+  -- inverted table (deflate reads from the lowest bit) of 9 bits + the rest
   local cnt, nxt = {}, {}
   for i = 0, 15 do cnt[i] = 0 end
   for i = 0, n - 1 do cnt[len[i] or 0] = cnt[len[i] or 0] + 1 end
@@ -286,7 +286,7 @@ local function codes(len, n)
   return {lut = lut, long = long}
 end
 local FL, FD
--- devolve lista de pedacos (tabelas de bytes juntas em out)
+-- returns a list of pieces (byte tables joined in out)
 local function inflate(s, tick, limit)
   local pos, acc, nb = 3, 0, 0
   local out, o = {}, 0
@@ -315,7 +315,7 @@ local function inflate(s, tick, limit)
       v = x and x[acc % P2[l]]
       if v then acc = floor(acc / P2[l]) nb = nb - l return v end
     end
-    error("PNG quebrado", 0)
+    error("broken PNG", 0)
   end
   local ORD = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15}
   repeat
@@ -324,7 +324,7 @@ local function inflate(s, tick, limit)
       get(nb % 8)
       local len = get(16) get(16)
       for _ = 1, len do o = o + 1 out[o] = get(8) end
-    elseif ty == 3 then error("PNG quebrado", 0)
+    elseif ty == 3 then error("broken PNG", 0)
     else
       local lt, dt
       if ty == 1 then
@@ -378,9 +378,9 @@ end
 function M.png(s, tick, maxw)
   local function u32(i) local a, b, c, d = byte(s, i, i + 3) return a * 16777216 + b * 65536 + c * 256 + d end
   local W, H, depth, ct, il = u32(17), u32(21), byte(s, 25), byte(s, 26), byte(s, 29)
-  if il ~= 0 then return nil, "PNG entrelacado" end
+  if il ~= 0 then return nil, "interlaced PNG" end
   local ch = ({[0] = 1, [2] = 3, [3] = 1, [4] = 2, [6] = 4})[ct]
-  if not ch or W * H * ch > 2500000 then return nil, "PNG grande demais" end
+  if not ch or W * H * ch > 2500000 then return nil, "PNG too big" end
   local pal, tr, parts, i = nil, nil, {}, 34
   while i < #s do
     local len, ty = u32(i), s:sub(i + 4, i + 7)
@@ -393,7 +393,7 @@ function M.png(s, tick, maxw)
   local bpp = max(1, ch * depth / 8)
   local row = math.ceil(W * ch * depth / 8)
   local raw = inflate(table.concat(parts), tick, (row + 1) * H)
-  -- reduz ja na leitura: soma de quadradinhos k x k
+  -- reduces already at read time: sum of k x k squares
   local k = max(1, floor(W / (maxw or W)))
   local w, h = floor(W / k), max(1, floor(H / k))
   if w < 1 then w = 1 end

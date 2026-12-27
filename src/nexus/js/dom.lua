@@ -885,7 +885,8 @@ for _, k in ipairs{"addEventListener", "removeEventListener", "dispatchEvent"} d
 local W, H = o.size()
 global("innerWidth", W) global("innerHeight", H) global("devicePixelRatio", 1)
 global("onhashchange", NULL) global("onpopstate", NULL) -- bibliotecas testam se existem
-global("navigator", obj{userAgent = "Mozilla/5.0 (compatible; Nexus; CC: Tweaked)", platform = "Linux x86_64", vendor = "", maxTouchPoints = 1, hardwareConcurrency = 1, cookieEnabled = true, language = "pt-BR", languages = array{"pt-BR", "pt", "en"}, onLine = true})
+local pt = settings and settings.get("nexus.lang") == "pt" -- the language of the browser
+global("navigator", obj{userAgent = "Mozilla/5.0 (compatible; Nexus; CC: Tweaked)", platform = "Linux x86_64", vendor = "", maxTouchPoints = 1, hardwareConcurrency = 1, cookieEnabled = true, language = pt and "pt-BR" or "en-US", languages = array(pt and {"pt-BR", "pt", "en"} or {"en-US", "en"}), onLine = true})
 global("alert", fn("alert", 1, function(_, s) o.status(s == nil and "" or str(s)) end))
 global("confirm", fn("confirm", 1, function(_, s) o.status(str(s)) return false end))
 global("prompt", fn("prompt", 1, function(_, s) o.status(str(s)) return NULL end))

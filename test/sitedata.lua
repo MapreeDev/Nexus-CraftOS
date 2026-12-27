@@ -1,4 +1,5 @@
 -- cookies e localStorage num pote so: regras do RFC 6265bis, persistencia e limites
+dofile("test/env.lua")
 local real = os.time()
 local now = real
 os.epoch = function() return now * 1000 end

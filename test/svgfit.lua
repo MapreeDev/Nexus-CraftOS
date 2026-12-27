@@ -1,4 +1,5 @@
 -- anel pequeno (caixa de marcar do TodoMVC, 10x10 pontos) tem de sair redondo: igual dos quatro lados
+dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 local function ring(vb, w) return E.decode(('<svg viewBox="%s"><circle cx="50" cy="50" r="50" fill="none" stroke="#949494" stroke-width="3"/></svg>'):format(vb), 40, 40, w, w, {0, 0, 0, 1}) end

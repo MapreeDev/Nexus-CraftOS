@@ -1,29 +1,31 @@
--- doom: o Doom no computador e nos monitores; o jogo roda no nexus-relay (nexus-doom.jar)
---   local aviso = assert(loadfile("/nexus/doom.lua", nil, _ENV))().run()   -- volta ao sair (Q segurado ou Ctrl+T); aviso: por que não jogou
+-- doom: Doom on the computer and its monitors; the game runs in nexus-relay (nexus-doom.jar)
+--   local why = assert(loadfile("/nexus/doom.lua", nil, _ENV))().run()   -- returns on exit (Q held or Ctrl+T); why says why it did not play
 local floor, min, max = math.floor, math.min, math.max
 
--- tecla do computador -> código do Doom (o CC não entrega o Esc: o menu abre com Backspace)
+-- computer key -> Doom key code (CC does not send Esc: the menu opens with Backspace)
 local KEYS = {up = 173, down = 175, left = 172, right = 174, w = 173, s = 175, a = 160, d = 161,
   leftCtrl = 163, rightCtrl = 163, f = 163, space = 162, e = 162, leftShift = 182, rightShift = 182,
   one = 49, two = 50, three = 51, four = 52, five = 53, six = 54, seven = 55,
   enter = 13, numPadEnter = 13, backspace = 27, escape = 27, tab = 9, y = 121, n = 110,
-  m = 109} -- liga e desliga a música (o relay faz; o jogo não vê)
--- o toque divide a tela em 3x3; o canto de baixo à direita troca de arma
+  m = 109} -- toggles the music (the relay does it; the game does not see it)
+-- a touch splits the screen in 3x3; the bottom-right corner switches weapon
 local AREAS = {27, 173, 13, 172, 163, 174, 162, 175}
-local LABELS = {[1] = "Esc", [3] = "Enter", [4] = "<", [6] = ">", [7] = "Usar", [9] = "Arma"}
 
 local function latin(s)
   return (tostring(s):gsub("\195([\128-\191])", function(c) return string.char(c:byte() + 64) end))
 end
-local BAD = "resposta inválida do relay"
+local BAD = "bad_relay_response"
 
 local function run()
   local DIR = NEXUS_DIR or "/nexus"
+  local i18n = assert(loadfile(DIR .. "/i18n.lua", nil, _ENV))(DIR)
+  local t = i18n.t
+  local LABELS = {[1] = "Esc", [3] = "Enter", [4] = "<", [6] = ">", [7] = t("doom.button_use"), [9] = t("doom.button_weapon")}
   local paint = assert(loadfile(DIR .. "/screen.lua", nil, _ENV))()
   local tunnel = assert(loadfile(DIR .. "/tunnel.lua", nil, _ENV))()
   local relay = tunnel.find("doom", nexus_doom)
-  if not relay then return "Doom precisa do nexus-relay.jar (no servidor ou em nexus.tv)" end
-  local waiting = {} -- marca do pedido -> tipo
+  if not relay then return t("doom.needs_relay") end
+  local waiting = {} -- request mark -> kind
   local function ask(kind, path)
     local ok, mark = pcall(relay.send, "/doom/" .. path)
     if ok then waiting[mark] = kind end
@@ -37,15 +39,15 @@ local function run()
     return kind, status, body
   end
 
-  if not ask("open", "open") then return "o relay não respondeu" end
+  if not ask("open", "open") then return t("net.relay_no_reply") end
   local key
   while not key do
     local kind, status, body = answer({os.pullEvent()})
     if kind == "open" then
       key = status == 200 and body:match("^%x+$")
       if not key then
-        if status == 404 then return "este relay não tem o Doom: atualize o nexus-relay.jar" end
-        return status and body ~= "" and latin(body) or "o relay não respondeu"
+        if status == 404 then return t("doom.relay_without_doom") end
+        return status and body ~= "" and i18n.relay(latin(body)) or t("net.relay_no_reply")
       end
     end
   end
@@ -56,7 +58,7 @@ local function run()
   local sent, number, layout, asked, full = "", 0, 0, 0, true
   local quit, retry, failures = nil, nil, 0
 
-  -- guarda paleta e escala de cada tela na primeira vez, para devolver na saída
+  -- saves each screen's palette and scale the first time, to restore them on exit
   local function keep(name, t)
     if saved[name] then saved[name].t = t return end
     local s = {t = t, palette = {}, scale = t.getTextScale and t.getTextScale()}
@@ -89,7 +91,7 @@ local function run()
   local function blank(v)
     for y = 1, v.h do write(v, 1, y, (" "):rep(v.w), ("0"):rep(v.w), ("f"):rep(v.w)) end
   end
-  -- o texto da tela pequena: o placar na última linha e o menu no meio; "e" é o branco que o relay reserva
+  -- text for the small screen: the score on the last line and the menu in the middle; "e" is the white the relay reserves
   local function say(v, x, y, s, fg, bg) write(v, x, y, s, fg:rep(#s), bg:rep(#s)) end
   local function overlay(v, text)
     local status, menu = text:match("^([^\n]*)\n(.*)$")
@@ -107,15 +109,15 @@ local function run()
       end
     end
   end
-  -- a imagem em 4:3 (os pontos são quadrados: largura = 2 x altura), o resto preto com os rótulos do toque
+  -- the image is 4:3 (pixels are square: width = 2 x height), the rest black with the touch labels
   local function arrange()
     detect()
     sizes = {}
     local seen = {}
     for _, v in ipairs(views) do
       v.w, v.h = v.t.getSize()
-      -- tela pequena (a do computador): placar e menu não se leem na imagem. O relay manda a imagem sem a
-      -- barra do placar (mais larga: 9:4) e os dois em texto, e a última linha fica para o placar
+      -- small screen (the computer's): the score and menu are unreadable in the image; the relay sends the image without the
+      -- score bar (wider: 9:4) and both as text; the last line is kept for the score
       v.small = v.h < 30
       local h, wide = v.small and v.h - 1 or v.h, v.small and 2.25 or 2
       local cw, ch = v.w, floor(v.w / wide)
@@ -142,7 +144,7 @@ local function run()
     layout, full = layout + 1, true
   end
 
-  -- o conjunto das teclas apertadas agora, igual em qualquer pedido
+  -- the keys pressed now, the same for every request
   local function pressed()
     local codes, list = {}, {}
     for _, set in ipairs{held, taps} do
@@ -176,7 +178,7 @@ local function run()
   local function hear(sound)
     if #sound == 0 or not speakers[1] then return end
     for _, sample in ipairs(decode(sound)) do queue[#queue + 1] = sample end
-    -- o alto-falante atrasou: fica só o mais novo (0,3 s)
+    -- the speaker fell behind: keep only the newest 0.3 s
     if #queue > 14400 then
       local tail = {}
       for i = #queue - 14399, #queue do tail[#tail + 1] = queue[i] end
@@ -185,7 +187,7 @@ local function run()
     play()
   end
 
-  -- um quadro: "seq som [texto]\n", o som, o texto e, por tamanho, a paleta (se mudou) e as linhas que mudaram
+  -- a frame: "seq sound [text]\n", the sound, the text and, per size, the palette (if changed) and the changed lines
   local function draw(body)
     local length, extra, p = body:match("^%d+ (%d+) ?(%d*)\n()")
     assert(p, BAD)
@@ -197,7 +199,7 @@ local function run()
       text = body:sub(p, p + extra - 1)
       assert(#text == tonumber(extra) and text:find("^[^\n]*\n"), BAD)
       p = p + extra
-      -- o menu mudou: apaga o texto antigo (o relay manda de novo a imagem que ele cobria)
+      -- the menu changed: clear the old text (the relay resends the image it covered)
       for _, v in ipairs(views) do
         local menu = text:match("\n(.*)$")
         if v.small and v.menu ~= menu then
@@ -206,7 +208,8 @@ local function run()
         end
       end
     end
-    p = paint(body, p, sizes, function(i, rgb)
+    local ok
+    ok, p = pcall(paint, body, p, sizes, function(i, rgb)
       for c = 0, 15 do
         local r, g, b = rgb:byte(c * 3 + 1, c * 3 + 3)
         for _, v in ipairs(views) do
@@ -218,7 +221,7 @@ local function run()
         if v.size == i then write(v, v.ox + x + 1, v.oy + y + 1, text, fg, bg) end
       end
     end)
-    assert(p == #body + 1, BAD)
+    assert(ok and p == #body + 1, BAD)
     if text then
       for _, v in ipairs(views) do
         if v.small then overlay(v, text) end
@@ -253,16 +256,16 @@ local function run()
       if kind == "f" then
         if status == 200 then
           failures = 0
-          -- desenho pedido antes de a tela mudar de tamanho: descarta e pede tudo
+          -- frame asked before the screen changed size: drop it and ask for everything
           if asked == layout then draw(body) end
           want()
         elseif status == 400 then
-          return "o Doom do relay \233 antigo: atualize o nexus-relay.jar e o nexus-doom.jar"
+          return t("doom.relay_outdated")
         elseif status == 404 or status == 410 then
-          return "o jogo fechou"
+          return t("relay.doom_game_closed")
         else
           failures, full = failures + 1, true
-          if failures == 5 then return "perdi a conexão com o relay" end
+          if failures == 5 then return t("doom.lost_connection") end
           retry = os.startTimer(1)
         end
       elseif event == "key" and not e[3] then
@@ -302,7 +305,7 @@ local function run()
   ask("close", "close?k=" .. key)
   for _, s in ipairs(speakers) do pcall(s.stop) end
   for _, s in pairs(saved) do
-    -- um monitor pode ter sido retirado
+    -- a monitor may have been removed
     pcall(function()
       local t = s.t
       for i = 0, 15 do t.setPaletteColour(2 ^ i, table.unpack(s.palette[i])) end
@@ -316,7 +319,7 @@ local function run()
   if ok then return why end
   why = tostring(why)
   if why:find("Terminated", 1, true) then return end
-  if why:find(BAD, 1, true) then return BAD end
+  if why:find(BAD, 1, true) then return t("net.bad_relay_reply") end
   error(why, 0)
 end
 

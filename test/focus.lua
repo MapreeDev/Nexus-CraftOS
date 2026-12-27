@@ -1,4 +1,5 @@
 -- foco: outline e box-shadow viram contorno em volta; sublinhado de link sai na linha de baixo, se ela estiver livre
+dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 local function page(css, body)

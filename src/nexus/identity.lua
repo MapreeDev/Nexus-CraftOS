@@ -1,14 +1,15 @@
--- window.nexus.ticket: o bilhete de identidade que uma página da rede do jogo pede (players.ticket).
--- A página nunca escolhe o servidor: vale o computador do endereço aberto. A pessoa aprova uma vez
--- por site, num aviso que só o navegador desenha, só na tela do computador e só aceita clique
--- (teclado e monitor não: um Enter distraído ou um toque de quem passa não valem).
+-- window.nexus.ticket: the identity ticket that a page of the game network asks for (players.ticket).
+-- The page never chooses the server: the computer at the open address counts. The person approves once
+-- per site, in a notice only the browser draws, only on this computer's screen, and only to a click
+-- (not the keyboard or the monitor: a stray Enter or a passer-by's touch does not count).
 local DIR, views, net = ...
-local SOON = 500 -- ms: clique que já vinha a caminho quando o aviso apareceu não vale
+local t = assert(loadfile(DIR .. "/i18n.lua", nil, _ENV))(DIR).t
+local SOON = 500 -- ms: a click already on its way when the notice showed up does not count
 local M = {}
-local allowed, queue, unverified = {}, {}, {} -- allowed["pc uuid"], até fechar o navegador
+local allowed, queue, unverified = {}, {}, {} -- allowed["pc uuid"], until the browser closes
 local open, players
 
-local function redraw() for _, v in ipairs(views()) do pcall(M.body, v) end end -- body chama M.draw
+local function redraw() for _, v in ipairs(views()) do pcall(M.body, v) end end -- body calls M.draw
 function M.draw(v)
   if not open or v.touch then return end
   local top = math.max(2, math.floor(v.h / 2) - 2)
@@ -21,17 +22,19 @@ function M.draw(v)
   end
   v.t.setCursorBlink(false)
   line(0, "")
-  local one = "Entrar em " .. (open.host and open.host .. " (" .. open.pc .. ")" or open.pc) .. " como " .. open.name .. "?"
-  local long = #one > v.w -- nome comprido: o numero do computador e a pessoa nunca sao cortados
-  line(1, long and "Entrar em " .. open.pc .. " como " .. open.name .. "?" or one)
-  line(2, long and open.host or "O site vai saber quem voc\234 \233.")
-  line(3, long and "O site vai saber quem voc\234 \233." or "")
-  local pad = line(4, "[ Sim ]      [ N\227o ]")
+  local pc_as = t("identity.sign_in_pc_as", {pc = open.pc, name = open.name})
+  local one = open.host and t("identity.sign_in_at_as", {host = open.host, pc = open.pc, name = open.name}) or pc_as
+  local long = #one > v.w -- long name: the computer number and the person are never cut
+  local site = t("identity.site_will_know")
+  line(1, long and pc_as or one)
+  line(2, long and open.host or site)
+  line(3, long and site or "")
+  local pad = line(4, t("identity.yes_no_buttons"))
   open.row, open.yes, open.no = top + 4, pad + 1, pad + 14
   line(5, "")
 end
 
--- verdadeiro: o aviso usou o evento, e a página não o vê
+-- true: the notice used the event, and the page does not see it
 local INPUT = {char = true, key = true, paste = true, mouse_click = true, mouse_up = true, mouse_drag = true, mouse_scroll = true, monitor_touch = true}
 function M.event(e)
   if not (open and INPUT[e[1]]) then return false end
@@ -42,14 +45,14 @@ function M.event(e)
   end
   return true
 end
--- a página saiu: o aviso dela morre junto
+-- the page left: its notice dies with it
 function M.cancel() if open then os.queueEvent("nexus_answer", false) end end
 
--- done(bilhete) ou done(nil, motivo)
+-- done(ticket) or done(nil, reason)
 function M.request(page, server, challenge, done)
-  -- "nx1" e o desafio das chaves de conexao (net.lua): pagina nenhuma pede um
-  if challenge:find("^nx1") then return done(nil, "desafio reservado") end
-  if page.asking then return done(nil, "j\225 h\225 um pedido esperando") end
+  -- "nx1" is the challenge of the connection keys (net.lua): no page asks for one
+  if challenge:find("^nx1") then return done(nil, t("identity.reserved_challenge")) end
+  if page.asking then return done(nil, t("identity.request_pending")) end
   page.asking = true
   queue[#queue + 1] = {page = page, server = server, challenge = challenge, done = done}
   os.queueEvent("nexus_identity")
@@ -58,7 +61,7 @@ end
 local function only()
   local here, why = players.using()
   if not here then return nil, why end
-  if #here ~= 1 then return nil, "deixe so uma pessoa com a tela deste computador aberta" end
+  if #here ~= 1 then return nil, t("identity.one_person_only") end
   return here[1]
 end
 local function issue(q, current)
@@ -68,8 +71,8 @@ local function issue(q, current)
   local k = q.server .. " " .. who.uuid
   if not allowed[k] then
     q.page.refused = q.page.refused or {}
-    if q.page.refused[k] then return nil, "recusado" end
-    -- pelo nome: os dois, porque o que se aprova e o computador
+    if q.page.refused[k] then return nil, t("identity.refused") end
+    -- by name: both, because what is approved is the computer
     local host = q.page.url:lower():match("^%a+://([^/:?#]+)")
     open = {host = host:sub(-6) == ".local" and host or nil, pc = "pc" .. q.server, server = q.server, name = who.name, at = os.epoch("utc")}
     redraw()
@@ -77,23 +80,23 @@ local function issue(q, current)
     open = nil
     redraw()
     if current() ~= q.page then return end
-    if not yes then q.page.refused[k] = true return nil, "recusado" end
+    if not yes then q.page.refused[k] = true return nil, t("identity.refused") end
     allowed[k] = true
   end
   local ticket
   ticket, why = players.ticket(q.server, q.challenge)
   if not ticket then return nil, why end
-  -- aprovado: dali em diante as conexoes com esse computador sao conferidas (net.verify)
+  -- approved: from now on the connections to that computer are checked (net.verify)
   if not unverified[k] and not net.verify(q.server, players) then unverified[k] = true end
-  -- a tela pode ter mudado de mão enquanto isso: o bilhete seria de quem não aprovou
+  -- the screen may have changed hands meanwhile: the ticket would belong to someone who did not approve
   local now = only()
   if not (now and now.uuid == who.uuid) then
     net.forget(q.server)
-    return nil, "a pessoa na tela mudou"
+    return nil, t("identity.person_changed")
   end
   return ticket
 end
--- corrotina própria: players.lua e o aviso esperam eventos sem roubar os dos scripts
+-- own coroutine: players.lua and the notice wait for events without stealing the scripts' events
 function M.run(current, body)
   M.body = body
   while true do

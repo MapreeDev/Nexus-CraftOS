@@ -1,4 +1,5 @@
 -- net.lua direto, sem navegador: o que um computador hostil ou um programa errado consegue mandar
+dofile("test/env.lua")
 local Q, sent, socketsAsked = {}, {}, {}
 local now, tid = 1000, 0
 local event = dofile("test/event.lua")

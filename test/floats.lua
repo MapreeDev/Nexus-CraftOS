@@ -1,4 +1,5 @@
 -- flutuante com medida quebrada (Wikipedia): o texto desce para baixo dele e o layout termina
+dofile("test/env.lua")
 if jit then jit.off() end
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")

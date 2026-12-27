@@ -1,9 +1,9 @@
--- ponte generica entre o JavaScript e as APIs Lua do computador (modulo "craftos")
--- valores: nil<->undefined, sequencia<->Array (tabela vazia = []), outra tabela<->objeto, string = latin1,
--- Buffer/Uint8Array/ArrayBuffer -> string de bytes, varios retornos -> Array, erro Lua -> Error.
--- (false ou nil, "motivo") devolve so o primeiro, e o motivo fica em craftos.lastError.
--- Promise: turtle.*, commands.*, peripheral.call, os metodos dos perifericos (menos os de tela, com blit)
--- e a lista ASYNC. O resto e sincrono, mesmo quando a funcao cede por dentro.
+-- generic bridge between JavaScript and the computer's Lua APIs (module "craftos")
+-- values: nil<->undefined, sequence<->Array (empty table = []), other table<->object, string = latin1,
+-- Buffer/Uint8Array/ArrayBuffer -> byte string, several returns -> Array, Lua error -> Error.
+-- (false or nil, "reason") returns only the first one, and the reason is kept in craftos.lastError.
+-- Promise: turtle.*, commands.*, peripheral.call, the peripheral methods (except the screen ones, with blit)
+-- and the ASYNC list. The rest is synchronous, even when the function yields inside.
 return function(R, host)
 local NULL, env = R.NULL, host.env
 local unpack = table.unpack or unpack
@@ -11,11 +11,11 @@ local ASYNC = {turtle = true, commands = true, ["peripheral.call"] = true, sleep
   ["os.pullEvent"] = true, ["os.pullEventRaw"] = true, ["shell.run"] = true, ["shell.execute"] = true, ["gps.locate"] = true,
   ["rednet.receive"] = true, ["rednet.lookup"] = true, ["http.get"] = true, ["http.post"] = true, ["textutils.slowWrite"] = true,
   ["textutils.slowPrint"] = true, ["textutils.pagedPrint"] = true, ["textutils.pagedTabulate"] = true}
--- bibliotecas do Lua, que o JavaScript nao precisa
+-- Lua libraries that JavaScript does not need
 local PLAIN = {_G = true, _ENV = true, arg = true, coroutine = true, debug = true, io = true, math = true, package = true, string = true, table = true, utf8 = true,
   bit = true, bit32 = true, jit = true, load = true, loadfile = true, loadstring = true, dofile = true, require = true, module = true}
-local originals = setmetatable({}, {__mode = "k"}) -- objeto JS -> tabela Lua de onde veio
-local mirrors = setmetatable({}, {__mode = "k"}) -- o mesmo objeto de funcoes volta como o mesmo objeto JS
+local originals = setmetatable({}, {__mode = "k"}) -- JS object -> the Lua table it came from
+local mirrors = setmetatable({}, {__mode = "k"}) -- the same function object comes back as the same JS object
 local craftos
 
 local tojs, tolua, method
@@ -82,7 +82,7 @@ tolua = function(v, seen)
   return t
 end
 
--- resultado de uma chamada Lua, como o JavaScript o recebe
+-- result of a Lua call, as JavaScript receives it
 local function result(async, ok, ...)
   if not ok then
     local why = ...
@@ -133,7 +133,7 @@ local function api(name, t)
   return o
 end
 
--- periferico: objeto com os metodos reais (inclusive os de mods)
+-- peripheral: object with the real methods (including those of mods)
 local function wrapped(name)
   local p = name ~= nil and env.peripheral.wrap(name)
   if not p then return nil end
@@ -184,7 +184,7 @@ return function(target)
   for _, k in ipairs(sorted) do
     if k ~= "peripheral" and not SHORTCUT[k] then
       local v = env[k]
-      -- rs e redstone sao a mesma tabela: um objeto so
+      -- rs and redstone are the same table: one object only
       done[v] = done[v] or k
       local owner = done[v]
       lazy(k, owner == k and function() return api(k, v) end or function() return R.G(craftos, owner) end)

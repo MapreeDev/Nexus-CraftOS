@@ -1,4 +1,5 @@
 -- src/nexus/tunnel.lua contra um relay de mentira, pelos dois caminhos: mod e HTTP
+dofile("test/env.lua")
 local Q, seq = {}, 0
 os.pullEvent = coroutine.yield
 os.getComputerID = function() return 7 end

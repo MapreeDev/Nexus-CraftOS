@@ -1,4 +1,4 @@
--- estilo padrao do navegador
+-- browser default style
 return [[
 *{border:0 solid currentcolor}
 html,body,address,article,aside,blockquote,center,details,dialog,dd,div,dl,dt,fieldset,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hgroup,hr,main,menu,nav,ol,p,pre,search,section,summary,ul,optgroup{display:block}
