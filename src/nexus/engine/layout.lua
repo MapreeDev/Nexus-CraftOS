@@ -885,7 +885,8 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
         line[#line + 1] = {x = w, w = t.w, b = t.b, f = f, pad = t.pad, big = isBig and lv or false}
         w = w + tw
         photos = photos and (t.atom and t.atom.repl == "img" and photos + 1 or not t.atom and not t.w and photos)
-        lh = max(lh, f and f.h or isBig and max(lv * CH, t.b.s.lh or 0) or CH) -- title: the site's line height
+        -- title: the site's line height, in whole rows so that its lines stay evenly apart
+        lh = max(lh, f and f.h or isBig and CH * max(lv, floor((t.b.s.lh or 0) / CH + 0.5)) or CH)
         real = true
         i = i + 1
       end

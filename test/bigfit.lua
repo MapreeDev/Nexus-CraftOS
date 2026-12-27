@@ -25,4 +25,12 @@ assert(r[1].big == 2, "falhou: a title that fits keeps large letters")
 r = lay(col("alpha and bravo charlie delta echo foxtrot golf hotel"))
 assert(#r == 2 and r[2].y > r[1].y, "falhou: expected the title to wrap")
 for _, q in ipairs(r) do assert(q.x >= 0 and q.x + q.w <= 240, "falhou: out of the box: " .. q.x .. "+" .. q.w) end
+-- lines of large letters are the same whole number of rows apart, whatever the site's line height
+for _, lh in ipairs{1.1, 1.2, 1.45} do
+  r = lay("<div style='font-size:48px;line-height:" .. lh .. ";width:400px'><span style='display:block'>one</span><span style='display:block'>two</span>six<br>ten<br>end</div>")
+  local rows = {}
+  for i, q in ipairs(r) do rows[i] = math.floor(q.y / 12 + 0.5) end
+  table.sort(rows)
+  for i = 3, #rows do assert(rows[i] - rows[i - 1] == rows[2] - rows[1], "falhou: uneven rows " .. table.concat(rows, " ") .. " at " .. lh) end
+end
 print("BIGFIT OK")
