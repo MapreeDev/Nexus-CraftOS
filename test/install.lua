@@ -30,7 +30,8 @@ parallel = {waitForAll = function(...)
     end
   end
 end}
-fs = {exists = function(p) return disk[p] ~= nil end, getSize = function(p) return #disk[p] end, getFreeSpace = function() return FREE end,
+fs = {getCapacity = function() return 1000000 end, isReadOnly = function() return false end,
+  exists = function(p) return disk[p] ~= nil end, getSize = function(p) return #disk[p] end, getFreeSpace = function() return FREE end,
   delete = function(p) disk[p] = nil end,
   move = function(a, b) assert(disk[a] and not disk[b], "move " .. a .. " " .. b) disk[a], disk[b] = nil, disk[a] end,
   open = function(p, mode)
@@ -43,6 +44,11 @@ fs = {exists = function(p) return disk[p] ~= nil end, getSize = function(p) retu
       if full and p:find(full, 1, true) then error("Out of space", 0) end
       disk[p] = s order[#order + 1] = p end, close = function() end}
   end}
+-- nobody at the screen, no drives
+settings = {get = function(_, d) return d end, set = function() end, save = function() end}
+peripheral = {getNames = function() return {} end}
+term = {getSize = function() return 51, 19 end, getCursorPos = function() return 1, 3 end,
+  setCursorPos = function() end, clearLine = function() end, write = function() end}
 local out = print
 print = function() end
 
@@ -144,7 +150,7 @@ assert(not run() and not disk["/nexus/version.lua"], "version.lua gravado antes 
 die = nil
 full = "nexus/web.lua"
 local ok, why = run()
-assert(not ok and tostring(why):find("disco cheio") and not disk["/nexus/version.lua"], "falhou: disco cheio sem motivo: " .. tostring(why))
+assert(not ok and tostring(why):find("disk full") and not disk["/nexus/version.lua"], "falhou: disco cheio sem motivo: " .. tostring(why))
 full = nil
 
 ---------------------------------------------------------------- sob demanda
