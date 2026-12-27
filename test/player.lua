@@ -179,6 +179,12 @@ browse(function()
   typed("play gatos")
   see("ok")
   eq(last("/search"), "/search?q=gatos", "play com texto vira busca no YouTube")
+  for from, to in pairs{["channel/UCBR8-60-B28hp2BmDPdntcQ"] = "/list?c=channel/UCBR8-60-B28hp2BmDPdntcQ", ["@canal.x/videos?a=1"] = "/list?c=@canal.x",
+    ["c/nome"] = "/list?c=c/nome", ["user/nome/featured"] = "/list?c=user/nome", ["playlist?list=PL123456789012"] = "/list?p=PL123456789012"} do
+    typed("https://www.youtube.com/" .. from)
+    see("ok")
+    eq(last("/list"), to, from)
+  end
 end)
 
 browse(function()

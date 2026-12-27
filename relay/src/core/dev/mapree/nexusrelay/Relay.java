@@ -105,6 +105,12 @@ public final class Relay {
                     var items = s.isEmpty() ? List.<YouTube.Item>of() : YouTube.search(s, 12);
                     return page(s + " - YouTube", Collections.singletonMap(null, items));
                 }
+                case "/list": {
+                    var url = YouTube.listUrl(q);
+                    if (url == null) return Reply.text(400, "pedido inv\u00e1lido");
+                    var list = YouTube.list(url);
+                    return page(list.title() + " - YouTube", Map.of(list.title(), list.items()));
+                }
                 case "/open": return open(q);
                 default:
             }

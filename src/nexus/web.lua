@@ -74,6 +74,10 @@ local function youtube(u)
   if path == "" or path == "/" then return "pagina", "/home" end
   local q = path:match("^/results%?.-search_query=([^&]*)")
   if q then return "pagina", "/search?q=" .. q end
+  local list = path:match("^/playlist%?.-list=([%w_%-]+)")
+  if list then return "pagina", "/list?p=" .. list end
+  local channel = path:match("^/(@[^/?#]+)") or path:match("^/(channel/[^/?#]+)") or path:match("^/(c/[^/?#]+)") or path:match("^/(user/[^/?#]+)")
+  if channel then return "pagina", "/list?c=" .. channel end
 end
 local nav = {doc = {}, mods = {}}
 -- partes carregadas so quando usadas (media, files)

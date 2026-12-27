@@ -1,15 +1,21 @@
 package dev.mapree.nexusrelay;
 
+import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.extractor.channel.ChannelInfo;
+import org.schabi.newpipe.extractor.channel.tabs.*;
 import org.schabi.newpipe.extractor.downloader.*;
 import org.schabi.newpipe.extractor.exceptions.*;
 import org.schabi.newpipe.extractor.localization.*;
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
 import org.schabi.newpipe.extractor.stream.*;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.*;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,6 +44,11 @@ final class YouTube {
 
     record Item(String id, String title, String channel, long seconds) {}
 
+    record Listing(String title, List<Item> items) {}
+
+    private static final Pattern CHANNEL = Pattern.compile("(channel/|c/|user/|@)([\\p{L}\\p{N}._-]{1,64})");
+    private static final Pattern PLAYLIST = Pattern.compile("[\\w-]{10,64}");
+
     private record Cached<T>(long until, T value) {}
 
     // filmes abertos da Blender (CC BY), direto do site oficial: tocam mesmo com o YouTube recusando
@@ -56,6 +67,7 @@ final class YouTube {
 
     private static final Map<String, Cached<Info>> VIDEOS = new ConcurrentHashMap<>();
     private static final Map<String, Cached<List<Item>>> SEARCHES = new ConcurrentHashMap<>();
+    private static final Map<String, Cached<Listing>> LISTS = new ConcurrentHashMap<>();
     private static boolean ready;
 
     private static synchronized void init() {
@@ -125,14 +137,50 @@ final class YouTube {
         try {
             var search = ServiceList.YouTube.getSearchExtractor(q, List.of("videos"), "");
             search.fetchPage();
-            List<Item> out = new ArrayList<>();
-            for (var x : search.getInitialPage().getItems()) {
-                if (out.size() == n || !(x instanceof StreamInfoItem v)) continue;
-                var m = Pattern.compile("[?&]v=([\\w-]{11})").matcher(v.getUrl());
-                if (m.find()) out.add(new Item(m.group(1), v.getName(), v.getUploaderName(), v.getDuration()));
-            }
+            var out = items(search.getInitialPage().getItems(), n);
             if (SEARCHES.size() > 100) SEARCHES.clear();
             SEARCHES.put(key, new Cached<>(System.currentTimeMillis() + 900_000, out));
+            return out;
+        } catch (ExtractionException e) {
+            throw failure(e);
+        }
+    }
+
+    private static List<Item> items(List<? extends InfoItem> found, int n) {
+        List<Item> out = new ArrayList<>();
+        for (var x : found) {
+            if (out.size() == n || !(x instanceof StreamInfoItem v)) continue;
+            var m = Pattern.compile("[?&]v=([\\w-]{11})").matcher(v.getUrl());
+            if (m.find()) out.add(new Item(m.group(1), v.getName(), v.getUploaderName(), v.getDuration()));
+        }
+        return out;
+    }
+
+    /** c=canal ou p=playlist viram um endereco do youtube.com; null se nao for uma forma conhecida */
+    static String listUrl(Map<String, String> q) {
+        var channel = CHANNEL.matcher(q.getOrDefault("c", ""));
+        if (channel.matches()) return "https://www.youtube.com/" + channel.group(1) + URLEncoder.encode(channel.group(2), StandardCharsets.UTF_8);
+        var id = q.getOrDefault("p", "");
+        return PLAYLIST.matcher(id).matches() ? "https://www.youtube.com/playlist?list=" + id : null;
+    }
+
+    static Listing list(String url) throws IOException {
+        var c = LISTS.get(url);
+        if (c != null && System.currentTimeMillis() < c.until) return c.value;
+        init();
+        try {
+            Listing out;
+            if (url.contains("/playlist?")) {
+                var info = PlaylistInfo.getInfo(ServiceList.YouTube, url);
+                out = new Listing(info.getName(), items(info.getRelatedItems(), 30));
+            } else {
+                var info = ChannelInfo.getInfo(ServiceList.YouTube, url);
+                var tab = info.getTabs().stream().filter(t -> t.getContentFilters().contains(ChannelTabs.VIDEOS)).findFirst();
+                out = new Listing(info.getName(), tab.isEmpty() ? List.of()
+                        : items(ChannelTabInfo.getInfo(ServiceList.YouTube, tab.get()).getRelatedItems(), 30));
+            }
+            if (LISTS.size() > 100) LISTS.clear();
+            LISTS.put(url, new Cached<>(System.currentTimeMillis() + 900_000, out));
             return out;
         } catch (ExtractionException e) {
             throw failure(e);
