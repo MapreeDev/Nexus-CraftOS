@@ -110,3 +110,47 @@ A Lua native never yields. An array method over more than 2,000,000 positions th
 are compared with Node's output. `test/js/conf`: 56 -> 64 passing of 93. test262, every sixth file of
 the round's list (2378 cases): 1213 -> 1295 passing (built-ins 820 -> 890, language 393 -> 405).
 Known losses: array-likes with lengths near 2^53 now hit the `RangeError` above.
+
+## Ideas from JavaScriptCore and Bun
+
+Neither JIT tiers nor inline caches carry over (the output is fixed Lua); what does is how work is
+cached or skipped. Paths are under `WebKit/Source/JavaScriptCore`. Cobalt, Java 21, before -> after:
+
+| taken | source | case | measured |
+|---|---|---|---|
+| for-in walks the object's shape, no key lists | `runtime/JSPropertyNameEnumeratorInlines.h` (enumerator cached per Structure) | `for in` + `hasOwnProperty`, 60k keys | 1534 -> 427 ms |
+| regex: one start under `^`, skip positions without the mandatory first byte | `yarr/YarrPattern.cpp` (`optimizeBOL`), `yarr/YarrJIT.cpp` (`BoyerMooreInfo`) | anchored `test` x40k / scan for `key=(\w+)` | 190 -> 85 ms / 107 -> 74 ms |
+| `await` of a primitive makes no wrapper promise | `runtime/JSPromise.cpp` (`resolveWithInternalMicrotaskForAsyncAwait`) | 20k awaits | 60 -> 40 ms |
+| direct store of a byte in one-byte typed arrays | indexed storage by type | 60k `Uint8Array` stores | 139 -> 107 ms |
+| number siblings once per parent in selector queries | (ours, found in the React profile) | `li > span` over 500 items, x3 | 339 -> 13 ms |
+
+On whole programs:
+
+| profile (JS time) | before | after |
+|---|---|---|
+| React 18, 2000 nodes: page load | 2390 / 2440 ms | 1992 / 1866 ms |
+| React 18: 3 updates of every row | 600 / 610 ms | 470 / 531 ms |
+| React 18: 3 selections | 467 / 489 ms | 335 / 352 ms |
+| react.dev/learn | 2049 ms | 1769 ms |
+| github.com (repository) | 574 ms | 523 ms |
+| Node server, 200 requests | 0.32-0.34 s | 0.32-0.37 s |
+
+**The 1.5x target was not reached**: React gains 1.2x to 1.4x and the HTTP server nothing. After these
+changes no single engine function dominates either profile; what is left is the model itself (calls as
+`f[true](this, ...)`, a `type` check per property read, objects with a shape beside the Lua table),
+lazy compilation and the DOM. Going further needs a faster Lua VM or native helpers on the Java side.
+
+Not taken:
+
+- **Longer shape chains** (`Structure::s_maxTransitionLength` is 128, ours 24): a 25-property
+  constructor went 100 -> 83 ms, but React fibers have 22 properties and every longer chain costs
+  memory for objects used as maps.
+- **Bytecode and transpiler caches** (`runtime/CachedTypes.h`, Bun `jsc/RuntimeTranspilerCache.rs`):
+  same reasons as the on-disk cache above.
+- **Bun's DCE, constant inlining and syntax minification** (`js_parser/parser.rs`): sites arrive
+  minified, as measured above.
+- **Lazy parsing** (`parser/SourceProviderCache.cpp`): already done.
+- **Corked writes** (Bun `runtime/server/ServerWebSocket.rs`): the server profile shows no write cost
+  worth batching.
+- **LLInt, inline caches, DFG inlining, escape analysis**: they need generated machine code or a
+  bytecode of our own, and an interpreter in Lua on top of Lua would be slower than the Lua we emit.
