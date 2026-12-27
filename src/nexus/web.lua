@@ -84,6 +84,7 @@ local function youtube(u)
   if channel then return "pagina", "/list?c=" .. channel end
 end
 local nav = {doc = {}, mods = {}}
+nav.frame = assert(loadfile(DIR .. "/frame.lua", nil, _ENV))()
 -- partes carregadas so quando usadas (media, files)
 function nav.mod(name)
   nav.mods[name] = nav.mods[name] or assert(loadfile(DIR .. "/" .. name .. ".lua", nil, _ENV))(W)
@@ -138,12 +139,12 @@ local function detect()
     if peripheral.hasType(name, "monitor") then
       local m = peripheral.wrap(name)
       local ok, w, h = pcall(function() m.setTextScale(0.5) return m.getSize() end)
-      if ok and w >= 15 and h >= 5 then new[#new + 1] = {t = m, w = w, h = h, touch = name} end
+      if ok and w >= 15 and h >= 5 then new[#new + 1] = {t = nav.frame.wrap(m), w = w, h = h, touch = name} end
     end
   end
   table.sort(new, function(a, b) return a.w > b.w end)
   local w, h = native.getSize()
-  new[#new + 1] = {t = native, w = w, h = h}
+  new[#new + 1] = {t = nav.frame.wrap(native), w = w, h = h}
   local same = #new == #views
   for _, v in ipairs(new) do
     local o = old[v.touch or "pc"]
@@ -999,9 +1000,12 @@ local function scripter()
               E.rescan(s.p)
               -- player criado por script numa pagina que nao declarava nenhum
               if not s.p.media and (s.p.tags.video or s.p.tags.iframe) then s.p.media = nav.mod("media").page("", s.url) end
-              for _, v in ipairs(views) do v.strip = nil end
-              render(s.p, nil, true)
-              drawBars()
+              -- most script changes are not visible here: an identical repaint is not sent again
+              nav.frame.still(views, function()
+                for _, v in ipairs(views) do v.strip = nil end
+                render(s.p, nil, true)
+                drawBars()
+              end)
             end)
             if not ok then jslog("error", err) end
             s.look = true
