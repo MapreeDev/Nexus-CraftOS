@@ -37,6 +37,9 @@ local BITS = {["&"] = "BAND", ["|"] = "BOR", ["^"] = "BXOR", ["<<"] = "SHL", [">
 local CMP = {["<"] = "LT", [">"] = "GT", ["<="] = "LE", [">="] = "GE"}
 local MATH1 = {floor = true, ceil = true, abs = true, sqrt = true}
 
+-- nodes without child nodes: tree walks stop there
+local LEAF = {Id = true, Num = true, Str = true, Null = true, Bool = true, This = true}
+
 -- let/const variables are always numeric (fixed-point inference by name)
 local function infer(fn)
   local cand, bad, uses = {}, {}, {}
@@ -66,7 +69,8 @@ local function infer(fn)
       if n.name then bad[n.name] = true end
     elseif t == "ForOf" or t == "ForIn" then names(n.left)
     elseif t == "Try" then names(n.param)
-    elseif t == "Class" and n.name then bad[n.name] = true end
+    elseif t == "Class" and n.name then bad[n.name] = true
+    elseif LEAF[t] then return end
     for _, v in pairs(n) do if type(v) == "table" then walk(v) end end
   end
   walk(fn)
@@ -193,7 +197,9 @@ local function generator(C)
   local function push() scope = {vars = {}, parent = scope} end
   local function pop() scope = scope.parent end
   -- declares names in the current scope; large scope: all of them go in a table
-  local function declare(list, const)
+  -- lexical: the names are let/const, the only ones inference can find numeric; most functions
+  -- have none, so the walk of the tree waits for the first one
+  local function declare(list, const, lexical)
     local all = #list > C.limit
     local locals = {}
     for _, name in ipairs(list) do
@@ -209,7 +215,10 @@ local function generator(C)
           v.ref = v.box .. "." .. v.field
         else
           v.ref = mangle(name)
-          v.num = F.num[name]
+          if lexical then
+            F.num = F.num or infer(F.node)
+            v.num = F.num[name]
+          end
           locals[#locals + 1] = v.ref
         end
         scope.vars[name] = v
@@ -815,7 +824,7 @@ local function generator(C)
     local oldF, oldScope = F, scope
     local ps = fn.params
     local up = fn.arrow and oldF or {}
-    F = {out = {}, tmp = 0, depth = 0, lz = fn.lz or {}, num = infer(fn), jumps = {}, try = 0, signals = {}, strict = fn.strict or (oldF and oldF.strict),
+    F = {out = {}, tmp = 0, depth = 0, lz = fn.lz or {}, node = fn, jumps = {}, try = 0, signals = {}, strict = fn.strict or (oldF and oldF.strict),
       home = o.home or up.home, cls = o.cls or up.cls, nt = o.nt or up.nt, init = o.init or up.init, ctor = o.ctor, root = oldF and oldF.root}
     push()
     local usesArgs = not fn.arrow and fn.usesArguments
@@ -891,7 +900,7 @@ local function generator(C)
       if t == "This" or t == "Super" then fn.usesThis = true
       elseif t == "Id" and n.name == "arguments" then fn.usesArguments = true
       elseif t == "NewTarget" then fn.usesNT = true
-      elseif t == "Fn" and not n.arrow then return end
+      elseif LEAF[t] or t == "Fn" and not n.arrow then return end
       for _, v in pairs(n) do if type(v) == "table" then walk(v) end end
     end
     for _, s in ipairs(fn.body) do walk(s) end
@@ -1093,8 +1102,8 @@ local function generator(C)
         elseif s.t == "Export" and not s.source then for _, sp in ipairs(s.specs) do F.exports[sp.loc] = sp.exported end end
       end
     end
-    declare(lets)
-    declare(consts, true)
+    declare(lets, false, true)
+    declare(consts, true, true)
     if top and C.module then
       for loc, exp in pairs(F.exports) do
         local v = lookup(loc)
@@ -1318,7 +1327,7 @@ local function generator(C)
       if init.t == "Var" and init.kind ~= "var" then
         local nm = {}
         for _, d in ipairs(init.decls) do patNames(d.pat, nm) end
-        declare(nm, init.kind == "const")
+        declare(nm, init.kind == "const", true)
         if init.kind == "let" and hasFn(s) then per = nm end
       end
       stmt(init)
@@ -1331,7 +1340,7 @@ local function generator(C)
     tick()
     if first then
       push()
-      declare(per)
+      declare(per, false, true)
       for i, name in ipairs(per) do emit(lookup(name).ref .. " = " .. carry[i]) end
       if s.update then
         emit("if not " .. first .. " then")
@@ -1386,7 +1395,7 @@ local function generator(C)
       end
     end
     emit("do")
-    declare(lets)
+    declare(lets, false, true)
     for i, cs in ipairs(s.cases) do
       if cs.test then
         emit("if " .. c .. " == nil then")
@@ -1532,7 +1541,7 @@ local function generator(C)
 
   local G = {}
   function G.program(prog)
-    F = {out = {}, tmp = 0, depth = 0, lz = prog.lz, num = infer(prog), jumps = {}, try = 0, signals = {}, strict = prog.strict, exports = {}}
+    F = {out = {}, tmp = 0, depth = 0, lz = prog.lz, node = prog, jumps = {}, try = 0, signals = {}, strict = prog.strict, exports = {}}
     push()
     F.root = scope
     local vars = {}
@@ -1559,7 +1568,7 @@ local function generator(C)
   end
   function G.lazy(site)
     local fn = site.fn
-    F = {out = {}, tmp = 0, depth = 0, lz = {}, num = {}, jumps = {}, try = 0, signals = {}, strict = site.strict}
+    F = {out = {}, tmp = 0, depth = 0, lz = {}, jumps = {}, try = 0, signals = {}, strict = site.strict}
     push()
     local exportsUsed = false
     for name, v in pairs(site.names) do
