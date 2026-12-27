@@ -2,12 +2,15 @@
 return function(R)
 local sub, find, byte, char = string.sub, string.find, string.byte, string.char
 -- UTF-8 -> Latin-1 (the screen encoding); anything else becomes "?"
+local function narrow(u)
+  local a, b = byte(u, 1, 2)
+  if (a == 194 or a == 195) and b and #u == 2 then return char((a - 192) * 64 + b - 128) end
+  return u
+end
 function R.latin1(s)
-  return (s:gsub("[\192-\255][\128-\191]*", function(u)
-    local a, b = byte(u, 1, 2)
-    if (a == 194 or a == 195) and b and #u == 2 then return char((a - 192) * 64 + b - 128) end
-    return u
-  end))
+  -- plain ASCII, the usual case, is returned as it is
+  if not find(s, "[\128-\255]") then return s end
+  return (s:gsub("[\192-\255][\128-\191]*", narrow))
 end
 local function cp(n) return R.latin(n) end
 local PUNCT = {}
@@ -40,6 +43,9 @@ local REGEX_KW = {["return"] = true, ["typeof"] = true, ["instanceof"] = true, [
   ["throw"] = true, ["case"] = true, ["do"] = true, ["else"] = true, ["yield"] = true, ["await"] = true}
 local SOLO = {}
 for p in ("(){}[];,:"):gmatch(".") do SOLO[p:byte()] = p end
+-- the bytes that can continue a punctuator: before any other one it is a single character
+local MORE = {}
+for p in pairs(PUNCT) do for j = 2, #p do MORE[byte(p, j)] = true end end
 -- strip: drops the body of each function (leaves a "lazy" token with the names used and the position;
 -- the parser re-reads that slice if the function runs); part: that slice
 function R.lex(src, tick, strip, part)
@@ -158,7 +164,9 @@ function R.lex(src, tick, strip, part)
         i = e + 1
         if c == 35 then add("priv", w) rxok = false
         else
-          add("name", w)
+          n = n + 1
+          T[n], V[n], L[n], N[n], C[n] = "name", w, line, nl, at - bol + 1
+          nl = false
           rxok = REGEX_KW[w] == true and not (n > 1 and (V[n - 1] == "." or V[n - 1] == "?.") and T[n - 1] == "p")
         end
       end
@@ -221,6 +229,10 @@ function R.lex(src, tick, strip, part)
     else
       -- most minified punctuation is never a prefix of another token
       local p = SOLO[c]
+      if not p and not MORE[byte(src, i + 1)] then
+        p = sub(src, i, i)
+        if not PUNCT[p] then p = nil end
+      end
       if not p then
         for len = 4, 1, -1 do
           p = sub(src, i, i + len - 1)
@@ -230,8 +242,9 @@ function R.lex(src, tick, strip, part)
       end
       if not p then fail("Invalid or unexpected token") end
       i = i + #p
-      add("p", p)
-      rxok = true
+      n = n + 1
+      T[n], V[n], L[n], N[n], C[n] = "p", p, line, nl, at - bol + 1
+      nl, rxok = false, true
       if p == "{" or p == "(" or p == "[" then
         depth = depth + 1
         stack[depth] = n
