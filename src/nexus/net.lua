@@ -489,6 +489,16 @@ local function answer(status, h, body)
   return {getResponseCode = function() return status end, getResponseHeaders = function() return named end,
     readAll = function() local s = body body = nil return s end, close = function() end}
 end
+-- os.queueEvent do CC perde as funcoes: o evento leva so um numero, e M.pull devolve a resposta guardada
+local held, last = {}, 0
+local function hold(r)
+  last = last + 1
+  held[last], held[last - 64] = r, nil
+  return {nexus = last}
+end
+local function real(v) return type(v) == "table" and held[v.nexus or 0] or v end
+local function restore(e, u, a, b, ...) return e, u, real(a), real(b), ... end
+function M.pull(filter) return restore(os.pullEvent(filter)) end
 function M.wrap(real)
   local W = setmetatable({}, {__index = real})
   function W.checkURL(u)
@@ -498,8 +508,8 @@ function M.wrap(real)
   local function ask(o, method)
     M.request({url = o.url, method = method or o.method, headers = o.headers, body = o.body, timeout = o.timeout}, function(err, status, h, body)
       if err then os.queueEvent("http_failure", o.url, err)
-      elseif status >= 400 then os.queueEvent("http_failure", o.url, "HTTP " .. status, answer(status, h, body))
-      else os.queueEvent("http_success", o.url, answer(status, h, body)) end
+      elseif status >= 400 then os.queueEvent("http_failure", o.url, "HTTP " .. status, hold(answer(status, h, body)))
+      else os.queueEvent("http_success", o.url, hold(answer(status, h, body))) end
     end)
   end
   function W.request(a, ...)
@@ -509,7 +519,7 @@ function M.wrap(real)
   local function sync(method, o)
     ask(o, method)
     while true do
-      local e, url, a, b = os.pullEvent()
+      local e, url, a, b = M.pull()
       if url == o.url and e == "http_success" then return a end
       if url == o.url and e == "http_failure" then return nil, a, b end
     end

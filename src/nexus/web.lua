@@ -3,6 +3,7 @@ local DIR = "/nexus"
 -- rede do jogo (ws/http em pcN): no lugar do http do CraftOS, que nao enxerga outros computadores
 local net = assert(loadfile(DIR .. "/net.lua", nil, _ENV))()
 local http = net.wrap(http)
+local os = setmetatable({pullEvent = net.pull}, {__index = os})
 local W = assert(loadfile(DIR .. "/webnet.lua", nil, _ENV))(http)
 local E = assert(loadfile(DIR .. "/engine/init.lua", nil, _ENV))(DIR .. "/engine")
 local tv = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()

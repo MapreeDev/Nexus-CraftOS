@@ -99,6 +99,7 @@ local function makefs(files)
 end
 
 -- W = M.world(); W.computer(id, {files=, modem=}) ; W.run(limite_ms)
+local event = dofile("test/event.lua")
 function M.world()
   local W = {now = 1000000, internet = {}, computers = {}}
   local timers, tid = {}, 0
@@ -112,7 +113,7 @@ function M.world()
     local function push(...) C.queue[#C.queue + 1] = {...} end
     C.push = push
     local os_ = {
-      queueEvent = push,
+      queueEvent = function(...) push(event(...)) end,
       startTimer = function(s) tid = tid + 1 timers[tid] = {at = W.now + math.max(s, 0.05) * 1000, c = C} return tid end,
       cancelTimer = function(t) timers[t] = nil end,
       epoch = function() return W.now end,
