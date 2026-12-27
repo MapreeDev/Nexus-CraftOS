@@ -1,5 +1,6 @@
 -- webnet: baixa paginas e resolve enderecos; texto vira Latin-1
-local http = type(...) == "table" and ... or http -- o navegador passa o seu, que tambem alcanca os computadores do jogo
+local given = ...
+local http = type(given) == "table" and given or http -- o navegador passa o seu, que tambem alcanca os computadores do jogo
 local M = {}
 local UA = "Mozilla/5.0 (compatible; CCTextBrowser/1.0)"
 local MAX_BYTES, MAX_WORDS = 1500000, 12000
