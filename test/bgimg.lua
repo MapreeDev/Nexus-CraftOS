@@ -35,4 +35,19 @@ do
   assert(not table.concat(st.text):find("[", 1, true), "sem desenho")
 end
 assert(not run("background:#fff"), "sem imagem, sem pedido")
+-- elemento inline (icone ao lado do link, enfeite atras da palavra) tambem tem fundo
+local function inline(css, body)
+  local p = E.parse{html = "<style>body{margin:0}p{margin:0}span{" .. css .. "}</style><p>" .. body .. "</p>", entities = function(s) return s end, load = function() return {} end}
+  local got
+  local st = E.strip(E.render(p, {cols = 40, rows = 20}), 1, 5, function(b, W, H, tw, th) got = {src = b.src, w = W, h = H} return nil end)
+  return got, st
+end
+local g, st = inline("background:url(a.png) no-repeat left center/16px 12px;padding:4px 0 4px 24px;height:90px", "um <span>dois</span> tres")
+assert(g and g.src == "a.png" and g.w == 16 and g.h == 12, "inline com fundo pede a imagem")
+assert(st.text[1]:find("um    dois tres", 1, true), "o espaco do icone fica antes do texto: " .. st.text[1])
+assert(not st.text[2]:find("%S"), "nao muda a altura da linha")
+g = inline("background:url(a.png) no-repeat;padding-right:16px", "x <span></span>")
+assert(g, "inline vazio so com o espaco do icone")
+g, st = inline("background:url(a.png)", ("palavra "):rep(3) .. "<span>" .. ("longa "):rep(12) .. "</span>")
+assert(st.text[1]:find("longa", 1, true), "inline longo continua quebrando linha: " .. st.text[1])
 print("BGIMG OK")

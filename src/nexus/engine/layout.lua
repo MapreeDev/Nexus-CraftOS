@@ -226,6 +226,14 @@ function M.build(root, bk, tk)
     end
     return found
   end
+  -- o texto das caixas, para medir um inline
+  local function plain(kids, out)
+    local t = out or {}
+    for _, k in ipairs(kids) do
+      if k.text then t[#t + 1] = k.text elseif k.kids then plain(k.kids, t) end
+    end
+    return not out and table.concat(t)
+  end
   local kidsOf
   -- ::before/::after viram uma caixa com o texto de "content"
   local function pseudo(n, d, vars, which, link, out)
@@ -356,6 +364,12 @@ function M.build(root, bk, tk)
               local t = at["aria-label"] or trim((textOf(c, cd, cv):gsub("%s+", " ")))
               if t == "" then t = at.title end
               if t then b.kids = {{text = t, s = b.s, ord = ord, link = b.link}} end
+            end
+            -- fundo por imagem em inline (icone ao lado do link): curto, vira caixa como um inline-block
+            if cs.bgimg and cs.out == "inline" and #plain(b.kids) <= 40 then
+              b.s = copy(cs) cs = b.s
+              cs.out, cs.inner, cs.w, cs.h = "atom", "block", nil, CH -- a altura da linha, ate vazio
+              cs.p1, cs.p3, cs.m1, cs.m3 = nil, nil, nil, nil
             end
             if cs.disp == "list-item" and cs.lst and cs.lst ~= "none" then
               item = item + 1
