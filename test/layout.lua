@@ -123,3 +123,9 @@ do
   eq(ok and s.text[2]:sub(1, 6), "depois", "o resto aparece")
   print(fails == 0 and "CAMPO SEM BORDA OK" or fails .. " falhas")
 end
+-- grade: min-content/max-content nao esticam com a sobra (lista lateral de issues do GitHub)
+do local function first(src) local _, q = page("<style>body{margin:0}</style>" .. src, 40) return q.text[1] end
+eq(first([[<div style='display:grid;grid-template-columns:min-content min-content minmax(0,auto);width:320px'><span style='grid-column:2'>*</span><span style='grid-column:3'>abc</span></div>]]):sub(1,4),"*abc","min-content nao estica")
+eq(first([[<div style='display:grid;grid-template-columns:max-content auto;width:320px'><span>ab</span><span>cd</span></div>]]):sub(1,4),"abcd","max-content nao estica")
+eq(first([[<div style='display:grid;grid-template-columns:min-content auto;width:320px'><span>ab cd</span><span>e</span></div>]]):sub(1,3),"abe","min-content fica na menor palavra") end
+print(fails==0 and "GRADE OK" or fails.." falhas")

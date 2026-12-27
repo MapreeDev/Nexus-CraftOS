@@ -1135,7 +1135,7 @@ function tracks(t, cw, gap, names)
     if fr then return {fr = tonumber(fr), content = true} end
     local w = num(V.len(x), cw)
     if w then return {w = w} end
-    return {auto = true, fit = x ~= "auto"}
+    return {auto = true, fit = x ~= "auto", small = x == "min-content"}
   end
   for _, x in ipairs(split(t, " ")) do
     x = trim(x)
@@ -1273,15 +1273,15 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
       t.lo, t.hi = max(mn, t.mn or 0), max(mx, t.mn or 0)
     end
     if t.fr then frs = frs + t.fr t.lo = max(t.lo or 0, t.mn or 0)
-    elseif t.auto then autoN = autoN + 1 t.size = t.hi end
+    elseif t.auto then autoN = autoN + (t.fit and 0 or 1) t.size = t.small and t.lo or t.hi end
     left = left - t.size
   end
-  if autoN > 0 and left < 0 then
+  if left < 0 then
     -- encolhe as automaticas ate o minimo
     local room = 0
-    for i = 1, n do if tr[i].auto and not tr[i].fr then room = room + tr[i].hi - tr[i].lo end end
+    for i = 1, n do if tr[i].auto and not tr[i].fr and not tr[i].small then room = room + tr[i].hi - tr[i].lo end end
     local k = room > 0 and min(1, -left / room) or 0
-    for i = 1, n do local t = tr[i] if t.auto and not t.fr then local d = (t.hi - t.lo) * k t.size = t.size - d left = left + d end end
+    for i = 1, n do local t = tr[i] if t.auto and not t.fr and not t.small then local d = (t.hi - t.lo) * k t.size = t.size - d left = left + d end end
   end
   if frs > 0 then
     local space, f2 = max(0, left), frs
@@ -1295,7 +1295,7 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
     end
     for i = 1, n do local t = tr[i] if t.fr and not t.fx then t.size = space * t.fr / max(f2, 1) end end
   elseif autoN > 0 and left > 0 and (not s.jc or s.jc == "normal" or s.jc == "stretch") then
-    for i = 1, n do if tr[i].auto then tr[i].size = tr[i].size + left / autoN end end
+    for i = 1, n do local t = tr[i] if t.auto and not t.fit then t.size = t.size + left / autoN end end
     left = 0
   end
   local st, bt = 0, 0
