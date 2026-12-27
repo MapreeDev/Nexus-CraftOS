@@ -25,4 +25,16 @@ function I.t(key, args)
   return args and I.format(text, args) or text
 end
 
+-- the relay sends "[code name=value] English text": the text of relay.<code> when there is one, else the English
+function I.relay(message)
+  local code, args, text = message:match("^%[([%w_]+)([^%]]*)%] (.*)$")
+  if not code then return message end
+  local key, values = "relay." .. code, {}
+  for name, value in args:gmatch(" (%w+)=(%S*)") do
+    values[name] = value:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+  end
+  local found = I.t(key, values)
+  return found == key and text or found
+end
+
 return I

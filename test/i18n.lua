@@ -59,4 +59,11 @@ I = assert(load(read("src/nexus/i18n.lua"), "@i18n.lua", "t", _ENV))("dir")
 assert(I.t("a.only") == "a.only", "failed: no English file on disk")
 lang = "de"
 assert(I.lang() == "en", "failed: unknown language")
+-- messages of the relay
+tables = {en = {["relay.no_site"] = "No site {host}"}, pt = {["relay.no_site"] = "Sem o site {host}"}}
+lang = "pt"
+I = assert(load(read("src/nexus/i18n.lua"), "@i18n.lua", "t", _ENV))("dir")
+assert(I.relay("[no_site host=a%20b%5D%25] No site a b]%") == "Sem o site a b]%", "failed: relay message")
+assert(I.relay("[new_code x=1] Something new") == "Something new", "failed: unknown relay code")
+assert(I.relay("plain [text] here") == "plain [text] here", "failed: message without a code")
 print("I18N OK")
