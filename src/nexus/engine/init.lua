@@ -295,7 +295,7 @@ function M.strip(pg, a, b, getimg, va, vb)
 end
 M.I = use("image")
 M.W = use("webp", dir)
-M.resample = P.resample
+M.resample, M.show = P.resample, V.show
 M.S = use("svg", V, D)
 -- bytes -> imagem no tamanho pedido
 function M.decode(s, w, h, tw, th, color, tick)

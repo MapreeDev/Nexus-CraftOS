@@ -7,9 +7,10 @@
 --   R.budget                  ms de CPU por entrada antes de abortar (10000)
 --   R.loadModule(spec, de)    -> fonte, nome   (import/export)
 -- valores: undefined = nil, null = R.NULL, strings em Latin-1 (R.latin1(utf8) converte)
-local dir = ...
+-- cp(n): opcional, letra da tela para um codigo Unicode fora do Latin-1
+local dir, cp = ...
 local env = _ENV or getfenv()
-local R = {}
+local R = {cp = cp}
 for _, m in ipairs{"lex", "parse", "core", "lib", "lib2", "gen"} do
   local path = dir .. "/" .. m .. ".lua"
   if m == "lib" then

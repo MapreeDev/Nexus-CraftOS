@@ -6,10 +6,10 @@ function R.latin1(s)
   return (s:gsub("[\192-\255][\128-\191]*", function(u)
     local a, b = byte(u, 1, 2)
     if (a == 194 or a == 195) and b and #u == 2 then return char((a - 192) * 64 + b - 128) end
-    return "?"
+    return u
   end))
 end
-local function cp(n) return n < 256 and char(n) or "?" end
+local function cp(n) return R.latin(n) end
 local PUNCT = {}
 for p in ([[>>>= === !== >>> <<= >>= **= ... &&= ||= ??= => == != <= >= && || ?? ?. ++ -- << >> += -= *= /= %= &= |= ^= **
 { } ( ) [ ] ; , < > + - * / % & | ^ ! ~ ? : = .]]):gmatch("%S+") do PUNCT[p] = true end

@@ -719,7 +719,7 @@ local W, H = o.size()
 global("innerWidth", W) global("innerHeight", H) global("devicePixelRatio", 1)
 global("scrollX", 0) global("scrollY", 0)
 global("onhashchange", NULL) global("onpopstate", NULL) -- bibliotecas testam se existem
-global("navigator", obj{userAgent = "Mozilla/5.0 (compatible; Nexus; CC: Tweaked)", language = "pt-BR", languages = array{"pt-BR", "pt", "en"}, onLine = true})
+global("navigator", obj{userAgent = "Mozilla/5.0 (compatible; Nexus; CC: Tweaked)", platform = "Linux x86_64", vendor = "", maxTouchPoints = 1, hardwareConcurrency = 1, cookieEnabled = true, language = "pt-BR", languages = array{"pt-BR", "pt", "en"}, onLine = true})
 global("alert", fn("alert", 1, function(_, s) o.status(s == nil and "" or str(s)) end))
 global("confirm", fn("confirm", 1, function(_, s) o.status(str(s)) return false end))
 global("prompt", fn("prompt", 1, function(_, s) o.status(str(s)) return NULL end))

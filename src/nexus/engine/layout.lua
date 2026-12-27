@@ -297,6 +297,7 @@ function M.build(root, bk, tk)
               end
               if c.tag == "video" or c.tag == "canvas" or c.tag == "iframe" then b.aw, b.ah = b.aw or 300, b.ah or 150 end
               b.alt = trim(at.alt or at["aria-label"] or c.tag == "svg" and #n.children == 1 and (n.attrs["aria-label"] or ""):match("^[^,]*") or "")
+              b.alt = V.show(b.alt)
               if cs.disp == "inline" then cs.disp, cs.out, cs.inner = "inline-block", "atom", "block" end
             elseif c.tag == "input" or c.tag == "select" or c.tag == "textarea" then
               -- aqui so o tamanho e o texto dos botoes; o conteudo dos campos e do forms.lua
@@ -416,7 +417,7 @@ local function flatten(kids, out)
     local s = k.s
     if k.br then out[#out + 1] = {br = true}
     elseif k.text then
-      local t, ws = k.text, s.ws
+      local t, ws = V.show(k.text), s.ws
       if ws == "pre" or ws == "pre-wrap" or ws == "pre-line" or ws == "break-spaces" then
         local first = true
         for ln in (t:gsub("\r", ""):gsub("\t", "    ") .. "\n"):gmatch("(.-)\n") do

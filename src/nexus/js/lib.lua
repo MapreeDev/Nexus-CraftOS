@@ -74,7 +74,7 @@ R.inspect = R.inspect or function(v)
 end
 
 -- fora do Latin-1 vira "?", como no lexer
-local function latin(c) return c < 256 and char(c) or "?" end
+local latin = R.latin
 -- Latin-1 <-> UTF-8, so nas URIs
 local function toUtf8(c) c = byte(c) if c < 128 then return char(c) end return char(192 + floor(c / 64), 128 + c % 64) end
 local function fromUtf8(s)

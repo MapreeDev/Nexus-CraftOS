@@ -26,6 +26,10 @@ end
 local split = M.split
 local function trim(s) return (s:match("^%s*(.-)%s*$")) end
 M.trim = trim
+-- aspas curvas e <> tipograficos (webnet guarda em Windows-1252) nas letras que a fonte do jogo tem
+local SHOW = {["\145"] = "'", ["\146"] = "'", ["\147"] = '"', ["\148"] = '"', ["\139"] = "<", ["\155"] = ">"}
+local function show(s) return (s:gsub("[\139\145-\148\155]", SHOW)) end
+M.show = show
 
 -- comprimento -> numero | funcao(base) | "auto" | nil
 local UNIT = {px = 1, pt = 4 / 3, pc = 16, ["in"] = 96, cm = 37.8, mm = 3.78, ch = 8, ex = 8, q = 0.945, deg = 1, s = 1, ms = 0.001, turn = 360, rad = 57.2958}

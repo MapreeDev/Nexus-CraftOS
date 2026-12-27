@@ -47,7 +47,7 @@ local function options(n)
     for _, c in ipairs(m.children) do
       if c.tag == "option" then
         local t = (c.children[1] and c.children[1].text or ""):gsub("%s+", " "):match("^ ?(.-) ?$")
-        out[#out + 1] = {text = c.attrs.label or t, value = c.attrs.value or t, sel = c.attrs.selected ~= nil, off = c.attrs.disabled ~= nil}
+        out[#out + 1] = {text = env.show(c.attrs.label or t), value = c.attrs.value or t, sel = c.attrs.selected ~= nil, off = c.attrs.disabled ~= nil}
       elseif c.tag then walk(c) end
     end
   end
@@ -148,6 +148,7 @@ local function cells(c, pal)
     local shown = k == "password" and ("*"):rep(#v) or v
     local cur = min(n.cur or #v, #v)
     if v == "" then shown, fg = n.attrs.placeholder or "", ink(GREY) end
+    shown = env.show(shown)
     n.iw, n.left = inner, left
     if k == "textarea" then
       local lines = wrap(shown, max(1, inner - 1))

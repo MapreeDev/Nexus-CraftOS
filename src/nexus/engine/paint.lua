@@ -455,7 +455,7 @@ function M.paint(root, cols, T0, T1, getimg)
         local bx2, by2 = max(x2, x1 + 1), max(y2, y1 + 1)
         local gx, gy, tw, th = place(x, y, f.w, f.h, x1, y1, bx2, by2)
         local im = (f.b.src or f.b.svg) and getimg and f.w * Z >= 6 and f.h * Z >= 6 and getimg(f.b, f.w, f.h, tw, th)
-        local alt, sharp = f.b.alt
+        local alt, sharp = f.b.alt or ""
         if im and im.words and f.h * Z <= 32 and alt ~= "" then
           local c = im.px[floor(im.h / 5) * im.w + floor(im.w * 0.93) + 1] or 0x555555
           local col = {floor(c / 65536) / 255, floor(c / 256) % 256 / 255, c % 256 / 255, 1}
@@ -482,12 +482,12 @@ function M.paint(root, cols, T0, T1, getimg)
         elseif im == false then
         elseif rp == "svg" then
           if f.w * Z <= 40 and f.w * Z >= 8 then text(x + max(0, (f.w - CW) / 2), y + max(0, (f.h - CH) / 2), "\7", s, f.b.link, clip, op)
-          elseif f.b.alt ~= "" then text(x, y + max(0, (f.h - CH) / 2), f.b.alt:sub(1, max(0, x2 - x1)), s, f.b.link, clip, op) end
+          elseif alt ~= "" then text(x, y + max(0, (f.h - CH) / 2), alt:sub(1, max(0, x2 - x1)), s, f.b.link, clip, op) end
         elseif x2 > x1 and y2 > y1 then
           local fn = flat({0.5, 0.55, 0.62, s.pos == "static" and 0.35 or 0.12}, op)
           fill(x1, y1, x2, y2, clip, fn, s.pos ~= "static")
-          if f.b.alt ~= "" and s.pos == "static" and not (small and #f.b.alt > x2 - x1) then
-            local t = f.b.alt:sub(1, max(0, x2 - x1))
+          if alt ~= "" and s.pos == "static" and not (small and #alt > x2 - x1) then
+            local t = alt:sub(1, max(0, x2 - x1))
             text(x1 * CW + floor((x2 - x1 - #t) / 2) * CW, (y1 + floor((y2 - y1 - 1) / 2)) * CH, t, {color = {0.1, 0.12, 0.16, 1}}, f.b.link, clip, op)
           end
           if f.b.link then for r = max(T0, y1 + 1), min(T1, y2) do links[r][#links[r] + 1] = {x1 + 1, x2, f.b.link} end end

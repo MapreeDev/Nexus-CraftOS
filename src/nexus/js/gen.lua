@@ -900,7 +900,7 @@ local function generator(C)
     o = o or {}
     local fname = name and q(name) or "nil"
     if fn.lazy and not o.first then
-      local site = {fn = fn, names = {}, parser = C.parser, name = C.name, strict = fn.strict or F.strict}
+      local site = {fn = fn, declared = o.declared, names = {}, parser = C.parser, name = C.name, strict = fn.strict or F.strict}
       local boxes, idx = {}, {}
       for ref in pairs(fn.lazy.refs) do
         local v = lookup(ref)
@@ -1566,7 +1566,8 @@ local function generator(C)
     fn.lazy = nil
     scanUses(fn)
     local f
-    if fn.name and not fn.method and not site.names[fn.name] then
+    -- numa expressao, o nome e dela mesma ainda que fora exista outro igual
+    if fn.name and not fn.method and not (site.declared and site.names[fn.name]) then
       push()
       declare({fn.name})
       scope.vars[fn.name].fnself = true

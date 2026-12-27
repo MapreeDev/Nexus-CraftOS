@@ -2,6 +2,8 @@
 -- Objeto: tabela Lua; chaves string cruas; [false] = shape (ordem das chaves); __index = prototipo.
 -- Funcao: objeto com [true] = impl(this, ...). Array: indices 0.. e "length" cru.
 return function(R)
+-- letra de um codigo Unicode; fora do Latin-1 o hospedeiro decide (as mesmas letras da pagina)
+function R.latin(n) if n < 256 then return string.char(n) end return R.cp and R.cp(n) or "?" end
 local type, getmetatable, setmetatable, rawget, rawset, error = type, getmetatable, setmetatable, rawget, rawset, error
 local floor, huge, fmod, format = math.floor, math.huge, math.fmod, string.format
 local tostring, tonumber, pairs, select, sub, co = tostring, tonumber, pairs, select, string.sub, coroutine
@@ -621,7 +623,18 @@ function R.define(o, k, d)
   k = m.arr and index(k) or propkey(k)
   local exists, v, a, e = R.getown(o, k)
   if rawget(o, NOEXT) and not exists then return false end
-  if a and a.nc then return false end
+  if a and a.nc then
+    -- nao configuravel: so vale repetir o que ja esta la, ou mudar valor de propriedade gravavel
+    if d.configurable or d.enumerable ~= nil and (not d.enumerable) ~= (not e) then return false end
+    if a.get or a.set and a.ro == nil then return not d.hasValue and d.writable == nil and (not d.get or d.get == a.get) and (not d.set or d.set == a.set) end
+    if d.get or d.set then return false end
+    if not a.ro then
+      if d.hasValue then a.value = d.value end
+      if d.writable == false then a.ro, a.set = true, nil end
+      return true
+    end
+    return not d.writable and (not d.hasValue or d.value == a.value or d.value ~= d.value and a.value ~= a.value)
+  end
   local w, c = d.writable, d.configurable
   if w == nil then if a then w = not a.ro else w = exists end end
   if d.enumerable ~= nil then e = d.enumerable elseif not exists then e = false end

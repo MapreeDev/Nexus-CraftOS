@@ -337,11 +337,10 @@ local CLASS = {
 }
 for _, k in ipairs{"d", "w", "s"} do local f = CLASS[k] CLASS[k:upper()] = function(b) return not f(b) end end
 local ESC = {n = 10, t = 9, r = 13, f = 12, v = 11, ["0"] = 0}
-local function utf8(c)
-  if c < 128 then return char(c) end
-  if c < 2048 then return char(192 + floor(c / 64), 128 + c % 64) end
-  if c < 65536 then return char(224 + floor(c / 4096), 128 + floor(c / 64) % 64, 128 + c % 64) end
-  return char(240 + floor(c / 262144), 128 + floor(c / 4096) % 64, 128 + floor(c / 64) % 64, 128 + c % 64)
+-- \uXXXX: devolve a letra como ela fica na pagina (um byte) e o codigo original
+local function letter(c)
+  local s = R.latin(c)
+  return #s == 1 and s or "?", c
 end
 
 local function compile(src, flags)
@@ -383,11 +382,12 @@ local function compile(src, flags)
     p = p + 1
     if ch == "" then bad("\\ at end of pattern") end
     if CLASS[ch] then return CLASS[ch] end
-    if ch == "x" then local v = hex(2) return v and utf8(v) or "x" end
+    if ch == "x" then local v = hex(2) if v then return char(v), v end return "x" end
     if ch == "u" then
-      if eat("{") then local h = src:match("^(%x+)}", p) if h then p = p + #h + 1 return utf8(tonumber(h, 16)) end end
+      if eat("{") then local h = src:match("^(%x+)}", p) if h then p = p + #h + 1 return letter(tonumber(h, 16)) end end
       local v = hex(4)
-      return v and utf8(v) or "u"
+      if v then return letter(v) end
+      return "u"
     end
     if (ch == "p" or ch == "P") and eat("{") then
       local name = src:match("^([^}]*)}", p) or bad("invalid property")
@@ -418,15 +418,18 @@ local function compile(src, flags)
     end
     while peek() ~= "]" do
       if peek() == "" then bad("unterminated character class") end
-      local a = item()
+      local a, ca = item()
       if type(a) == "function" then preds[#preds + 1] = a
       elseif peek() == "-" and sub(src, p + 1, p + 1) ~= "]" and sub(src, p + 1, p + 1) ~= "" then
         p = p + 1
-        local b = item()
+        local b, cb = item()
         if type(b) == "function" then preds[#preds + 1] = b set[byte(a)] = true set[45] = true
         else
-          if byte(b) < byte(a) then bad("range out of order") end
-          for x = byte(a), byte(b) do set[x] = true end
+          ca, cb = ca or byte(a), cb or byte(b)
+          if cb < ca then bad("range out of order") end
+          for x = ca, min(cb, 255) do set[x] = true end
+          -- acima do Latin-1 so contam as letras que a pagina guarda fora do ASCII (aspas curvas)
+          for x = max(ca, 0x2010), min(cb, 0x2040) do local l = R.latin(x) if #l == 1 and byte(l) >= 128 then set[byte(l)] = true end end
         end
       else for j = 1, #a do set[byte(a, j)] = true end end
     end

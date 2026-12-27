@@ -115,7 +115,7 @@ local function chrome(v)
   local pos = pg and pg.h > v.h - 2 and floor(100 * v.scroll / max(1, pg.h - v.h + 2)) .. "%" or ""
   local st = status ~= "" and status or (pg and pg.title or "")
   local zoom = v.w >= 26 and " -  " .. pad(v.zoom .. "%", 4) .. "  + " or ""
-  local mid = pad(" ^  v  " .. st, v.w - #pos - 1 - #zoom)
+  local mid = pad(" ^  v  " .. E.show(st), v.w - #pos - 1 - #zoom)
   line(v, v.h, mid .. pos .. " " .. zoom, light, dark)
   F.caret(v)
 end
@@ -630,7 +630,7 @@ local function loadModule(s, spec, from)
   if src then return src, u end
 end
 local function boot(s)
-  local ok, R = pcall(function() return assert(loadfile(DIR .. "/js/init.lua", nil, _ENV))(DIR .. "/js") end)
+  local ok, R = pcall(function() return assert(loadfile(DIR .. "/js/init.lua", nil, _ENV))(DIR .. "/js", W.cp) end)
   if not ok then return jslog("error", R) end
   s.R, R.log, R.budget = R, jslog, LIMIT
   s.total, s.mods = 0, {}
@@ -926,7 +926,7 @@ end
 local function goBack() step(back, fwd) end
 local function goFwd() step(fwd, back) end
 F = assert(loadfile(DIR .. "/engine/forms.lua", nil, _ENV))(W, {
-  views = function() return views end, redraw = function(v) body(v) chrome(v) end, status = setStatus,
+  show = E.show, views = function() return views end, redraw = function(v) body(v) chrome(v) end, status = setStatus,
   url = function() return url end, go = function(u, post) go(u, false, false, post) end, emit = emit, scripted = function() return js and js.D end,
   bars = drawBars, enter = function(t) go(address(t)) end,
   state = function() return restate() end, follow = function(h) local u = W.resolve(url, h) if u then go(u) end end})
