@@ -433,14 +433,17 @@ R.ArrayProto = ArrayProto
 R.arrayMT = R.arrmt(ArrayProto)
 
 -- this generico: devolve objeto, tamanho, e se e array
+-- um laco nativo nao cede o tempo: acima disso o computador morreria nos 7 s
+local function bounded(n) if n > 2000000 then throw("RangeError", "Invalid array length") end return n end
 local function arr(this)
   if type(this) ~= "table" or this == NULL then this = toObject(this) end
   local m = getmetatable(this)
-  if m.arr and not m.proxy then return this, rawget(this, "length"), true end
+  if m.arr and not m.proxy then return this, bounded(rawget(this, "length")), true end
   local n = toInt(G(this, "length"), 0)
   if n < 0 then n = 0 end
-  return this, n, false
+  return this, bounded(n), false
 end
+
 -- proxy de array tem m.arr: R.setlen nao serve para ele
 local function setLength(o, n) if getmetatable(o).proxy then o.length = n else S(o, "length", n) end end
 local function get(o, i, a) if a then return o[i] end return G(o, i) end
@@ -579,7 +582,7 @@ def(ArrayProto, "concat", 1, function(this, ...)
   local function add(v)
     if type(v) == "table" and v ~= NULL and getmetatable(v).arr then
       if rawget(v, HOLEY) then r[HOLEY] = true end
-      for i = 0, rawget(v, "length") - 1 do r[n + i] = v[i] end
+      for i = 0, bounded(rawget(v, "length")) - 1 do r[n + i] = v[i] end
       n = n + rawget(v, "length")
     else r[n] = v n = n + 1 end
   end
@@ -789,6 +792,7 @@ end)
 local function msort(t, n, before)
   local src, dst = t, {}
   for lo = 1, n, 8 do
+    if lo % 2048 == 1 then R.pulse() end
     local hi = lo + 7 < n and lo + 7 or n
     for i = lo + 1, hi do
       local v, j = t[i], i - 1
@@ -799,6 +803,7 @@ local function msort(t, n, before)
   local w = 8
   while w < n do
     for lo = 1, n, 2 * w do
+      if (lo - 1) % 2048 == 0 then R.pulse() end
       local mid, hi = lo + w, lo + 2 * w - 1
       if hi > n then hi = n end
       local i, j = lo, mid

@@ -325,9 +325,10 @@ end
 
 ---------------------------------------------------------------- RegExp: motor
 local LIMIT = 2000000
-local steps = 0
+local steps, beat = 0, 0
 local function step()
-  steps = steps + 1
+  steps, beat = steps + 1, beat + 1
+  if beat > 4000 then beat = 0 R.pulse() end
   if steps > LIMIT then R.throw("RangeError", "Regular expression too complex") end
 end
 local function isWord(b) return b and (b == 95 or (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)) end
@@ -646,6 +647,8 @@ local function compile(src, flags)
   local function exec(s, i, sticky)
     steps = 0
     for at = i, sticky and i or #s + 1 do
+      beat = beat + 1
+      if beat > 4000 then beat = 0 R.pulse() end
       local c = {}
       local e = root(s, at, c, done)
       if e then return at, e, c end

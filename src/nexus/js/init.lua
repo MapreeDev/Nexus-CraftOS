@@ -69,6 +69,7 @@ function H.TK()
   last = clock()
   return 0
 end
+R.pulse = H.TK
 local jobs, runTimers = R.jobs, R.runTimers
 local function guarded(f)
   return function(...)
