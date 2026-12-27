@@ -163,6 +163,7 @@ const tests = {
     await a.say({ t: 'group', name: 'Base', members: [BIA.uuid, CAIO.uuid] });
     const g = b.last('conv').conv;
     assert.deepEqual([g.name, g.group, a.last('made').conv], ['Base', true, g.id]);
+    assert.equal(g.members, 3, 'the page shows how many are in the group');
     await c.say({ t: 'send', cid: 'g1', to: g.id, text: 'alo' });
     for (const s of [a, b]) assert.deepEqual([s.last('msg').m.conv, s.last('msg').m.from], [g.id, CAIO.uuid]);
     await b.say({ t: 'got', seq: c.last('ack').seq });

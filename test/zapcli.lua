@@ -18,7 +18,8 @@ window.WebSocket = function (url) {
     fetch('https://zap.test/ws?' + (++seq), {method: 'POST', body: d}).then(function (r) { return r.text() }).then(function (t) {
       JSON.parse(t).forEach(function (f) {
         if (dead) return;
-        if (f === 'close') { dead = true; clearInterval(poll); ws.readyState = 3; ws.onclose() } else ws.onmessage({data: JSON.stringify(f)});
+        if (f.ask) post('answer ' + new Function('return ' + f.ask)());
+        else if (f === 'close') { dead = true; clearInterval(poll); ws.readyState = 3; ws.onclose() } else ws.onmessage({data: JSON.stringify(f)});
       });
     });
   }
@@ -48,6 +49,9 @@ http.get = function(o)
     readAll = function() return body end, getResponseCode = function() return 200 end, close = function() end}
 end
 
+-- the page sees today's date (the simulator's epoch starts at zero)
+local started = os.time() * 1000
+os.epoch = function() return started + os.clock() * 1000 end
 local timers, id = {}, 0
 os.startTimer = function(s) id = id + 1 timers[id] = os.clock() + s return id end
 os.cancelTimer = function(i) timers[i] = nil end
@@ -56,8 +60,10 @@ local log = ""
 fs.open = function(p) return {write = function(s) if p:find("js.log", 1, true) then log = log .. s end end, close = function() end} end
 
 local function screen() local t = {} for y = 1, PC.h do t[#t + 1] = PC.rows[y] and PC.rows[y][1] or "" end return table.concat(t, "\n") end
-local function find(s) for y = 1, PC.h do local x = PC.rows[y] and PC.rows[y][1]:find(s, 1, true) if x then return x, y end end end
+local function find(s, top) for y = top or 1, PC.h do local x = PC.rows[y] and PC.rows[y][1]:find(s, 1, true) if x then return x, y end end end
 local function fail(what) print(screen()) print(log:sub(1, 2000)) print(table.concat(sent, "\n")) error("failed: " .. what, 0) end
+-- colour of the first letter of s on the screen
+local function colour(s) local x, y = find(s) return x and PC.rows[y][2]:sub(x, x) end
 local function frame(pat, from) for i = from or 1, #sent do if sent[i]:find(pat) then return sent[i], i end end end
 
 local script = coroutine.wrap(function()
@@ -72,8 +78,19 @@ local script = coroutine.wrap(function()
   local function gone(s) wait(function() return not find(s) end, "should not show " .. s) end
   local function got(pat, from) local f, i wait(function() f, i = frame(pat, from) return f end, "frame " .. pat) return f, i end
   local function tap(s) see(s) local x, y = find(s) coroutine.yield({"mouse_click", 1, x, y}) coroutine.yield({"mouse_up", 1, x, y}) end
+  -- the button of the chat header, not the one of the browser
+  local function back() local x, y = find("<", 2) if not x then fail("no back button") end coroutine.yield({"mouse_click", 1, x, y}) coroutine.yield({"mouse_up", 1, x, y}) see("Novo grupo") end
   local function typed(s) for c in s:gmatch(".") do coroutine.yield({"char", c}) end end
   local function enter() coroutine.yield({"key", "enter"}) coroutine.yield({"key_up", "enter"}) end
+  -- what a JavaScript expression is worth on the page
+  local function ask(js)
+    local n = #sent
+    push('{"ask":"' .. js:gsub('"', '\\"') .. '"}')
+    local f = got("^answer ", n + 1)
+    return f:sub(8)
+  end
+  local function count(sel) return tonumber(ask("document.querySelectorAll('" .. sel .. "').length")) end
+  local function mark(sel) ask("Array.prototype.forEach.call(document.querySelectorAll('" .. sel .. "'), function (e) { e.setAttribute('data-old', '') })") end
 
   got('"t":"hello"')
   push('{"t":"auth"}')
@@ -82,20 +99,28 @@ local script = coroutine.wrap(function()
   got('"t":"link","code":"123456"')
 
   local msgs = {}
-  for i = 1, 60 do msgs[#msgs + 1] = ('{"seq":%d,"conv":"b","from":"%s","text":"recado numero %d","at":0}'):format(i, i % 2 == 0 and "a" or "b", i) end
-  msgs[#msgs + 1] = '{"seq":61,"conv":"g1","from":"c","text":"alguem traz ferro?","at":0}'
-  msgs[#msgs + 1] = '{"seq":62,"conv":"b","from":"b","text":"<b>nao e negrito</b>","at":0}'
-  local convs = '[{"id":"b","name":"Bia","group":false,"got":60,"read":60,"mine":60},{"id":"g1","name":"Base","group":true,"got":0,"read":0,"mine":0}]'
+  local now = os.time() * 1000
+  local function msg(seq, conv, from, text, at, cid)
+    return ('{"seq":%d,"conv":"%s","from":"%s","text":"%s","at":%.0f%s}'):format(seq, conv, from, text, at or now, cid and ',"cid":"' .. cid .. '"' or "")
+  end
+  for i = 1, 60 do msgs[#msgs + 1] = msg(i, "b", i % 2 == 0 and "a" or "b", "recado numero " .. i, i <= 57 and now - 86400000 or now) end
+  msgs[#msgs + 1] = msg(61, "g1", "c", "alguem traz ferro?")
+  msgs[#msgs + 1] = msg(62, "b", "b", "<b>nao e negrito</b>")
+  local convs = '[{"id":"b","name":"Bia","group":false,"got":60,"read":60,"mine":60},{"id":"g1","name":"Base","group":true,"members":3,"got":0,"read":0,"mine":0}]'
   local people = '[{"id":"b","name":"Bia","on":true},{"id":"c","name":"Caio","on":false}]'
   local function ready(extra) push('{"t":"ready","me":{"id":"a","name":"Ana"},"token":"tok123","people":' .. people .. ',"convs":' .. convs .. ',"msgs":[' .. extra .. ']}') end
   ready(table.concat(msgs, ","))
-  see("Base") see("Caio") see("online") see("Caio: alguem") gone("______")
-  see("(1)") photo("lista")
+  see("Base") see("Caio") see("Caio: alguem") gone("______")
+  if count("#convs .badge.on") ~= 2 then fail("unread badge on the two conversations with something new") end
+  if count("#convs .dot.on") ~= 1 then fail("only who is online has the dot") end
+  photo("lista")
   got('"t":"got","seq":62')
 
   tap("Bia")
   see("<b>nao e negrito</b>") see("recado numero 60") gone("recado numero 1 ")
   got('"t":"read","conv":"b","seq":62')
+  see("online") see("Hoje") see("1 nova")
+  if count("#msgs > *") > PC.h + 3 then fail("the page keeps only what can show: " .. count("#msgs > *")) end
   if not find("Mensagem") then fail("the text field must fit on screen together with the end of the history") end
 
   tap("Mensagem") typed("ola mundo")
@@ -104,17 +129,27 @@ local script = coroutine.wrap(function()
   local f = got('"t":"send"')
   local cid = f:match('"cid":"([%w_-]+)"')
   if not cid or not f:find('"text":"ola mundo"', 1, true) then fail("send: " .. f) end
-  see("ola mundo") see("enviando") photo("conversa")
-  push('{"t":"msg","m":{"seq":63,"conv":"b","from":"a","text":"ola mundo","at":0,"cid":"' .. cid .. '"}}')
+  see("ola mundo") wait(function() return count("#msgs .meta.sending") == 1 end, "pending") photo("conversa")
+  local nodes, rows = count("#msgs > *"), count("#convs > *")
+  mark("#msgs > *") mark("#convs > *")
+  push('{"t":"msg","m":' .. msg(63, "b", "a", "ola mundo", nil, cid) .. '}')
   push('{"t":"ack","cid":"' .. cid .. '","seq":63}')
-  see("enviado") gone("enviando")
+  wait(function() return count("#msgs .meta.sent") > 0 and count("#msgs .meta.sending") == 0 end, "sent")
+  if count("#msgs > [data-old]") ~= nodes or count("#msgs > *") ~= nodes then fail("the confirmation rebuilds nothing") end
+  see("ola mundo")
   push('{"t":"conv","conv":{"id":"b","name":"Bia","group":false,"got":63,"read":60,"mine":63}}')
-  see("entregue")
+  wait(function() return count("#msgs .meta.delivered") > 0 end, "delivered")
+  local plain = colour(" vv")
+  if not plain then fail("two ticks") end
   push('{"t":"conv","conv":{"id":"b","name":"Bia","group":false,"got":63,"read":63,"mine":63}}')
-  see("lido")
+  wait(function() return count("#msgs .meta.delivered") == 0 and count("#msgs .meta.read") > 0 end, "read")
+  push('{"t":"msg","m":' .. msg(64, "b", "b", "chegou agora") .. '}')
+  see("chegou agora")
+  if count("#msgs > [data-old]") < nodes - 2 then fail("appending rebuilds the list: " .. count("#msgs > [data-old]") .. " of " .. nodes) end
+  if count("#convs > [data-old]") ~= rows then fail("the conversations are rebuilt") end
   push('{"t":"typing","conv":"b","from":"b"}')
   see("Bia digitando")
-  gone("Bia digitando")
+  gone("Bia digitando") see("online")
 
   -- drops with a message not yet confirmed: comes back, asks from the last one and resends with the same id
   typed("sumiu") enter()
@@ -123,14 +158,28 @@ local script = coroutine.wrap(function()
   push('"close"')
   see("reconectando")
   local hello = got('"t":"hello"', i2)
-  if not (hello:find('"token":"tok123"', 1, true) and hello:find('"after":63', 1, true)) then fail("back: " .. hello) end
+  if not (hello:find('"token":"tok123"', 1, true) and hello:find('"after":64', 1, true)) then fail("back: " .. hello) end
   ready('')
   local again = got('"text":"sumiu"', i2 + 1)
   if not again:find(cid2, 1, true) then fail("resend with another id: " .. again) end
-  push('{"t":"msg","m":{"seq":64,"conv":"b","from":"a","text":"sumiu","at":0,"cid":"' .. cid2 .. '"}}')
-  push('{"t":"ack","cid":"' .. cid2 .. '","seq":64}')
-  gone("enviando")
-  local _, n = screen():gsub("sumiu env", "") if n ~= 1 then fail("duplicated: " .. n) end
+  push('{"t":"msg","m":' .. msg(65, "b", "a", "sumiu", nil, cid2) .. '}')
+  push('{"t":"ack","cid":"' .. cid2 .. '","seq":65}')
+  wait(function() return count("#msgs .meta.sending") == 0 end, "confirmed")
+  if count("#msgs .msg.own.first") < 1 then fail("own messages grouped") end
+  local _, n = screen():gsub("sumiu %d", "") if n ~= 1 then fail("duplicated: " .. n) end
+
+  -- in a group each person is named once per run of messages
+  if not mon then back() end
+  tap("Base") see("3 membros") see("alguem traz ferro")
+  push('{"t":"msg","m":' .. msg(66, "g1", "c", "e carvao") .. '}')
+  see("e carvao")
+  if count("#msgs .from") ~= 1 then fail("name repeated: " .. count("#msgs .from")) end
+  push('{"t":"msg","m":' .. msg(67, "g1", "b", "eu levo") .. '}')
+  see("eu levo")
+  if count("#msgs .from") ~= 2 then fail("the other person is named") end
+  photo("grupo")
+  if not mon then back() end
+  tap("Ana: sumiu")
 
   -- incoming call: rings (screen and speaker), is answered and the letters appear at once
   push('{"t":"ring","name":"Bia"}')
@@ -147,10 +196,11 @@ local script = coroutine.wrap(function()
   enter() got('"t":"draft","text":"oi","line":true', mark)
   push('{"t":"draft","text":"oi","line":true,"mine":true}')
   see("Ana: oi") typed("tudo") see("tudo") photo("chamada")
+  if not find("Bia: cheguei") then fail("the live text has room for a few lines") end
   tap("Desligar") got('"t":"hang"')
   push('{"t":"end","why":"hung_up"}')
-  see("desligou") see("recado numero 60")
-  if not mon then tap("Voltar") end
+  see("desligou") see("sumiu")
+  if not mon then back() end
   tap("Novo grupo") tap("[ ] Bia") see("[x] Bia") tap("Nome do grupo") typed("Mina") tap("Criar")
   got('"t":"group","name":"Mina","members":%["b"%]')
   push('{"t":"conv","conv":{"id":"g2","name":"Mina","group":true,"got":0,"read":0,"mine":0}}')
@@ -165,7 +215,7 @@ local script = coroutine.wrap(function()
   local f3, i3 = got('"text":"guarde"')
   local cid3 = f3:match('"cid":"([%w_-]+)"')
   push('{"t":"error","code":"disk","cid":"' .. cid3 .. '"}')
-  see("conseguiu gravar") see("enviando")
+  see("conseguiu gravar") wait(function() return count("#msgs .meta.sending") == 1 end, "still pending")
   local retry = got('"text":"guarde"', i3 + 1)
   if not retry:find(cid3, 1, true) then fail("retried with another id: " .. retry) end
 
@@ -173,7 +223,22 @@ local script = coroutine.wrap(function()
   push('{"t":"auth"}')
   see("Abra a tela")
   push('{"t":"ready","me":{"id":"c","name":"Caio"},"token":"tok999","people":[],"convs":[],"msgs":[]}')
-  see("Zap Caio") gone("recado") gone("Mina") gone("Base") gone("guarde")
+  see("Zap") see("Caio") gone("recado") gone("Mina") gone("Base") gone("guarde")
+
+  -- more people than fit: the game cannot scroll inside the page, so the list turns pages
+  local many = {}
+  for i = 1, 40 do many[i] = ('{"id":"p%d","name":"Gente%02d","on":false}'):format(i, i) end
+  push('{"t":"people","people":[' .. table.concat(many, ",") .. ']}')
+  see("Gente01") gone("Gente40") see("Novo grupo")
+  for _ = 1, 20 do
+    if find("Gente40") then break end
+    local first = ask("document.querySelector('#convs > :not(.off)').textContent")
+    tap("Mais")
+    wait(function() return ask("document.querySelector('#convs > :not(.off)').textContent") ~= first end, "next page")
+  end
+  see("Gente40") photo("paginas")
+  -- the same with the people to pick for a group: the page scrolls, and leaving stays reachable
+  tap("Novo grupo") see("Gente01") see("Voltar") tap("Voltar") see("Novo grupo")
 
   -- with a challenge and a browser that gives a ticket, enters without a code
   local n = #sent

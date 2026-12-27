@@ -1,66 +1,139 @@
 <!DOCTYPE html>
 <meta charset=utf-8>
+<meta name=viewport content="width=device-width">
 <title>Zap</title>
 <style>
-body{margin:0;background:#14162b;color:#e8e8f5;font:12px/12px monospace}
-div,form{margin:0}
-.bar{background:#262a55;color:#ffb84d;padding:0 8px}
-.bar span{color:#9094c0}
-button,input{font:12px/12px monospace;border:0;padding:0 8px;margin:0 8px 0 0;background:#262a55;color:#e8e8f5}
-.go{background:#ffb84d;color:#14162b}
-.no{background:#c2415b}
-.dim{color:#9094c0;padding:0 8px}
-.item{padding:0 8px}
-.item b{color:#ffb84d}
-.msg{padding:0 8px}
-.msg i{color:#9094c0;font-style:normal}
-.msg b{color:#5fd0c0}
-.own{text-align:right;background:#262a55}
-.own i{color:#ffb84d}
-section{display:none}
-.auth #auth,.list #side,.chat #chat,.group #group,.call #call{display:block}
-.pad{padding:12px 8px}
-.flash{background:#c2415b}
+/* ten flat colours: the game screen has sixteen; sizes are multiples of the 8x12 letter */
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;height:100vh;overflow:hidden;background:#111b21;color:#e9edef;font:12px/12px monospace}
+div,form,b,i{margin:0;font-style:normal;box-sizing:border-box}
+button,input{font:12px/12px monospace;border:0;margin:0;color:#e9edef;box-sizing:border-box}
+button{flex:none;background:#00a884;color:#111b21;padding:12px 16px;border-radius:16px;cursor:pointer}
+button.alt{background:#2a3942;color:#e9edef}
+button.no{background:#e5737f;color:#111b21}
+button:hover{background:#5aa9e6;color:#111b21}
+.field{display:flex;flex:1;min-width:0;background:#2a3942;border-radius:16px;padding:12px 16px}
+input{flex:1;width:100%;min-width:0;padding:0;background:transparent}
+input:focus{outline:0}
+.muted{color:#8696a0}
+/* over the header: a banner in the flow would push the composer off the game screen */
+#status{position:absolute;top:0;left:0;right:0;z-index:1;text-align:center;background:#e0a84a;color:#111b21}
+.c0{color:#00a884}.c1{color:#e5737f}.c2{color:#e0a84a}.c3{color:#5aa9e6}
+.av{flex:none;width:24px;height:24px;line-height:24px;border-radius:12px;text-align:center;color:#111b21;background:#00a884}
+.av.c1{background:#e5737f}.av.c2{background:#e0a84a}.av.c3{background:#5aa9e6}
+.av.big{width:48px;height:36px;line-height:12px;padding-top:12px;border-radius:24px;margin:0 auto}
+.bar{display:flex;flex:none;align-items:center;height:36px;padding:0 8px;background:#202c33}
+.who{flex:1;min-width:0;padding:0 8px;white-space:nowrap;overflow:hidden}
+.bar button{margin-left:8px}
+
+section{display:none;flex:1;min-height:0;min-width:0;flex-direction:column}
+.auth #auth,.group #group,.call #call,.list #side,.chat #chat{display:flex}
+#main{display:none}
+.list #main,.chat #main{display:flex;flex:1;min-height:0}
+.center{align-items:center;justify-content:center}
+/* these scroll as a whole page when they are taller than the screen */
+body.auth,body.group{height:auto;min-height:100vh;overflow:visible}
+.card{width:336px;max-width:100%;background:#202c33;border-radius:16px;padding:12px 16px;text-align:center}
+.card p{margin:12px 0}
+.card form{display:flex;align-items:center}
+.card form button{margin-left:8px}
+
+#side{background:#202c33}
+#convs{flex:1;min-height:0;overflow:auto}
+.item{display:flex;height:36px;padding:6px 8px;box-sizing:border-box;cursor:pointer}
+.item:hover,.item.sel{background:#2a3942}
+.item.off{display:none}
+#more{display:none;padding:0;border-radius:0}
+.dot{flex:none;width:8px;align-self:flex-end;color:#00a884}
+.mid{flex:1;min-width:0}
+.line{display:flex;justify-content:space-between;white-space:nowrap;overflow:hidden}
+.time{color:#8696a0;margin-left:8px}
+.badge{display:none;margin-left:8px;padding:0 8px;background:#00a884;color:#111b21;border-radius:6px}
+.badge.on{display:block}
+.unread .time{color:#00a884}
+
+#empty{display:none;flex:1;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.none #empty{display:flex}
+.none .bar,.none .log,.none #write{display:none}
+/* newest first in the tree: the list stays at the bottom without scrolling it */
+.log{display:flex;flex-direction:column-reverse;flex:1;min-height:0;overflow:auto}
+#msgs,#lines{display:flex;flex-direction:column-reverse;flex:none;padding:0 16px}
+/* Nexus cannot anchor an overflowing column: a box held by its foot is clipped at the top */
+.nexus .log{display:block;position:relative;overflow:hidden}
+.nexus #msgs,.nexus #lines{position:absolute;bottom:0;left:0;right:0}
+.msg{flex:none;align-self:flex-start;max-width:75%;padding:0 8px;background:#2a3942;border-radius:8px;overflow-wrap:anywhere}
+.msg.own{align-self:flex-end;background:#005c4b}
+.msg.first{margin-top:12px}
+/* a real browser has finer pixels than the game's letters: give the bubbles some air */
+body:not(.nexus) .msg{padding:4px 10px;margin-top:2px}
+body:not(.nexus) .msg.first{margin-top:10px}
+body:not(.nexus) #msgs{padding-bottom:8px}
+.from{display:block}
+.meta{color:#8696a0;margin-left:8px}
+.meta.read{color:#5aa9e6}
+.day{flex:none;align-self:center;margin-top:12px;padding:0 8px;background:#202c33;color:#8696a0;border-radius:6px}
+.day.new{color:#00a884}
+#write,#say{display:flex;flex:none;align-items:center;padding:0 8px;background:#202c33}
+#write button,#say button{margin-left:8px}
+
+#picks{text-align:left}
+#picks .item{padding:6px 0}
+#picks .who{align-self:center}
+
+#who{margin:12px 0}
+#call p{margin:0}
+.flash{background:#e5737f;color:#111b21}
+#live{display:flex;flex-direction:column;align-self:stretch;flex:1;min-height:0}
+
+#back{display:none}
+@media (max-width:699px){
+  .chat #back{display:block;margin:0 8px 0 0;padding:12px 8px}
+}
 @media (min-width:700px){
-  .list #main,.chat #main{display:flex}
-  .list #side,.chat #side{display:block;width:240px}
-  .list #chat,.chat #chat{display:block;flex:1}
-  #back{display:none}
+  .list #chat,.chat #side{display:flex}
+  #side{flex:none;width:272px}
 }
 </style>
 <body class=auth>
-<div id=status class=dim data-t=connecting></div>
-<section id=auth>
-  <div class=bar>Zap</div>
-  <div class=pad data-t=auth_instructions></div>
-  <form id=link><input id=code size=6 maxlength=6 placeholder=______><button class=go data-t=enter></button></form>
+<div id=status data-t=connecting></div>
+<section id=auth class=center>
+  <div class=card>
+    <div class="av big">Z</div>
+    <p>Zap</p>
+    <p class=muted data-t=auth_instructions></p>
+    <form id=link><div class=field><input id=code size=6 maxlength=6 placeholder=______></div><button data-t=enter></button></form>
+  </div>
 </section>
 <div id=main>
 <section id=side>
-  <div class=bar>Zap <span id=me></span></div>
+  <div class=bar><div id=mine-av class=av></div><div class=who><div>Zap</div><div id=me class=muted></div></div><button id=newgroup class=alt data-t=new_group></button></div>
   <div id=convs></div>
-  <button id=newgroup data-t=new_group></button>
+  <button id=more class=alt data-t=more></button>
 </section>
-<section id=chat>
-  <div class=bar><button id=back data-t=back></button><span id=title></span> <button id=ring data-t=call></button></div>
-  <div id=msgs></div>
-  <div id=typing class=dim></div>
-  <form id=write><input id=text size=36 maxlength=500 data-tp=message><button class=go data-t=send></button></form>
+<section id=chat class=none>
+  <div id=empty><div class="av big">Z</div><p data-t=pick_chat></p><p class=muted data-t=pick_hint></p></div>
+  <div class=bar><button id=back class=alt>&lt;</button><div id=face class=av></div><div class=who><div id=title></div><div id=sub class=muted></div></div><button id=ring data-t=call></button></div>
+  <div class=log><div id=msgs></div></div>
+  <form id=write><div class=field><input id=text maxlength=500 data-tp=message></div><button data-t=send></button></form>
 </section>
 </div>
-<section id=group>
-  <div class=bar data-t=new_group></div>
-  <form id=create><input id=gname size=24 maxlength=24 data-tp=group_name><button class=go data-t=create></button><button type=button id=cancel data-t=back></button></form>
-  <div id=picks></div>
-</section>
-<section id=call>
-  <div id=who class=bar></div>
-  <div id=ringing class=pad><button id=accept class=go data-t=answer></button><button id=refuse class=no data-t=decline></button></div>
-  <div id=live>
-    <div id=lines></div>
-    <div id=draft class=msg></div>
-    <form id=say><input id=mine size=36 maxlength=500 data-tp=type_here><button class=go data-t=send></button></form>
+<section id=group class=center>
+  <div class=card>
+    <p data-t=new_group></p>
+    <form id=create><div class=field><input id=gname size=24 maxlength=24 data-tp=group_name></div><button data-t=create></button></form>
+    <p><button type=button id=cancel class=alt data-t=back></button></p>
+    <div id=picks></div>
   </div>
-  <button id=hang class=no data-t=hang_up></button>
+</section>
+<section id=call class=center>
+  <div id=caller class="av big"></div>
+  <div id=who></div>
+  <div id=ringing><button id=accept data-t=answer></button> <button id=refuse class=no data-t=decline></button></div>
+  <div id=live>
+    <div class=log><div id=lines></div></div>
+    <div id=draft class=muted></div>
+    <form id=say><div class=field><input id=mine maxlength=500 data-tp=type_here></div><button data-t=send></button></form>
+  </div>
+  <p><button id=hang class=no data-t=hang_up></button></p>
 </section>
 <script src=client.js></script>
