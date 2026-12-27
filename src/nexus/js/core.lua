@@ -490,8 +490,14 @@ local function index(k)
     if k == "0" or k:find("^[1-9]%d*$") then local n = tonumber(k) if n < 4294967295 then return n end end
   end
 end
+-- numero em cima de numero e o caso quente: cada chamada a mais pesa no jogo (sem JIT).
+-- So array tem chave crua numerica: rawget acha o elemento sem passar por getter nem proxy
 function G(o, k)
   if type(o) ~= "table" then return P(o, type(k) == "number" and k or propkey(k)) end
+  if type(k) == "number" then
+    local v = rawget(o, k)
+    if v ~= nil then return v end
+  end
   local m = getmetatable(o)
   if m.arr then
     local i = index(k)
@@ -502,6 +508,7 @@ function G(o, k)
 end
 function S(o, k, v)
   if type(o) ~= "table" then if o == nil then typeError("Cannot set properties of undefined") end return v end
+  if type(k) == "number" and rawget(o, k) ~= nil and getmetatable(o).arr then o[k] = v return v end
   local m = getmetatable(o)
   if m.arr then
     local i = index(k)
@@ -718,11 +725,11 @@ function R.ADD(a, b)
   if type(a) == "string" or type(b) == "string" then return CAT(a, b) end
   return TN(a) + TN(b)
 end
-function R.SUB(a, b) return TN(a) - TN(b) end
-function R.MUL(a, b) return TN(a) * TN(b) end
-function R.DIV(a, b) return TN(a) / TN(b) end
+function R.SUB(a, b) if type(a) == "number" and type(b) == "number" then return a - b end return TN(a) - TN(b) end
+function R.MUL(a, b) if type(a) == "number" and type(b) == "number" then return a * b end return TN(a) * TN(b) end
+function R.DIV(a, b) if type(a) == "number" and type(b) == "number" then return a / b end return TN(a) / TN(b) end
 function R.MOD(a, b)
-  a, b = TN(a), TN(b)
+  if type(a) ~= "number" or type(b) ~= "number" then a, b = TN(a), TN(b) end
   if b == INF or b == -INF then return (a == INF or a == -INF) and NAN or a end
   local r = fmod(a, b)
   if r == 0 and (a < 0 or 1 / a < 0) then return NZ end
@@ -741,10 +748,11 @@ local function less(a, b)
   if a ~= a or b ~= b then return nil end
   return a < b
 end
-function R.LT(a, b) return less(a, b) == true end
-function R.GT(a, b) return less(b, a) == true end
-function R.LE(a, b) return less(b, a) == false end
-function R.GE(a, b) return less(a, b) == false end
+-- dois numeros ou dois textos comparam como no Lua (NaN da falso nos quatro)
+function R.LT(a, b) local t = type(a) if t == type(b) and (t == "number" or t == "string") then return a < b end return less(a, b) == true end
+function R.GT(a, b) local t = type(a) if t == type(b) and (t == "number" or t == "string") then return a > b end return less(b, a) == true end
+function R.LE(a, b) local t = type(a) if t == type(b) and (t == "number" or t == "string") then return a <= b end return less(b, a) == false end
+function R.GE(a, b) local t = type(a) if t == type(b) and (t == "number" or t == "string") then return a >= b end return less(a, b) == false end
 local function EQ(a, b)
   if a == b then return true end
   if a == nil or a == NULL then return b == nil or b == NULL end
@@ -785,10 +793,33 @@ function R.BOR(a, b)
   if b == 0 and type(a) == "number" and a % 1 == 0 and a >= -2147483648 and a < 2147483648 then return a end
   return bor(a, b)
 end
-function R.BNOT(a) return signed(B.bnot(int(a))) end
-function R.SHL(a, b) return signed(B.lshift(int(a), int(b) % 32)) end
-function R.SHR(a, b) return signed(B.arshift(int(a), int(b) % 32)) end
-function R.USHR(a, b) return B.rshift(int(a), int(b) % 32) % 4294967296 end
+-- o teste "inteiro finito" (a % 1 == 0) dispensa int(); NaN e Infinity nao passam
+local bnot, lshift, rshift, arshift = B.bnot, B.lshift, B.rshift, B.arshift
+function R.BNOT(a)
+  if type(a) ~= "number" or a % 1 ~= 0 then a = int(a) end
+  local r = bnot(a % 4294967296) % 4294967296
+  if r >= 2147483648 then return r - 4294967296 end
+  return r
+end
+function R.SHL(a, b)
+  if type(a) ~= "number" or a % 1 ~= 0 then a = int(a) end
+  if type(b) ~= "number" or b % 1 ~= 0 then b = int(b) end
+  local r = lshift(a % 4294967296, b % 32) % 4294967296
+  if r >= 2147483648 then return r - 4294967296 end
+  return r
+end
+function R.SHR(a, b)
+  if type(a) ~= "number" or a % 1 ~= 0 then a = int(a) end
+  if type(b) ~= "number" or b % 1 ~= 0 then b = int(b) end
+  local r = arshift(a % 4294967296, b % 32) % 4294967296
+  if r >= 2147483648 then return r - 4294967296 end
+  return r
+end
+function R.USHR(a, b)
+  if type(a) ~= "number" or a % 1 ~= 0 then a = int(a) end
+  if type(b) ~= "number" or b % 1 ~= 0 then b = int(b) end
+  return rshift(a % 4294967296, b % 32) % 4294967296
+end
 
 ---------------------------------------------------------------- literais
 -- "{constructor: undefined}" tem de ler undefined, nao o Object herdado (o Preact depende disso)

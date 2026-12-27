@@ -41,4 +41,22 @@ check(lua("var s = '" .. plain:gsub("'", "\\'") .. "';"):find('"' .. plain .. '"
 local later = lua("function soma(lista) { var t = 0; for (var i = 0; i < lista.length; i++) t += lista[i].preco; return t }")
 check(not later:find("preco", 1, true), "corpo de funcao gerado antes da chamada")
 
+-- o caso comum (numeros) nos ajudantes do codigo gerado nao chama mais nenhuma funcao Lua
+local R = engine()
+local function calls(f, ...)
+  local n = 0
+  debug.sethook(function() local i = debug.getinfo(2, "S") if i.what == "Lua" then n = n + 1 end end, "c")
+  f(...)
+  debug.sethook()
+  return n
+end
+for _, op in ipairs{"SUB", "MUL", "DIV", "MOD", "ADD", "LT", "GT", "LE", "GE", "SHL", "SHR", "USHR", "BNOT"} do
+  -- o bit32 emprestado do LuaJIT e Lua; no jogo e nativo
+  local n = calls(R[op], 7, 3)
+  local shim = (op == "SHL" or op == "SHR" or op == "USHR" or op == "BNOT") and debug.getinfo(bit32.lshift, "S").what == "Lua" and 1 or 0
+  check(n == 1 + shim, op .. " fez " .. n .. " chamadas")
+end
+local arr = R.ARR({[0] = 1, 2, length = 2})
+check(calls(R.G, arr, 1) == 1 and calls(R.S, arr, 1, 5) == 1 and R.G(arr, 1) == 5, "indice de array passa por varias funcoes")
+
 print(failed == 0 and "OPT OK" or "OPT falhas: " .. failed)
