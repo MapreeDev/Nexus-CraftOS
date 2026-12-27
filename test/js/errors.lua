@@ -43,6 +43,8 @@ check("var o={}; o?.x()", "TypeError: o.x" .. F)
 check("var o={}; o.x(o).y", "TypeError: o.x" .. F)
 check("var w={}; try { w.q() } catch (e) { console.log(e.message) }", "w.q" .. F)
 check("var w={}; var y = new w.Foo()", "TypeError: w.Foo is not a constructor")
+-- o hospedeiro entrega Latin-1: nome de fora dele chega como "?", e o objeto ainda tem de ler
+check("var o={a:1,?:2,b:3}; console.log(o.a + o.b)", "4")
 -- uma pagina nao trava o computador convertendo um BigInt grande para outra base
 local t = os.clock()
 check("console.log((10n ** 20000n).toString(2).length)", "66439")

@@ -65,6 +65,7 @@ function R.parser(K, tick)
     if t == "name" or t == "str" then p = p + 1 return V[p - 1]
     elseif t == "num" then p = p + 1 return R.numstr(V[p - 1])
     elseif t == "priv" then p = p + 1 return V[p - 1], nil, true
+    elseif V[p] == "?" and V[p + 1] == ":" then p = p + 1 return "?" -- nome fora do Latin-1
     elseif eat("[") then
       local saved = noIn
       noIn = false

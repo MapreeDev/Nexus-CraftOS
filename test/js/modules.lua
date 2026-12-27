@@ -3,7 +3,11 @@ _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
 local files = {
-  [""] = [[<title>M</title><body><p id=a>a</p><p id=b>b</p><p id=c>c</p>
+  [""] = [[<title>M</title><body><p id=a>a</p><p id=b>b</p><p id=c>c</p><p id=d>d</p>
+<script type="importmap">{"imports":{"pacote":"/lib/um.js","pasta/":"/lib/"}}</script>
+<script type="module">import {nome} from 'pacote'
+import dois from 'pasta/dois.js'
+document.getElementById('d').textContent = 'mapa ' + nome + ' ' + dois</script>
 <script type="module">import {nome} from './lib/um.js'
 document.getElementById('a').textContent = 'estatico ' + nome
 import('./lib/dois.js').then(m => { document.getElementById('b').textContent = 'dinamico ' + m.default })</script>
@@ -31,7 +35,7 @@ end
 local start = os.clock()
 function IDLE()
   if os.clock() - start < 1 then return {"nada"} end
-  for _, w in ipairs{"estatico um base um.js", "dinamico dois", "fim", "JavaScript grande demais"} do assert(screen():find(w, 1, true), "falhou: " .. w .. "\n" .. screen()) end
+  for _, w in ipairs{"estatico um base um.js", "mapa um base um.js dois", "dinamico dois", "fim", "JavaScript grande demais"} do assert(screen():find(w, 1, true), "falhou: " .. w .. "\n" .. screen()) end
   assert(asked["base.js"] == 1, "falhou: cache")
   print("MODULES OK")
 end

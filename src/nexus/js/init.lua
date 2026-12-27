@@ -377,9 +377,29 @@ function H.RX(source, flags)
   return R.regex(source, flags)
 end
 local modules = {}
+-- <script type="importmap">: nome solto ("react") -> endereco; lido no primeiro import que precisar
+local imports
+local function mapped(spec)
+  if spec:find("^[%.]?%.?/") or spec:find("^%a[%w+.-]*:") then return spec end
+  if not imports then
+    imports = {}
+    pcall(function()
+      local doc = GO.document
+      local node = R.call(R.G(doc, "querySelector"), doc, 'script[type="importmap"]')
+      local json = GO.JSON
+      imports = R.call(json.parse, json, R.G(node, "textContent")).imports
+    end)
+  end
+  local url = rawget(imports, spec)
+  if url then return url end
+  for key, base in pairs(imports) do
+    if type(key) == "string" and key:sub(-1) == "/" and spec:sub(1, #key) == key then return base .. spec:sub(#key + 1) end
+  end
+  return spec
+end
 function H.IMPORT(spec, from)
   if not R.loadModule then R.typeError("modulos indisponiveis") end
-  local src, name = R.loadModule(spec, from)
+  local src, name = R.loadModule(mapped(spec), from)
   if not src then R.typeError("Cannot find module '" .. spec .. "'") end
   name = name or spec
   local ns = modules[name]
