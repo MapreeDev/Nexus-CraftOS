@@ -39,6 +39,10 @@ Baixe o jar na [página de releases](https://github.com/MapreeDev/Nexus-CraftOS/
 
 Para ter som, encoste um speaker no computador. O YouTube pode recusar vídeos; os filmes livres da página inicial não dependem dele. Detalhes, medições e licenças em [`relay/README.md`](relay/README.md).
 
+## Pasta compartilhada
+
+O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os computadores da base, por modem, e se atualiza sozinho.
+
 ## Desenvolver
 
 - `src/`: cópia exata do que vai para o computador. `nexus.lua` abre `nexus/web.lua`; o motor fica em `nexus/engine/`.
