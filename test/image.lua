@@ -19,3 +19,26 @@ assert(not b and why:find("avif"), why)
 kind = "application/zip"
 assert(not W.get("https://a.com/x.zip"))
 print("IMAGE OK")
+-- video: pelo nome nem baixa; pelo tipo nao le o corpo
+local W2 = dofile("src/nexus/webnet.lua")
+local gets, read, sent = 0, false, nil
+http.get = function(o) gets = gets + 1 sent = o.headers
+  return {getResponseHeaders = function() return {["Content-Type"] = kind} end, getResponseCode = function() return 200 end,
+    readAll = function() read = true return "<p>oi" end, close = function() end} end
+local page = W2.get("https://a.com/f.mp4?k=1&j=2")
+assert(gets == 0 and page:find('<video src="https://a.com/f.mp4?k=1&amp;j=2">', 1, true), page)
+for _, k in ipairs{"video/mp4", "application/vnd.apple.mpegurl"} do
+  kind = k
+  page = W2.get("https://a.com/assistir")
+  assert(page:find("<video src=", 1, true) and not read, k)
+end
+kind = "text/html"
+W2.get("https://a.com/p", nil, "https://a.com/antes?x=1#y")
+assert(sent.Referer == "https://a.com/antes?x=1", tostring(sent.Referer))
+W2.get("https://b.com/p", nil, "https://a.com/antes")
+assert(sent.Referer == "https://a.com/", tostring(sent.Referer))
+W2.get("http://b.com/p", nil, "https://a.com/antes")
+assert(sent.Referer == nil, "https para http nao manda")
+W2.get("https://b.com/p")
+assert(sent.Referer == nil)
+print("MIDIA OK")
