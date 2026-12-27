@@ -101,22 +101,27 @@ local function yield() os.queueEvent("webnet_tick") os.pullEvent("webnet_tick") 
 -- uma ida ao servidor, sem seguir redirecionamento; devolve resposta e cabecalhos, ou nil e o erro
 local function fetch(url, post, referer, origin)
   local method = post and "POST" or "GET"
+  local cookies = {from = referer, top = true, method = method}
+  -- a .local cookie belongs to the computer too, known only once the name is resolved
+  local prepare = data.host(url):find("%.local$") and function(computer, h)
+    h.Cookie = data.header(data.scope(url, computer), cookies)
+  end or nil
   local headers = {["User-Agent"] = UA, ["Accept-Language"] = "pt-BR,pt;q=0.9,en;q=0.8",
-    Cookie = data.header(url, {from = referer, top = true, method = method}), Referer = referer and data.referer(referer, url), Origin = origin}
+    Cookie = data.header(url, cookies), Referer = referer and data.referer(referer, url), Origin = origin}
   local body, kind = post, "application/x-www-form-urlencoded"
   if type(post) == "table" then body, kind = post.body, post.type end
   if post then headers["Content-Type"] = kind end
   local send = post and http.post or http.get
   local r, err, bad
   for try = 1, post and 1 or 3 do -- POST nunca e repetido sozinho
-    r, err, bad = send({url = url, body = body, binary = true, timeout = 15, headers = headers, redirect = false})
+    r, err, bad = send({url = url, body = body, binary = true, timeout = 15, headers = headers, redirect = false, prepare = prepare})
     r = r or bad
     if r and r.getResponseCode() < 500 then break end
     if try < 3 and not post then if r then r.close() r = nil end sleep(try) end
   end
   if not r then return nil, tostring(err) end
   local h = data.lower(r.getResponseHeaders())
-  if h["set-cookie"] then data.set(url, h["set-cookie"], referer, true) end
+  if h["set-cookie"] then data.set(data.scope(url, r.getComputer and r.getComputer()), h["set-cookie"], referer, true) end
   return r, h
 end
 -- endereco direto de um video: o navegador nao baixa, quem toca e o relay
@@ -131,7 +136,8 @@ local function wrap(tag, url)
   return '<style>body{margin:0;background:#111}img,video{display:block;margin:0 auto;max-width:100%}video{width:100%}</style><title>' .. (src:match("([^/?]+)[^/]*$") or "midia")
     .. '</title><' .. tag .. ' src="' .. src .. '"></' .. tag .. '>'
 end
--- corpo, tipo, codigo e endereco final; com "post" (corpo ja codificado, ou {body, type}) faz POST.
+-- corpo, tipo, codigo, endereco final e, na rede do jogo, o computador e se a resposta veio verificada; com
+-- "post" (corpo ja codificado, ou {body, type}) faz POST.
 -- referer e a pagina que pediu a navegacao (nil = digitado, recarregado)
 function M.get(url, post, referer)
   local r, h, code
@@ -157,6 +163,8 @@ function M.get(url, post, referer)
     return wrap("video", url), "text/html", code, url
   end
   local body = r.readAll() or ""
+  local computer = r.getComputer and r.getComputer() -- rede do jogo: de qual computador a pagina veio
+  local verified = r.getVerified and r.getVerified()
   r.close()
   local pic = kind:match("^image/([%w%-%.]+)")
   if pic then
@@ -168,7 +176,7 @@ function M.get(url, post, referer)
   end
   body = body:sub(1, MAX_BYTES)
   if not kind:find("8859") and not kind:find("1252") then body = decode(body) end
-  return body, kind, code, url
+  return body, kind, code, url, computer, verified
 end
 
 M.cp, M.urldecode = cp, urldecode

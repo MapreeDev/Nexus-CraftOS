@@ -15,6 +15,14 @@ local function split(u)
   return scheme:lower(), auth, path == "" and "/" or path
 end
 local function hostOf(u) local _, auth = split(u) return (auth:gsub(":%d*$", "")) end
+D.host = hostOf
+-- the game network: a .local name may change owner, so what a site keeps is filed under the name AND the
+-- computer that owns it ("zap.local~4"); pages, Origin and Referer keep the real name
+local function unscoped(host) return (host:gsub("~%d+$", "")) end
+function D.scope(url, computer)
+  if not computer then return url end
+  return (url:gsub("^(%a+://[^/?#:]+%.[lL][oO][cC][aA][lL])%f[%z/?#:]", "%1~" .. computer))
+end
 function D.origin(u)
   local scheme, auth = split(u)
   if auth == "" then return nil end
@@ -57,7 +65,8 @@ local function siteOf(h)
   end
 end
 local function under(host, domain) return host == domain or host:sub(-#domain - 1) == "." .. domain end
-local function cross(from, url) return from ~= nil and siteOf(hostOf(from)) ~= siteOf(hostOf(url)) end
+local function site(url) return siteOf(unscoped(hostOf(url))) end
+local function cross(from, url) return from ~= nil and site(from) ~= site(url) end
 
 -- ===== o pote =====
 local jar = {} -- dominio -> "nome\0path" -> cookie
@@ -131,6 +140,7 @@ local function keep(url, line, script, foreign)
     elseif k == "httponly" then c.httponly = true
     elseif k == "samesite" then v = v:lower() c.samesite = (v == "strict" or v == "none") and v or "lax" end
   end
+  if domain == host:match("^(.+)~%d+$") then domain = nil end -- a .local naming itself: as if absent
   if domain and domain ~= "" then
     if isIP(host) or public(domain) then
       if domain ~= host then return end
@@ -319,7 +329,7 @@ function D.page()
   for _, s in ipairs(sites) do
     local name = html(s.site)
     out[#out + 1] = ("<p><b>%s</b> <a href=\"browser:dados:%s\">Apagar</a><br><span class=s>%d cookie(s), %d bytes guardados</span>")
-      :format(name, name, s.cookies, s.bytes)
+      :format((name:gsub("~(%d+)$", " (pc%1)")), name, s.cookies, s.bytes)
   end
   out[#out + 1] = sites[1] and '<p><a href="browser:dados:*">Apagar tudo</a>' or "<p>Nenhum site guardou nada."
   out[#out + 1] = "<p class=s>Quem usa este computador consegue ler o que fica gravado."

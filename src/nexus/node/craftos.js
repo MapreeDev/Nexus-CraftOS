@@ -19,5 +19,16 @@ for (const name of ['list', 'using', 'near', 'ticket', 'redeem']) {
 players.once('newListener', () => native.players());
 craftos.players = players;
 
+// nomes .local da rede do jogo (names.lua)
+const dns = (op, a, b) => new Promise((resolve, reject) => {
+  native.dns(op, a, b, (code, value) => code ? reject(Object.assign(new Error(value), { code })) : resolve(value));
+});
+craftos.dns = {
+  register: (name, port) => dns('register', String(name), Number(port)),
+  unregister: async name => { await dns('unregister', String(name)); },
+  lookup: name => dns('lookup', String(name)),
+  list: () => dns('list'),
+};
+
 native.craftos(craftos);
 module.exports = craftos;

@@ -384,8 +384,12 @@ if (require.main === module) {
   });
   const port = Number(process.argv[2]) || 80;
   server.listen(port, () => {
-    const { os, rednet } = require('craftos');
+    const { os, rednet, dns } = require('craftos');
     console.log('Zap em http://localhost:' + port + ' (de outro computador: http://pc' + os.getComputerID() + ':' + port + ')');
+    // o nome zap.local e um conforto: se for de outro (ou o Nexus nao tiver DNS), o Zap segue por pcN
+    dns.register('zap', port).then(
+      name => console.log('Zap tambem em http://' + name),
+      e => console.log('Zap: sem o nome zap.local (' + e.message + '); use http://pc' + os.getComputerID() + ':' + port));
     if (port !== 80) return;
     // o navegador mostra o Zap na pagina inicial enquanto o servidor se anuncia
     try {

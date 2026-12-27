@@ -83,6 +83,7 @@ end}
 server.spawn(function() assert(server.env.loadfile("src/zap.lua"))() end)
 W.run(1000)
 S.has(server.text(), "Zap em http://localhost:80", "o servidor sobe no nosso Node")
+S.has(server.text(), "Zap tambem em http://zap.local", "e registra o nome")
 -- a pagina inicial acha o servidor na rede do jogo
 a.browser("")
 see(a, "Zap", 30000)
@@ -170,7 +171,7 @@ local CAIO = {uuid = "u-caio", name = "Caio"}
 game.online[#game.online + 1] = CAIO
 game.here[4] = {CAIO}
 local c = computer(4)
-c.browser("pc1")
+c.browser("zap.local") -- pelo nome que o Zap registrou
 do -- browser() troca o loadfile pelo do test/sim.lua
   local lf = c.env.loadfile
   c.env.loadfile = function(p, m, e)
@@ -178,7 +179,7 @@ do -- browser() troca o loadfile pelo do test/sim.lua
     return lf(p, m, e)
   end
 end
-see(c, "Entrar em pc1 como Caio?")
+see(c, "Entrar em zap.local (pc1) como Caio?")
 W.run(600)
 click(c, "Sim")
 see(c, "Zap Caio")
@@ -190,4 +191,10 @@ see(c, "Zap Caio")
 S.eq(server.env.__nexus_sessions[4].player.name, "Caio", "o servidor sabe quem e")
 
 for _, C in ipairs{a, b, c} do S.eq(C.text():find("error", 1, true), nil, "sem erro de script no computador " .. C.id .. ": " .. C.text()) end
+-- um segundo Zap na rede: o nome ja e de outro, avisa e segue por pcN
+local other = computer(5)
+other.spawn(function() assert(other.env.loadfile("src/zap.lua"))() end)
+wait(function() return other.text():find("sem o nome zap.local", 1, true) end, "o segundo Zap avisa")
+S.has(other.text(), "use http://pc5", "e diz o endereco que vale")
+S.eq(other.alive(), true, "e continua no ar")
 S.done("ZAP")

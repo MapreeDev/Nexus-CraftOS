@@ -12,7 +12,7 @@ local function words(s, pattern)
 end
 
 -- req = {url, method, body, headers, cred}; sem cred e um <script>: sem CORS, com os cookies do destino
--- send(url, method, headers, body, on(code, texto, tipo, cabecalhos)); done(code, texto, tipo, url final, cabecalhos)
+-- send(url, method, headers, body, on(code, texto, tipo, cabecalhos, computer), prepare(computer, headers)); done(code, texto, tipo, url final, cabecalhos)
 return function(page, req, send, done)
   local url, method, body, user = req.url, req.method or "GET", req.body, {}
   for k, v in pairs(req.headers or {}) do user[k] = v end
@@ -39,10 +39,12 @@ return function(page, req, send, done)
       local h = headers(user)
       h.Cookie = with and data.header(url, {from = page, method = method}) or nil
       if cross or cred and method ~= "GET" and method ~= "HEAD" then h.Origin = me end
-      send(url, method, h, body, function(code, text, kind, got)
+      -- a .local name keeps its cookies under the computer that answers for it
+      local function prepare(computer, headers_) headers_.Cookie = data.header(data.scope(url, computer), {from = page, method = method}) end
+      send(url, method, h, body, function(code, text, kind, got, computer)
         if code == 0 then return fail() end
         got = data.lower(got)
-        if with and got["set-cookie"] then data.set(url, got["set-cookie"], page) end
+        if with and got["set-cookie"] then data.set(data.scope(url, computer), got["set-cookie"], page) end
         got["set-cookie"] = nil
         if cross and not allowed(got) then return fail() end
         local to = (code == 301 or code == 302 or code == 303 or code == 307 or code == 308) and got.location and resolve(url, got.location)
@@ -64,7 +66,7 @@ return function(page, req, send, done)
           end
         end
         done(code, text, kind, url, got)
-      end)
+      end, with and prepare or nil)
     end
     if not cross then return go() end
     -- preflight: so o que um formulario ja faria vai sem o servidor de la aceitar antes

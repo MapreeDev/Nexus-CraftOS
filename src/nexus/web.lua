@@ -103,6 +103,9 @@ local function address(s)
   local q = s:match("^%s*[yY][tT] +(.-)%s*$")
   if q and q ~= "" then return "https://www.youtube.com/results?search_query=" .. W.urlencode(q) end
   if not s:find("://") and net.parse("http://" .. s) then return "http://" .. s end
+  -- ws://zap.local na barra abre o site: a conexao em si e a pagina quem faz
+  local ws = s:match("^%s*wss?(://.*)$")
+  if ws and net.parse("http" .. ws) then return "http" .. ws end
   return W.normalize(s)
 end
 
@@ -711,11 +714,17 @@ local function nodeAt(pg, px, py)
   return hit
 end
 -- uma ida ao servidor, sem deixar o CC seguir o redirecionamento (perderia o Set-Cookie e levaria o Cookie junto)
-local function send(u, method, headers, body, on)
+local function send(u, method, headers, body, on, prepare)
   local s = js
+  -- a page talks to its own .local name only on the computer it came from
+  local own = s.server and data.host(u) == data.host(s.url) and s.server
+  local named = data.host(u):find("%.local$") and function(computer, h)
+    if own and computer ~= own then return false end
+    if prepare then prepare(computer, h) end
+  end or nil
   local sends = method == "POST" or method == "PUT" or method == "PATCH" or method == "DELETE"
   local ok = (sends or method == "GET" or method == "HEAD" or method == "OPTIONS") and u:match("^https?://")
-    and pcall(http.request, {url = u, headers = headers, body = sends and (body or "") or nil, method = method, binary = true, timeout = 8, redirect = false})
+    and pcall(http.request, {url = u, headers = headers, body = sends and (body or "") or nil, method = method, binary = true, timeout = 8, redirect = false, prepare = named})
   if not ok then return on(0, "", "") end
   s.wait[u] = s.wait[u] or {}
   table.insert(s.wait[u], on)
@@ -739,17 +748,18 @@ function reply(e)
   local first = table.remove(list, 1)
   if not list[1] then s.wait[e[2]] = nil end
   local r = e[1] == "http_success" and e[3] or e[4]
-  local code, text, kind, got = 0, "", "", nil
+  local code, text, kind, got, computer = 0, "", "", nil, nil
   if r then
     pcall(function()
       code = r.getResponseCode()
       text = W.decode(r.readAll() or "")
       got = r.getResponseHeaders()
       kind = got["Content-Type"] or got["content-type"] or ""
+      computer = r.getComputer and r.getComputer()
       r.close()
     end)
   end
-  first(code, text, kind, got)
+  first(code, text, kind, got, computer)
 end
 -- tetos dos scripts de uma pagina, em bytes
 local SCRIPT_MAX, SCRIPTS_MAX = 400000, 1000000
@@ -806,7 +816,9 @@ local function boot(s)
   local origin = s.url:match("^https?://[^/]+") or s.url
   local ok2, D = guard(function()
     return assert(loadfile(DIR .. "/js/dom.lua", nil, _ENV))()(R, {
-      root = s.p.root, title = s.p.title, url = s.url, css = E.C, dom = E.D, entities = W.entities, sheets = s.p.sheets, storage = data.store(origin), jar = data, stored = function() data.changed() end,
+      root = s.p.root, title = s.p.title, url = s.url, css = E.C, dom = E.D, entities = W.entities, sheets = s.p.sheets, storage = data.store(data.scope(origin, s.server)), jar = {
+        script = function(u) return data.script(data.scope(u, s.server)) end,
+        write = function(u, line) data.write(data.scope(u, s.server), line) end}, stored = function() data.changed() end,
       parse = function(h) return E.fragment(h, W.entities) end,
       changed = function() s.moves = (s.moves or 0) + 1 if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
       resolve = function(u, from)
@@ -841,8 +853,9 @@ local function boot(s)
   D.flatten = E.S.flatten
   guard(function() assert(loadfile(DIR .. "/js/webapi.lua", nil, _ENV))()(R, D) end)
   R.hidden(R.global, "__audible", R.FN(function() return sound.active(s) end, "__audible", 0))
-  -- window.nexus.ticket so existe em pagina da rede do jogo, e o servidor do bilhete e o do endereco
-  local server = net.parse(s.url)
+  -- window.nexus.ticket so existe em pagina da rede do jogo, e o servidor do bilhete e o computador
+  -- de onde o documento veio (nao o que o nome dele disser agora)
+  local server = s.server
   if server then
     R.hidden(R.global, "__ticket", R.FN(function(_, challenge, done)
       local function finish(ticket, why)
@@ -870,7 +883,8 @@ local function boot(s)
       u = W.resolve(s.url, u) or u
       local same = u:gsub("^ws", "http")
       local conn = net.connect((u:gsub("^http", "ws")), protocols, queued,
-        {Cookie = data.header(same, {from = s.url}), Origin = data.origin(s.url)})
+        {Cookie = data.header(same, {from = s.url}), Origin = data.origin(s.url)},
+        data.host(u) == data.host(s.url) and s.server or nil)
       s.sockets[#s.sockets + 1] = conn
       return conn
     end)
@@ -1014,7 +1028,7 @@ local function work(j)
   local function done()
     if told then return end
     told, j.finished = true, true
-    setStatus("")
+    setStatus(net.warning(url) or "") -- nome .local disputado (sem o mod)
     drawAll()
     note("pagina na tela")
     os.queueEvent("web_done", url)
@@ -1045,26 +1059,24 @@ local function work(j)
       return
     end
     pics, queue, ready, notes, born = {}, {}, {}, {}, os.epoch("utc")
-    local html, own
+    local html, own, served, verified
     local disk = j.url:find("^local/arquivo") ~= nil
     if disk then
       local why, images = nav.part("files")
       if why then html = errorHtml(j.url, why)
       else html, images, own = nav.mod("files").page(j.url) end
       for u, d in pairs(images or {}) do bytes[u] = d end
-    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/dados" then html = data.page() else
+    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/dados" then html = data.page() elseif j.url == "local/rede" then html = net.sites() else
       setStatus("abrindo...")
       -- pagina da rede do jogo: diz se veio conferida (net.verify)
       local b, kind, code, final
-      local peer = net.parse(j.url)
-      if peer and peer == os.getComputerID() then peer = nil end
-      local was = peer and net.verified(peer)
-      if not yt then b, kind, code, final = W.get(j.url, j.post, j.from)
+      if not yt then b, kind, code, final, served, verified = W.get(j.url, j.post, j.from)
       elseif via then code, b = tv.get(via, id)
       elseif tv then b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200
       else kind = "sem o player de v\237deo" end
       if j.gen ~= gen then error(CANCEL, 0) end
-      if peer then j.verified = was and net.verified(peer) or false end
+      -- the computer that answered, not what the name says now
+      if served and served ~= os.getComputerID() then j.verified = verified == true end
       if b and not yt and final ~= j.url then -- redirecionou
         url, j.url = final, final
         if not j.post then key, j.key = final, final end
@@ -1096,13 +1108,13 @@ local function work(j)
     if url:find("#", 1, true) then nav.toHash() end
     if settings.get("nexus.js", true) and not p.home and not disk and not j.nojs and hasScript(p.root) then
       -- pagina com script nao e guardada: voltar roda tudo de novo
-      js = {p = p, html = html, size = letters(p.root), url = j.url, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
+      js = {p = p, html = html, size = letters(p.root), url = j.url, server = served, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
       os.queueEvent("web_js")
       saved[j.key .. "|" .. sizes()] = nil
       if told then drawBars() else done() end
       return
     end
-    if p.net or p.data or disk then if told then drawBars() else done() end return end -- mostra o estado de agora: nao e guardada
+    if p.net or p.data or disk or j.url == "local/rede" then if told then drawBars() else done() end return end -- mostra o estado de agora: nao e guardada
     local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
     local k = j.key .. "|" .. sizes()
@@ -1391,6 +1403,7 @@ local function click(v, x, y)
   if hit == "browser:nexusnet" and pg.home then go("local/nexusnet") return end
   if hit == "browser:doom" and pg.home then video = {doom = true} os.queueEvent("web_tv") return end
   if hit == "browser:arquivos" and pg.home then go("local/arquivos") return end
+  if hit == "browser:rede" and pg.home then go("local/rede") return end
   -- so as paginas do proprio explorador alcancam o disco
   local file = pg.files and hit:match("^browser:file:(.*)$")
   if file then

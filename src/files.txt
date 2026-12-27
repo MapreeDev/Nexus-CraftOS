@@ -30,11 +30,14 @@ nexus/js/lib2.lua
 nexus/js/parse.lua
 nexus/js/webapi.lua
 nexus/media.lua
+nexus/names.lua
 nexus/net.lua
 nexus/node/assert.js
 nexus/node/buffer.js
 nexus/node/craftos.js
 nexus/node/craftos.lua
+nexus/node/dns.js
+nexus/node/dns.lua
 nexus/node/events.js
 nexus/node/fs.js
 nexus/node/http.js

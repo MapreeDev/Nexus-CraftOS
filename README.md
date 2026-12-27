@@ -52,6 +52,8 @@ O login comum funciona: cookies, `localStorage`, redirecionamentos e a proteçã
 
 **Quem usa este computador consegue ler esse arquivo** (e quem tiver acesso ao mundo do jogo também). Ele não é cifrado. Em computador compartilhado, não marque "lembrar" e apague os dados depois de usar.
 
+O que um site `.local` guarda vale para o nome junto com o computador dono: se o nome passar para outro computador, ele começa do zero.
+
 Para ver e apagar por site, digite `local/dados` na barra de endereço. No disco há teto: 16 KB de `localStorage` por origem e 48 KB no total.
 
 ## Vídeo com som
@@ -107,6 +109,27 @@ Sem o mod em um dos lados, tudo funciona como antes, sempre como não verificado
 ## Pasta compartilhada
 
 O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os computadores da base, por modem, e se atualiza sozinho. Abra pelo botão **NexusNet** da página inicial: um PC vira o LAB e os outros o encontram.
+
+## Nomes na rede do jogo (nome.local)
+
+Um computador que hospeda um site pode ter um nome: `http://zap.local`, `ws://zap.local` ou só `zap.local` na barra. A porta registrada vale quando o endereço não traz porta. A barra, a origem (cookies, localStorage, CORS) e o cabeçalho `Host` mostram o nome. A página `local/rede` lista os sites `.local` no ar.
+
+```js
+server.listen({ port: 80, name: 'zap' })              // falha com EEXIST se o nome for de outro
+const { dns } = require('craftos')
+await dns.register('zap', 80)                          // 'zap.local'
+await dns.lookup('zap')                                // { name: 'zap.local', id: 4, port: 80, host: 'pc4' }
+await dns.list()                                       // os mesmos campos, com up (no ar)
+await dns.unregister('zap')                            // solta o nome
+require('dns').lookup('zap.local', (e, address) => {}) // 'pc4'; também resolve4 e dns.promises
+```
+
+Nome: `a-z`, `0-9` e `-`, até 32, sem diferenciar maiúsculas; `pcN` e `localhost` são reservados.
+
+- **Com o `nexus-relay` como mod**: um registro só, no servidor do jogo. O número do computador vem do jogo, então ninguém registra em nome de outro. O nome é de quem registrou primeiro; fechar o programa ou desligar o computador só o marca fora do ar. Ele é solto com `unregister`, ou depois de 30 dias fora do ar. Até 8 nomes por computador e 512 no servidor.
+- **Sem o mod**: cada consulta pergunta na rede (rednet) e quem hospeda responde; o nome só existe enquanto o programa roda. **Nesse modo o nome pode ser forjado**: qualquer computador pode responder por ele. Se dois respondem, vale o que este computador já conhecia e o usuário é avisado; se só o impostor responde, é ele que abre (com aviso de troca, se o nome já era conhecido).
+
+Nos dois modos o rednet não é cifrado. Os dados guardados pela página (cookies, localStorage) são do nome: quem passar a ser o dono do nome os recebe.
 
 ## Node
 

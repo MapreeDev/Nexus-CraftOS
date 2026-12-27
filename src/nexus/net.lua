@@ -1,5 +1,5 @@
 -- HTTP pela rede do jogo (rednet, com ou sem fio), para o navegador e o Node.
--- enderecos: http://pcN:porta/ (N = id do computador), localhost e 127.0.0.1
+-- enderecos: http://pcN:porta/ (N = id do computador), localhost, 127.0.0.1 e nome.local (names.lua)
 -- protocolo "nxh1": pedaco = {v=1, kind="q"|"s"|"e", id, seq, n, data}; o primeiro leva
 -- port, method, path, headers (pedido), status, headers (resposta) ou code (erro).
 -- Tudo que chega e tratado como nao confiavel.
@@ -38,8 +38,13 @@ function M.parse(url)
   if not name then return nil end
   local id = tonumber(name:match("^pc(%d+)$"))
   if name == "localhost" or name == "127.0.0.1" then id = os.getComputerID() end
-  port = port == "" and 80 or tonumber(port)
-  if not id or port < 1 or port > 65535 then return nil end
+  if port ~= "" then port = tonumber(port)
+    if port < 1 or port > 65535 then return nil end
+  elseif not id then port = nil
+  else port = 80 end
+  -- nome.local: o computador (e a porta, se o endereco nao traz) vem do DNS na hora do pedido
+  if not id and name:match("^[%w%-%.]+%.local$") then id = name end
+  if not id then return nil end
   if rest:sub(1, 1) ~= "/" then rest = "/" .. rest end
   return id, port, rest
 end
@@ -57,8 +62,19 @@ local function online()
   return any
 end
 
+local DIR = debug.getinfo(1, "S").source:match("^@(.*)/")
+local names
+function M.names()
+  if not names then
+    names = assert(loadfile(DIR .. "/names.lua", nil, env))(online)
+    names.onwarn = M.onwarn
+  end
+  return names
+end
+
 -- session: assina com a chave e o proximo contador
 local function emit(to, msg, session)
+  if type(to) ~= "number" then return false end -- nome ainda nao resolvido
   if session then
     session.n = session.n + 1
     msg.nonce = session.n
@@ -134,6 +150,7 @@ end
 local function closed(c, code, reason, clean)
   if c.done then return end
   c.done, c.state = true, "closed"
+  if c.host and code ~= 1000 then names.forget(c.host) end -- quem sabe o nome mudou de dono
   if code ~= 1000 and code ~= 1005 and not clean and c.on.error then c.on.error(reason ~= "" and reason or "conexao perdida") end
   if c.on.close then c.on.close(code, reason, clean) end
 end
@@ -364,16 +381,32 @@ local function internet(url, protocols, on, more)
   return c
 end
 
-function M.connect(url, protocols, on, headers)
+-- only: the computer a .local name must still point to
+function M.connect(url, protocols, on, headers, only)
   local to, port, path = M.parse(url)
   if not to then return internet(url, protocols, on, headers) end
   local me = os.getComputerID()
   local c = newConn(to, newId(), "c", on)
-  c.auth = to ~= me and sessions[to] or nil
-  if to ~= me and not online() then
-    os.queueEvent("nexus_net", to, {v = 1, kind = "w", t = "r", id = c.id, s = "s", code = "ECONNREFUSED"})
+  local headers_ = {["sec-websocket-protocol"] = protocols[1] and table.concat(protocols, ", ") or nil}
+  local function dial()
+    -- the session belongs to the computer number, whatever name led to it
+    c.auth = c.peer ~= me and sessions[c.peer] or nil
+    if c.peer ~= me and not online() then
+      os.queueEvent("nexus_net", c.peer, {v = 1, kind = "w", t = "r", id = c.id, s = "s", code = "ECONNREFUSED"})
+    else push(c, {t = "o", port = port, path = path, headers = headers_}) end
+  end
+  if type(to) == "number" then dial()
   else
-    push(c, {t = "o", port = port, path = path, headers = {["sec-websocket-protocol"] = protocols[1] and table.concat(protocols, ", ") or nil}})
+    c.host, headers_.host = to, url:match("^%a+://([^/?#]+)")
+    M.names().resolve(to, function(id, registered)
+      if c.done then return end
+      if not id then return abort(c, 1006, "o nome " .. c.host .. " nao existe na rede do jogo") end
+      if only and id ~= only then return abort(c, 1006, "o nome " .. c.host .. " mudou de dono") end
+      conns[c.key], taken[c.key] = nil, nil
+      c.peer, c.key, port = id, id .. ":" .. c.id .. ":c", port or registered
+      conns[c.key], taken[c.key] = c, true
+      dial()
+    end)
   end
   return c
 end
@@ -398,11 +431,12 @@ local function webEvent(e)
 end
 
 ---------------------------------------------------------------- recepcao
-local function finish(id, ...)
+local function finish(id, err, ...)
   local p = pending[id]
-  pending[id] = nil
   os.cancelTimer(p.timer)
-  p.cb(...)
+  if err and p.retry and p.retry(err) then return end
+  pending[id] = nil
+  p.cb(err, ...)
 end
 
 local function serve(from, id, req, session)
@@ -500,12 +534,13 @@ local function receive(from, m)
   if m.kind == "q" then
     if p.auth and not fresh(p.auth, meta.port, p.nonce) then return end
     serve(from, m.id, meta, p.auth)
-  elseif m.kind == "s" then finish(m.id, nil, meta.status, meta.headers, meta.body)
+  elseif m.kind == "s" then finish(m.id, nil, meta.status, meta.headers, meta.body, from, pending[m.id].auth ~= nil)
   else finish(m.id, meta.code) end
 end
 
 -- true se o evento era desta rede
 function M.event(e)
+  if names and names.event(e) then return true end
   if e[1] == "rednet_message" and e[4] == PROTO then receive(e[2], e[3]) return true end
   if e[1] == "nexus_net" then receive(e[2], e[3]) return true end
   if e[1] == "websocket_success" or e[1] == "websocket_message" or e[1] == "websocket_failure" or e[1] == "websocket_closed" then
@@ -545,10 +580,12 @@ end
 function M.close(port)
   if not servers[port] then return false end
   ports[port], servers[port] = nil, nil
+  if names then names.down(port) end
   return true
 end
 function M.stop()
   for port in pairs(servers) do M.close(port) end
+  if names then names.stop() end
   -- quem sai avisa o outro lado, que nao precisa esperar o ping
   for _, c in pairs(conns) do
     control(c.peer, "r", c.id, c.side, {code = "ECONNRESET"}, c.auth)
@@ -562,20 +599,56 @@ function M.stop()
   web = {}
 end
 
--- o = {url, method, headers, body, timeout (s)}; cb(erro) ou cb(nil, status, headers, body), sempre depois
+-- o = {url, method, headers, body, timeout (s)}; cb(erro) ou cb(nil, status, headers, body, computador, verificada), sempre depois
 function M.request(o, cb)
   local to, port, path = M.parse(o.url)
   local me, id = os.getComputerID(), newId()
-  local session = to ~= me and sessions[to] or nil
-  pending[id] = {to = to, cb = cb, timer = os.startTimer(o.timeout or M.TIMEOUT), auth = session}
-  -- erro daqui mesmo: sem passar pela conferencia das respostas
-  local function refuse(code) pending[id].auth = nil os.queueEvent("nexus_net", to, {v = 1, kind = "e", id = id, seq = 1, n = 1, data = "", code = code}) end
+  local p = {to = to, cb = cb}
+  pending[id] = p
+  local function arm() p.timer = os.startTimer(o.timeout or M.TIMEOUT) end
+  arm()
   local body = o.body or ""
-  if to ~= me and not online() then refuse("ENETUNREACH") return id end
-  if #body > M.MAXBODY then refuse("EMSGSIZE") return id end
-  local meta = {port = port, method = (o.method or (o.body and "POST" or "GET")):upper(), path = (path:gsub(" ", "%%20")), headers = o.headers or {}}
-  if not CHECK.q(meta) then refuse("EINVAL")
-  elseif not send(to, "q", id, meta, body, session) then refuse("ENETUNREACH") end
+  local method = (o.method or (o.body and "POST" or "GET")):upper()
+  local host = type(to) == "string" and to or nil
+  local function go(to, port, headers_)
+    -- the session belongs to the computer number: a name that changes owner gets none
+    p.to, p.auth = to, to ~= me and sessions[to] or nil
+    -- local errors skip the signature check on responses
+    local function refuse(code) p.auth = nil os.queueEvent("nexus_net", to, {v = 1, kind = "e", id = id, seq = 1, n = 1, data = "", code = code}) end
+    if to ~= me and not online() then return refuse("ENETUNREACH") end
+    if #body > M.MAXBODY then return refuse("EMSGSIZE") end
+    -- a .local name: only now is the computer known. false refuses it; headers may be filled in here
+    if o.prepare and host and o.prepare(to, headers_) == false then return refuse("EMOVED") end
+    local meta = {port = port, method = method, path = (path:gsub(" ", "%%20")), headers = headers_}
+    if not CHECK.q(meta) then refuse("EINVAL")
+    elseif not send(to, "q", id, meta, body, p.auth) then refuse("ENETUNREACH") end
+  end
+  if type(to) == "number" then
+    go(to, port, o.headers or {})
+    return id
+  end
+  local headers_ = {host = o.url:match("^%a+://([^/?#]+)")}
+  for k, v in pairs(o.headers or {}) do headers_[k] = v end
+  local used -- destino tirado do cache: se nao responder, o DNS e consultado de novo, uma vez
+  M.names().resolve(host, function(rid, registered, cached)
+    if pending[id] ~= p then return end
+    if not rid then return finish(id, "ENOTFOUND") end
+    used = cached and {rid, port or registered}
+    go(rid, port or registered, headers_)
+  end)
+  p.retry = function(err)
+    names.forget(host)
+    if not (used and (err == "ECONNREFUSED" or err == "ETIMEDOUT" and (method == "GET" or method == "HEAD"))) then return false end
+    local old = used
+    used, p.retry, p.to, p.auth = nil, nil, host, nil
+    arm()
+    names.resolve(host, function(rid, registered)
+      if pending[id] ~= p then return end
+      if not rid or rid == old[1] and (port or registered) == old[2] then return finish(id, err) end
+      go(rid, port or registered, headers_)
+    end)
+    return true
+  end
   return id
 end
 function M.cancel(id)
@@ -618,10 +691,10 @@ end
 
 ---------------------------------------------------------------- no lugar do http do CraftOS (navegador)
 -- os pedidos a enderecos do jogo viram os mesmos eventos http_success/http_failure; M.run() roda em paralelo
-local function answer(status, h, body)
+local function answer(status, h, body, from, verified)
   local named = {}
   for k, v in pairs(h) do named[(k:gsub("^%a", string.upper):gsub("%-%a", string.upper))] = v end
-  return {getResponseCode = function() return status end, getResponseHeaders = function() return named end,
+  return {getComputer = function() return from end, getVerified = function() return verified end, getResponseCode = function() return status end, getResponseHeaders = function() return named end,
     readAll = function() local s = body body = nil return s end, close = function() end}
 end
 -- os.queueEvent do CC perde as funcoes: o evento leva so um numero, e M.pull devolve a resposta guardada
@@ -641,10 +714,11 @@ function M.wrap(real)
     return real.checkURL(u)
   end
   local function ask(o, method)
-    M.request({url = o.url, method = method or o.method, headers = o.headers, body = o.body, timeout = o.timeout}, function(err, status, h, body)
+    M.request({url = o.url, method = method or o.method, headers = o.headers, body = o.body, timeout = o.timeout, prepare = o.prepare}, function(err, status, h, body, from, verified)
+      if err == "ENOTFOUND" then err = "o nome " .. tostring(M.parse(o.url)) .. " nao existe na rede do jogo" end
       if err then os.queueEvent("http_failure", o.url, err)
-      elseif status >= 400 then os.queueEvent("http_failure", o.url, "HTTP " .. status, hold(answer(status, h, body)))
-      else os.queueEvent("http_success", o.url, hold(answer(status, h, body))) end
+      elseif status >= 400 then os.queueEvent("http_failure", o.url, "HTTP " .. status, hold(answer(status, h, body, from, verified)))
+      else os.queueEvent("http_success", o.url, hold(answer(status, h, body, from, verified))) end
     end)
   end
   function W.request(a, ...)
@@ -666,6 +740,18 @@ function M.wrap(real)
     end
   end
   return W
+end
+-- aviso de disputa do nome do endereco (sem o mod), ou nada
+function M.warning(url)
+  local host = M.parse(url)
+  if type(host) == "string" then return M.names().warning(host) end
+end
+-- pagina dos sites .local no ar; precisa de M.run() em paralelo
+function M.sites()
+  local dns, got = M.names(), nil
+  dns.list(function(rows) got = rows os.queueEvent("nexus_sites") end)
+  while not got do os.pullEvent("nexus_sites") end
+  return dns.page(got)
 end
 function M.run() while true do M.event({os.pullEvent()}) end end
 

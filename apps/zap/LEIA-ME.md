@@ -4,7 +4,9 @@ Mensageiro para os jogadores do servidor: conversa direta e em grupo, não lidas
 
 ## Usar
 
-No computador do servidor (com o mod `nexus-relay` no jogo): `zap` (ou `zap porta`; padrão 80). Na primeira vez ele baixa o Node e o Zap. Nos outros, o Nexus mostra o botão "Zap" na página inicial quando há um servidor na porta 80; ou abra `http://pcID:porta`. O histórico fica em `/zap/dados/`.
+No computador do servidor (com o mod `nexus-relay` no jogo): `zap` (ou `zap porta`; padrão 80). Na primeira vez ele baixa o Node e o Zap. Nos outros, abra `zap.local` no Nexus, ou use o botão "Zap" que a página inicial mostra quando há um servidor na porta 80, ou `http://pcID:porta`. O histórico fica em `/zap/dados/`.
+
+O Zap registra o nome `zap.local` ao ligar. Se o nome já for de outro computador, ele avisa e segue por `http://pcID:porta`. Sem o mod, `zap.local` pode ser forjado por outro computador da rede.
 
 ## Entrar
 
@@ -18,6 +20,7 @@ Garante: o servidor nunca acredita no cliente. O nome vem do jogo, pelo bilhete 
 
 Não garante:
 - O vínculo fica na página (até fechar o navegador). Quem usar aquele computador com ela aberta fala em seu nome.
+- Sem o mod, quem responder por `zap.local` no seu lugar recebe o que a página guardou para esse nome, inclusive o token.
 - O bilhete prova que você estava com a tela daquele computador, não que o programa dele é honesto.
 - Quem você convencer (dando o código) entra como você.
 - O rednet não é cifrado: quem escuta lê as mensagens. Numa conexão não verificada, o número do remetente também pode ser forjado, e o token pode ser copiado. Numa verificada não há token nem como forjar, mas o primeiro carregamento, antes da aprovação, não é verificado.

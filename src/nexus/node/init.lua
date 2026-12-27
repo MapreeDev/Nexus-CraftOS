@@ -35,6 +35,8 @@ local function out(s, color)
   if c then term.setTextColor(old) end
 end
 
+function net.onwarn(message) out(message .. "\n", "yellow") end
+
 ---------------------------------------------------------------- erros e saida do programa
 local exiting, code = false, 0
 local EXIT = setmetatable({m = "exit"}, R.FATAL)
@@ -129,6 +131,7 @@ end
 local bridge -- modulo craftos, quando carregado
 local tunnels = {} -- abertos, para fechar na saida
 local players -- players.lua
+local names -- node/dns.lua
 local function listeners(o)
   local names = R.call(R.G(o, "eventNames"), o)
   for i = 0, R.G(names, "length") - 1 do
@@ -235,7 +238,7 @@ end
 
 ---------------------------------------------------------------- modulos
 local BUILTIN = {assert = true, buffer = true, console = true, events = true, fs = true, ["fs/promises"] = true, http = true,
-  https = true, os = true, path = true, process = true, querystring = true, timers = true, url = true, util = true, ws = true, craftos = true}
+  https = true, dns = true, ["dns/promises"] = true, os = true, path = true, process = true, querystring = true, timers = true, url = true, util = true, ws = true, craftos = true}
 local cache, builtins = {}, {}
 local native, requireFor, load_
 
@@ -266,6 +269,7 @@ local function builtin(name)
   if name == "console" then return R.G(GO, "console") end
   if name == "fs/promises" then return R.G(builtin("fs"), "promises") end
   if name == "https" then return R.G(builtin("http"), "https") end
+  if name == "dns/promises" then return R.G(builtin("dns"), "promises") end
   m = obj{exports = obj()}
   builtins[name] = m
   if LUA_BUILTIN[name] then R.S(m, "exports", LUA_BUILTIN[name]())
@@ -542,6 +546,11 @@ native = obj{
   encode = fn(function(s, enc) return R.bytes.pour(encode(R.TOS(s), enc)) end),
   decode = fn(function(a, enc) return decode(R.bytes.raw(a), enc) end),
   -- rede
+  dns = fn(function(...)
+    names = names or assert(loadfile(DIR .. "/node/dns.lua", nil, env))()(R, net, {obj = obj, arr = arr, hold = hold, later = later,
+      call = function(f, ...) if f then guard(R.call, f, nil, ...) drain() end end})
+    return names(...)
+  end),
   listen = fn(function(port, handler)
     local why = net.listen(port, function(req, reply) incoming(handler, req, "pc" .. req.from, reply) end)
     if why then return why end

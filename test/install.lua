@@ -166,7 +166,7 @@ ok, why = get().need("node", say)
 assert(not ok and why:find("espa") and node_files() == 0, "falhou: disco cheio no meio deixou pedacos: " .. tostring(why) .. node_files())
 for k in pairs(disk) do assert(not k:find("%.new$"), "falhou: sobrou " .. k) end
 full = nil
-assert(get().need("node", say) == true and node_files() == 26, "falhou: Node sob demanda: " .. node_files())
+assert(get().need("node", say) == true and node_files() == 28, "falhou: Node sob demanda: " .. node_files())
 assert(disk["/nexus/node/init.lua"] == get().slim(real("src/nexus/node/init.lua")), "falhou: veio sem enxugar")
 said, order = {}, {}
 assert(get().need("node", say) == true and #order == 0 and #said == 0, "falhou: baixou de novo")
