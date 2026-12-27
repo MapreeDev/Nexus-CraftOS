@@ -4,7 +4,7 @@ if jit then jit.off() end
 dofile("test/sim.lua")
 http.get = function() return nil, "sem rede" end
 http.request = function() return true end
-local WANT = {"Nexus", "Buscar ou abrir um site", "V\237deo", "Arquivos", "NexusNet", "Doom", "YouTube", "Wikip\233dia", "Minecraft Wiki", "CC: Tweaked", "Hacker News", "DuckDuckGo"}
+local WANT = {"Nexus", "Buscar ou abrir um site", "V\237deo", "Arquivos", "NexusNet", "Doom", "Rede", "YouTube", "Wikip\233dia", "Minecraft Wiki", "CC: Tweaked", "Hacker News", "DuckDuckGo"}
 local function text(m) local r = {} for y = 2, m.h - 1 do r[y - 1] = m.rows[y] and m.rows[y][1] or "" end return table.concat(r, "\n") end
 local function find(m, w) for y = 2, m.h - 1 do local x = m.rows[y] and m.rows[y][1]:find(w, 1, true) if x then return x, y end end end
 MON = nil MONS.right.w, MONS.right.h = 164, 52 PC.w, PC.h = 51, 19
@@ -56,4 +56,20 @@ steps = {
 }
 assert(loadfile("/nexus/web.lua"))()
 assert(n > #steps, "falhou: parou cedo com o Zap")
+-- the 132x48 computer: everything in view, and Rede opens the list of .local sites
+PC.w, PC.h = 132, 48
+rednet.broadcast = function() end
+os.getComputerID = function() return 1 end
+n, t = 0, os.clock()
+steps = {
+  function()
+    for i, w in ipairs(WANT) do if i > 1 then assert(find(PC, w), "failed: " .. w .. " out of view at 132x48\n" .. text(PC)) end end
+    shot(PC, "home-132x48")
+    local x, y = find(PC, "Rede")
+    Q[#Q + 1] = {"mouse_click", 1, x + 1, y} Q[#Q + 1] = {"mouse_up", 1, x + 1, y} end,
+  function() end,
+  function() assert(find(PC, "Nenhum site .local"), "failed: Rede did not open\n" .. PC.rows[1][1] .. "\n" .. text(PC)) end,
+}
+assert(loadfile("/nexus/web.lua"))()
+assert(n > #steps, "failed: stopped early at 132x48")
 print("HOME OK")

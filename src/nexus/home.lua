@@ -1,6 +1,6 @@
 -- pagina inicial. new: versao publicada maior que a instalada; zap: computador que tem um servidor Zap
 local VERSION, new, zap = ...
-local apps = {{"V\237deo", "browser:edit:play ", "abrir link"}, {"Arquivos", "browser:arquivos", "deste PC"}, {"NexusNet", "browser:nexusnet", "pasta comum"}, {"Doom", "browser:doom", "jogar"}}
+local apps = {{"V\237deo", "browser:edit:play ", "abrir link"}, {"Arquivos", "browser:arquivos", "deste PC"}, {"NexusNet", "browser:nexusnet", "pasta comum"}, {"Doom", "browser:doom", "jogar"}, {"Rede", "browser:rede", "sites .local"}}
 if zap then apps[#apps + 1] = {"Zap", "http://pc" .. zap .. "/", "mensagens"} end
 local function links(class, list)
   local out = {'<div class="' .. class .. '">'}
@@ -10,7 +10,7 @@ end
 return [[<title>Nexus</title><style>body{margin:0;background:#1c1917;color:#fafaf9}main{max-width:720px;margin:0 auto;padding:12px 16px 0}
 h1{color:#ff9233;margin:0 0 12px;font-size:28px;line-height:36px;text-align:center}a{display:block;color:#fafaf9;text-decoration:none}small{display:none;color:#a8a29e}
 .q{background:#fafaf9;color:#57534e;padding:0 16px;line-height:12px;margin-bottom:12px;border-radius:4px}.new{background:#4ade80;color:#1c1917;text-align:center;margin-bottom:12px}
-.app{display:grid;grid-template-columns:repeat(]] .. (zap and 3 or 2) .. [[,1fr);gap:12px 16px;margin-bottom:12px}.app a{background:#44403c;border-left:8px solid #ff9233;padding:0 8px}
+.app{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 16px;margin-bottom:12px}.app a{background:#44403c;border-left:8px solid #ff9233;padding:0 8px}
 h2{color:#a8a29e;font-size:12px;line-height:12px;margin:0;font-weight:400}.web{display:grid;grid-template-columns:repeat(3,1fr);gap:0 16px}.web a{color:#ffb67a}
 p{color:#78716c;margin:12px 0 0}@media(min-width:900px){small{display:block}main{padding-top:72px}h1{font-size:48px;line-height:60px;margin-bottom:24px}.q{padding:12px 16px;margin-bottom:36px}
 .app{margin-bottom:36px;grid-template-columns:repeat(]] .. #apps .. [[,1fr)}.app a{padding:12px 16px}h2{margin-bottom:12px}.web{gap:12px 16px}}</style><main>]]
