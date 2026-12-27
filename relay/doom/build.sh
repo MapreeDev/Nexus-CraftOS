@@ -19,7 +19,7 @@ sdk=build/sdk
 [ -x $sdk/bin/clang ] || { mkdir -p $sdk && tar xzf "$(file sdk)" -C $sdk --strip-components=1; }
 
 # o codigo do Doom, sem o que e de outras plataformas, mais a adaptacao de c/
-src=build/out/src/c
+src=build/out/c
 mkdir -p $src build/out/jar build/out/all
 tar xzf "$(file source)" -C build/out
 cp build/out/doomgeneric-*/doomgeneric/*.[ch] $src/
@@ -46,8 +46,13 @@ cp LICENSE NOTICE build/out/jar/META-INF/
 printf 'Implementation-Version: %s\n' "$version" > build/out/manifest
 jar --create --file build/nexus-doom.jar --main-class dev.mapree.nexusrelay.WasmDoom --manifest build/out/manifest -C build/out/jar .
 
-# fontes de tudo o que e GPL no jar, e como gerar
-cp $java build/out/src/
-cp build.sh deps.txt LICENSE NOTICE build/out/src/
-jar --create --file build/nexus-doom-sources.jar --no-manifest -C build/out/src .
+# fontes: a mesma arvore do repositorio, com o codigo do Doom na versao usada; "sh relay/doom/build.sh" gera o jar
+tree=build/out/sources
+mkdir -p $tree/relay/doom/build/deps
+cp -r build.sh deps.txt LICENSE NOTICE c java $tree/relay/doom/
+cp "$(file source)" $tree/relay/doom/build/deps/
+for f in $java; do
+  case $f in ../*) to=$tree/relay/${f#../}; mkdir -p "$(dirname "$to")"; cp "$f" "$to" ;; esac
+done
+jar --create --file build/nexus-doom-sources.jar --no-manifest -C $tree .
 ls -l build/nexus-doom.jar build/nexus-doom-sources.jar
