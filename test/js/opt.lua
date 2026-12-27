@@ -15,6 +15,8 @@ for i = 1, 6 do
   local ok, err = R.run(read(name .. ".js"), "fuzz" .. i .. ".js")
   if not ok then out[#out + 1] = "!! " .. tostring(err) end
   local got, want = table.concat(out, "\n") .. "\n", read(name .. ".out")
+  -- o Cobalt (o Lua do jogo) guarda numero inteiro como inteiro: -0 nao existe la
+  if 1 / (-1 / (1 / 0)) > 0 then want = want:gsub("%-0%f[^%d%.]", "0") end
   if got ~= want then
     local a, b = got:gmatch("[^\n]*"), want:gmatch("[^\n]*")
     local n = 0
@@ -58,5 +60,14 @@ for _, op in ipairs{"SUB", "MUL", "DIV", "MOD", "ADD", "LT", "GT", "LE", "GE", "
 end
 local arr = R.ARR({[0] = 1, 2, length = 2})
 check(calls(R.G, arr, 1) == 1 and calls(R.S, arr, 1, 5) == 1 and R.G(arr, 1) == 5, "indice de array passa por varias funcoes")
+
+-- os atalhos de Math e de texto valem so enquanto ninguem trocou o embutido
+local function value(src) local ok, v = engine().run(src, "t") return ok and v or "!! " .. tostring(v) end
+check(value("Math.floor = () => 'x'; (function () { let a = 1.5; return Math.floor(a) })()") == "x", "Math.floor trocado foi ignorado")
+check(value("var M = Math; (function () { let a = 4; Math = { sqrt: () => 'y' }; var r = Math.sqrt(a); Math = M; return r + Math.sqrt(a) })()") == "y2", "Math trocado foi ignorado")
+check(value("(function () { let a = -1.5; return [Math.floor(a), Math.ceil(a), Math.abs(a), Math.sqrt(a), Math.floor(1 / 0)].join() })()") == "-2,-1,1.5,NaN,Infinity", "Math embutido")
+check(calls(R.P("abc", "charCodeAt")[true], "abc", 1) == 1, "charCodeAt passa por varias funcoes")
+check(value("['abc'.charCodeAt(), 'abc'.charCodeAt(1.5), 'abc'.charCodeAt('2'), 'abc'.charCodeAt(-1), 'abc'.charCodeAt(9)].join()") == "97,98,99,NaN,NaN", "charCodeAt")
+check(value("String.prototype.charCodeAt.call(123, 0)") == 49, "charCodeAt com this numero")
 
 print(failed == 0 and "OPT OK" or "OPT falhas: " .. failed)

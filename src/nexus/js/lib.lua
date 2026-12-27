@@ -963,9 +963,12 @@ end
 def(StringProto, "toString", 0, function(this) return thisPrim(this, "string", "String") end)
 def(StringProto, "valueOf", 0, function(this) return thisPrim(this, "string", "String") end)
 smethod("charAt", 1, function(s, i) i = toInt(i, 0) return i >= 0 and sub(s, i + 1, i + 1) or "" end)
-smethod("charCodeAt", 1, function(s, i)
-  i = toInt(i, 0)
-  return i >= 0 and i < #s and byte(s, i + 1) or NAN
+-- quente em lacos de texto: sem o embrulho do smethod
+def(StringProto, "charCodeAt", 1, function(s, i)
+  if type(s) ~= "string" then s = str(s) end
+  if type(i) ~= "number" or i % 1 ~= 0 then i = toInt(i, 0) end
+  if i >= 0 and i < #s then return byte(s, i + 1) end
+  return NAN
 end)
 smethod("codePointAt", 1, function(s, i)
   i = toInt(i, 0)
