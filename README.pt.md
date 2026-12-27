@@ -174,4 +174,8 @@ Para ligar o JavaScript de novo: `set nexus.js true`.
 
 ## Para quem programa
 
-Veja [CONTRIBUTING.md](CONTRIBUTING.md) (em inglês). O jar do relay é distribuído sob GPL-3.0-or-later ([relay/LICENSE](relay/LICENSE)).
+Veja [CONTRIBUTING.md](CONTRIBUTING.md) (em inglês).
+
+## Licença
+
+O Nexus usa a licença AGPL-3.0-or-later ([LICENSE](LICENSE)). O código em `relay/`, incluindo o Doom, usa a GPL-3.0-or-later ([relay/LICENSE](relay/LICENSE)), porque depende de componentes GPL.

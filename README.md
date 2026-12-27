@@ -174,4 +174,8 @@ To turn JavaScript on again: `set nexus.js true`.
 
 ## For programmers
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The relay jar is distributed under GPL-3.0-or-later ([relay/LICENSE](relay/LICENSE)).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Nexus is licensed under AGPL-3.0-or-later ([LICENSE](LICENSE)). The code in `relay/`, including Doom, is licensed under GPL-3.0-or-later ([relay/LICENSE](relay/LICENSE)), because it uses GPL components.
