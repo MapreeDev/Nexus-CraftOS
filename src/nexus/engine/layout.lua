@@ -150,6 +150,14 @@ local function typed(d)
     a = tf:match("translateY(%b())") if a then s.ty = V.len(trim(a:sub(2, -2)), fs) end
   end
   if (s.tx or s.ty) and pos == "static" then s.pos = "relative" s.left, s.right, s.top, s.bottom = nil, nil, nil, nil end
+  local sc = d.scale
+  if sc and sc ~= "none" then
+    local base = tonumber(sc:match("^tan%(%s*atan2%(%s*100cqw%s*,%s*([%d%.]+)px%s*%)%s*%)$"))
+    s.sc = base and base > 0 and function(w) return w / base end or sc:match("^[%d%.]+%%$") and tonumber(sc:sub(1, -2)) / 100 or tonumber(sc)
+    local o = {}
+    for i, t in ipairs(split(d["transform-origin"] or "50% 50%", " ")) do o[i] = ({left = 0, top = 0, center = 0.5, right = 1, bottom = 1})[t] or (tonumber(t:match("^([%d%.]+)%%$")) or t == "0" and 0 or 50) / 100 end
+    s.so = {o[1] or 0.5, o[2] or 0.5}
+  end
   local ar = d["aspect-ratio"]
   if ar then
     local a, b = ar:match("([%d%.]+)%s*/%s*([%d%.]+)")
@@ -1699,7 +1707,25 @@ function M.scale() CW, CH = V.cw, V.ch end
 function M.run(rb, w, tk)
   tick = tk or tick
   rb.cache = nil
-  return layout(rb, w, w, nil, V.vh)
+  local fr = layout(rb, w, w, nil, V.vh)
+  -- scale: so em quadro sem texto, porque a letra do jogo nao encolhe
+  local function words(f) if f.runs[1] or f.b.ctl then return true end for _, k in ipairs(f.kids) do if words(k.f) then return true end end return false end
+  local function shrink(f, q) f.w, f.h = f.w * q, f.h * q for _, k in ipairs(f.kids) do k.x, k.y = k.x * q, k.y * q shrink(k.f, q) end end
+  local function walk(f)
+    for _, k in ipairs(f.kids) do
+      local g = k.f
+      local sc = g.b.s.sc
+      if sc and not g.scaled and not words(g) then
+        local q, o = type(sc) == "function" and sc(f.w) or sc, g.b.s.so
+        g.scaled = true
+        k.x, k.y = k.x + g.w * (1 - q) * o[1], k.y + g.h * (1 - q) * o[2]
+        shrink(g, q)
+      end
+      walk(g)
+    end
+  end
+  walk(fr)
+  return fr
 end
 return M
 end

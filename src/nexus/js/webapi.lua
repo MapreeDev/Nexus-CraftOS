@@ -607,23 +607,40 @@ g.__protos.Document.createNodeIterator = function(root, show, filter){
   return {root: root, get referenceNode(){ return ref }, detach: function(){},
     nextNode: function(){ var n = ahead ? ref : x.after(ref, false); ahead = false; while (n) { ref = n; if (x.test(n) === 1) return n; n = x.after(n, false) } return null },
     previousNode: function(){ var n = ahead ? x.before(ref) : ref; ahead = true; while (n) { ref = n; if (x.test(n) === 1) return n; n = x.before(n) } return null }} };
-// observadores de tela: nao ha aviso de rolagem, entao cada alvo e dado como visivel e medido uma vez
-function observer(entry){
+// observadores de tela: olham quando a pagina e refeita ou rola (D.view)
+var live = [];
+function observer(measure, entry){
   return function(cb, options){
     if (typeof cb !== "function") throw new TypeError("callback is not a function");
-    var self = this, targets = [], queue = [];
-    function flush(){ if (!queue.length) return; var q = queue; queue = []; cb.call(self, q, self) }
-    this.root = options && options.root || null; this.rootMargin = options && options.rootMargin || "0px"; this.thresholds = [].concat(options && options.threshold || 0);
-    this.observe = function(el){ if (targets.indexOf(el) >= 0) return; targets.push(el);
-      setTimeout(function(){ if (targets.indexOf(el) < 0) return; queue.push(entry(el, el.getBoundingClientRect())); flush() }, 0) };
-    this.unobserve = function(el){ targets = targets.filter(function(x){ return x !== el }) };
-    this.disconnect = function(){ targets = []; queue = [] };
+    var self = this, targets = [], last = [], queue = [];
+    this.root = options && options.root || null; this.rootMargin = options && options.rootMargin || "0px";
+    this.thresholds = [].concat(options && options.threshold !== undefined ? options.threshold : 0);
+    function look(){
+      for (var i = 0; i < targets.length; i++) { var m = measure(targets[i], self); if (m.key !== last[i]) { last[i] = m.key; queue.push(entry(targets[i], m)) } }
+      if (queue.length) { var q = queue; queue = []; cb.call(self, q, self) } }
+    function drop(){ if (!targets.length) live = live.filter(function(f){ return f !== look }) }
+    this.observe = function(el){ if (targets.indexOf(el) >= 0) return; if (!targets.length) live.push(look); targets.push(el); last.push(null); setTimeout(look, 0) };
+    this.unobserve = function(el){ var i = targets.indexOf(el); if (i >= 0) { targets.splice(i, 1); last.splice(i, 1); drop() } };
+    this.disconnect = function(){ targets = []; last = []; queue = []; drop() };
     this.takeRecords = function(){ var q = queue; queue = []; return q } } }
-g.IntersectionObserver = observer(function(el, r){ return {target: el, isIntersecting: true, intersectionRatio: 1, boundingClientRect: r, intersectionRect: r, rootBounds: null, time: performance.now()} });
-g.ResizeObserver = observer(function(el, r){ var box = [{inlineSize: r.width, blockSize: r.height}];
+g.__view = function(){ live.slice().forEach(function(f){ f() }) };
+function px(v){ return parseFloat(v) * (/%$/.test(v) ? innerHeight / 100 : 1) || 0 }
+g.IntersectionObserver = observer(function(el, o){
+  var m = o.rootMargin.trim().split(/\s+/), r = g.__sight(el, px(m[0]), px(m.length > 2 ? m[2] : m[0]));
+  return {ratio: r, key: r < 0 ? -1 : o.thresholds.filter(function(t){ return r >= t }).length}
+}, function(el, m){
+  var r = el.getBoundingClientRect();
+  return {target: el, isIntersecting: m.key > 0, intersectionRatio: Math.max(0, m.ratio), boundingClientRect: r, intersectionRect: r, rootBounds: null, time: performance.now()} });
+g.ResizeObserver = observer(function(el){ var r = el.getBoundingClientRect(); return {r: r, key: r.width + "x" + r.height} }, function(el, m){
+  var r = m.r, box = [{inlineSize: r.width, blockSize: r.height}];
   return {target: el, contentRect: {x: 0, y: 0, top: 0, left: 0, width: r.width, height: r.height, right: r.width, bottom: r.height}, borderBoxSize: box, contentBoxSize: box, devicePixelContentBoxSize: box} });
 })(window)
 ]==]
+hidden(global, "__sight", FN(function(_, el, up, down) return D.sight and D.sight(node(el), up, down) or -1 end, "sight", 3))
 local ok, err = R.run(init, "webapi")
+D.view = function(moved)
+  if moved then D.scrolled() end
+  call(G(global, "__view"), nil)
+end
 if not ok then R.log("error", err) end
 end

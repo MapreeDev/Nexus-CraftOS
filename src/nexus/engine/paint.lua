@@ -331,6 +331,11 @@ function M.paint(root, cols, T0, T1, getimg)
   local TOP, BOT, LEFT, RIGHT = {1, 2}, {16, 32}, {1, 4, 16}, {2, 8, 32}
   local function edge(x, y, set, col, clip, op, w)
     if x < 1 or x > cols or y < T0 or y > T1 or x <= clip[1] or x > clip[3] or y <= clip[2] or y > clip[4] or ch[y][x] ~= " " then return end
+    local dots = sub[y][x]
+    if dots then -- em cima de foto: pinta os pontos dela
+      for _, q in ipairs(set) do local _, i = math.frexp(q) dots[i] = mix(col, col[4] * op, dots[i]) end
+      return
+    end
     local v = bits[y][x] or 0
     for _, q in ipairs(set) do if floor(v / q) % 2 == 0 then v = v + q end end
     local c = mix(col, col[4] * op, bg[y][x])
@@ -340,11 +345,12 @@ function M.paint(root, cols, T0, T1, getimg)
   -- canto arredondado: tira os pontos de fora, que ficam com a cor de baixo
   local TRIM = {{1, 7}, {2, 11}, {16, 52}, {32, 56}}
   local function roundBox(x1, y1, x2, y2, clip, size, paintBox)
-    local cs, keep = {{x1 + 1, y1 + 1}, {x2, y1 + 1}, {x1 + 1, y2}, {x2, y2}}, {}
+    local cs, keep, photo = {{x1 + 1, y1 + 1}, {x2, y1 + 1}, {x1 + 1, y2}, {x2, y2}}, {}, {}
     for i, p in ipairs(cs) do
       local x, y = p[1], p[2]
-      if x >= 1 and x <= cols and y >= T0 and y <= T1 and x > clip[1] and x <= clip[3] and y > clip[2] and y <= clip[4] and not sub[y][x] then
-        keep[i] = bg[y][x]
+      if x >= 1 and x <= cols and y >= T0 and y <= T1 and x > clip[1] and x <= clip[3] and y > clip[2] and y <= clip[4] then
+        local q = sub[y][x]
+        if q then photo[i] = {q[1], q[2], q[3], q[4], q[5], q[6]} else keep[i] = bg[y][x] end
       end
     end
     paintBox()
@@ -356,6 +362,14 @@ function M.paint(root, cols, T0, T1, getimg)
         local d = done[k] or {x, y, under, bg[y][x], 63}
         done[k] = d
         d[5] = d[5] - TRIM[i][size]
+      end
+    end
+    for i, old in pairs(photo) do -- sobre foto: devolve os pontos de fora do canto
+      local x, y = cs[i][1], cs[i][2]
+      if ch[y][x] == " " then
+        local b, q = bg[y][x], sub[y][x]
+        if not q then q = {b, b, b, b, b, b} sub[y][x] = q end
+        for k = 1, 6 do if floor(TRIM[i][size] / 2 ^ (k - 1)) % 2 == 1 then q[k] = old[k] end end
       end
     end
     for _, d in pairs(done) do

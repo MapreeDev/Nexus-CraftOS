@@ -570,17 +570,47 @@ local function hasScript(n)
   return false
 end
 -- caixa do no na ultima montagem (pixels)
-local function rect(n)
-  local pg = views[1] and views[1].page
-  local function find(fr, x, y)
+-- no -> {x, y, largura, altura} em px, uma vez por montagem da pagina
+local function boxes(pg)
+  if pg.at then return pg.at end
+  local at = {}
+  local function walk(fr, x, y)
+    for _, q in ipairs(fr.runs or {}) do -- elemento em linha: so o texto dele tem lugar
+      local n = q.b.by
+      if n and n.tag and not at[n] then at[n] = {x + q.x, y + q.y, #q.t * 8, 12} end
+    end
     for _, k in ipairs(fr.kids) do
-      if k.f.b.n == n then return x + k.x, y + k.y, k.f.w or 0, k.f.h or 0 end
-      local a, b, c, d = find(k.f, x + k.x, y + k.y)
-      if a then return a, b, c, d end
+      local n = k.f.b.n
+      if n and not at[n] then at[n] = {x + k.x, y + k.y, k.f.w or 0, k.f.h or 0} end
+      walk(k.f, x + k.x, y + k.y)
     end
   end
-  if pg then local x, y, w, h = find(pg.fr, 0, 0) if x then return x, y, w, h end end
+  walk(pg.fr, 0, 0)
+  pg.at = at
+  return at
+end
+local function boxOf(at, n)
+  if at[n] then return at[n] end
+  for _, c in ipairs(n.children or {}) do local b = c.tag and boxOf(at, c) if b then return b end end
+end
+local function rect(n)
+  local pg = views[1] and views[1].page
+  local b = pg and boxOf(boxes(pg), n)
+  if b then return b[1], b[2], b[3], b[4] end
   return 0, 0, 0, 0
+end
+-- quanto do no aparece em alguma tela, de 0 a 1 (nil = nada); up e down: folga em px
+local function sight(n, up, down)
+  local best
+  for _, v in ipairs(views) do
+    local b = v.page and boxOf(boxes(v.page), n)
+    if b then
+      local top, high = v.scroll * 12 / v.page.zoom, (v.h - 2) * 12 / v.page.zoom
+      local a, z = max(b[2], top - up), min(b[2] + b[4], top + high + down)
+      if z >= a then best = max(best or 0, b[4] > 0 and (z - a) / b[4] or 1) end
+    end
+  end
+  return best
 end
 -- elemento desenhado no ponto (px, py) em letras da pagina
 local function nodeAt(pg, px, py)
@@ -730,7 +760,7 @@ local function boot(s)
       history = function(d) s.tasks[#s.tasks + 1] = function() nav.go(d) end os.queueEvent("web_js") end,
       scroll = function(n, y) nav.jump(n, y) end,
       scrollPos = function() local v = views[1] return v.page and floor(v.scroll * 12 / v.page.zoom) or 0 end,
-      http = request, status = setStatus, rect = rect,
+      http = request, status = setStatus, rect = rect, sight = sight,
       size = function()
         local v = views[1]
         E.viewport(v.w, max(3, v.h - 2), v.zoom / 100)
@@ -829,8 +859,15 @@ local function scripter()
               drawBars()
             end)
             if not ok then jslog("error", err) end
+            s.look = true
           end
         end
+      end
+      -- a tela rolou ou foi refeita: evento scroll e observadores de visibilidade
+      if s == js and s.D and s.D.view and (s.look or s.scrolled) then
+        local moved = s.scrolled
+        s.look, s.scrolled = false, false
+        guard(function() s.D.view(moved) s.R.jobs() end)
       end
       if s == js then
         if #s.tasks > 0 and not waiting then os.queueEvent("web_js")
@@ -977,7 +1014,10 @@ local function scroll(v, d)
     if o.page then
       local n = o.page == pg and to or floor(frac * max(0, o.page.h - o.h + 2) + 0.5)
       n = max(0, min(n, o.page.h - o.h + 2))
-      if n ~= o.scroll then o.scroll = n pcall(body, o) pcall(chrome, o) end
+      if n ~= o.scroll then
+        o.scroll = n pcall(body, o) pcall(chrome, o)
+        if js and not js.scrolled then js.scrolled = true os.queueEvent("web_js") end
+      end
     end
   end
 end
@@ -1068,6 +1108,7 @@ function nav.jump(n, y)
     if to then
       v.scroll = max(0, min(pg.h - v.h + 2, floor(to * pg.zoom / 12 + 0.01)))
       pcall(body, v) pcall(chrome, v)
+      if js and not js.scrolled then js.scrolled = true os.queueEvent("web_js") end
     end
   end
 end

@@ -16,7 +16,7 @@ flex flex-direction flex-wrap flex-flow flex-grow flex-shrink flex-basis justify
 justify-items justify-self place-items place-content place-self order gap row-gap column-gap grid-gap grid-template-columns grid-template
 grid-column grid-column-start grid-column-end grid-row grid-row-start grid-row-end grid-auto-flow overflow overflow-x overflow-y
 visibility opacity z-index top right bottom left inset inset-inline inset-block inset-inline-start inset-inline-end inset-block-start
-inset-block-end transform translate aspect-ratio box-sizing vertical-align inline-size block-size max-inline-size min-inline-size
+inset-block-end transform translate scale transform-origin aspect-ratio box-sizing vertical-align inline-size block-size max-inline-size min-inline-size
 all content container container-type direction column-count column-width columns grid-template-rows grid-auto-rows grid-template-areas grid-area table-layout border-spacing border-collapse border-radius mask mask-image -webkit-mask -webkit-mask-image clip object-fit clip-path -webkit-line-clamp -ee-clearfix]])
 local INHERIT = {"direction", "border-collapse", "border-spacing", "color", "visibility", "white-space", "text-align", "text-transform", "list-style-type"}
 local ALIAS = {["inline-size"] = "width", ["block-size"] = "height", ["max-inline-size"] = "max-width", ["min-inline-size"] = "min-width",

@@ -724,6 +724,10 @@ function D.pop(u, state, hash)
   dispatch(WIN, makeEvent("popstate", {state = state}))
   if hash then dispatch(WIN, makeEvent("hashchange", {})) end
 end
+function D.scrolled()
+  dispatch(root, makeEvent("scroll", {bubbles = true}))
+end
+D.sight = o.sight
 function D.loaded()
   D.ready = "interactive"
   D.fire(root, "DOMContentLoaded")

@@ -25,6 +25,37 @@ for y = 1, 9 do if s.text[y]:sub(6, 14):find("^[\128-\159]+$") then rows = rows 
 assert(rows >= 2, "falhou: faltam as linhas da grade: " .. rows)
 local _, bars = s.text[3]:gsub("[\128-\159]", "")
 assert(bars >= 3, "falhou: faltam as colunas da grade: " .. bars)
+-- botao redondo de menu sobre foto pontilhada: os tres riscos e os cantos aparecem (home da neotrip)
+do
+  local p = E.parse{html = [[<style>body{margin:0}.c{position:relative;width:160px;height:96px}img{position:absolute;inset:0;width:160px;height:96px}
+    .m{position:absolute;top:24px;left:48px;width:40px;height:39px;border-radius:99px;background:rgba(255,255,255,.15)}
+    .m span{position:absolute;left:11.5px;width:16px;height:1.5px;background:#fff}</style>
+    <div class=c><img src=a.jpg><div class=m><span style="top:13.25px"></span><span style="top:18.75px"></span><span style="top:24.25px"></span></div></div>]],
+    entities = function(s) return s end, load = function() return {} end}
+  local pg = E.render(p, {cols = 20, rows = 8})
+  local s = E.strip(pg, 1, 8, function(_, _, _, tw, th)
+    local px = {}
+    for i = 1, tw * th do px[i] = i % 2 == 0 and 0x283C70 or 0x304880 end
+    return {w = tw, h = th, px = px, nw = tw, nh = th}
+  end)
+  local white, corner = 0, {}
+  for y = 1, 8 do for x = 1, 20 do
+    local c, f, b = s.text[y]:byte(x), tonumber(s.fg[y]:sub(x, x), 16), tonumber(s.bg[y]:sub(x, x), 16)
+    if c >= 128 and c < 160 then
+      for _, k in ipairs{f, b} do local v = s.pal[k + 1] if v and v >= 0xD0D0D0 then white = white + 1 end end
+    end
+  end end
+  assert(white >= 4, "falhou: icone de menu sumiu sobre a foto: " .. white)
+  assert(s.text[3]:byte(7) >= 128, "falhou: botao redondo ficou quadrado sobre a foto")
+end
+-- scale encolhe um quadro so de imagens (o aviao da neotrip), com o valor do script ou o calculado pelo CSS
+for _, k in ipairs{"0.5", "var(--fit, tan(atan2(100cqw, 320px)))", "50%"} do
+  local got
+  local p = E.parse{html = "<style>body{margin:0}.c{position:relative;width:160px;height:96px}.q{position:absolute;top:0;left:0;width:320px;height:192px;transform-origin:0 0;scale:" .. k
+    .. "}.q img{position:absolute;left:80px;top:48px;width:160px;height:96px}</style><div class=c><div class=q><img src=a.png></div></div>", entities = function(s) return s end, load = function() return {} end}
+  E.strip(E.render(p, {cols = 40, rows = 12}), 1, 12, function(_, w, h) got = w .. "x" .. h end)
+  assert(got == "80x48", "falhou: scale " .. k .. ": " .. tostring(got))
+end
 -- espaco duro num titulo nao derruba a letra grande
 s = run("h1{font-size:40px;margin:0}", "<h1>ab\160cd</h1>", 40, 5)
 assert(not table.concat(s.text):find("ab", 1, true), "falhou: titulo com espaco duro saiu em letra pequena")
