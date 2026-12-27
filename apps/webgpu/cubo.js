@@ -1,4 +1,4 @@
-// texturedCube de webgpu/webgpu-samples (BSD-3, (c) WebGPU Samples Contributors), sem TypeScript nem wgpu-matrix
+// texturedCube from webgpu/webgpu-samples (BSD-3, (c) WebGPU Samples Contributors), without TypeScript or wgpu-matrix
 ;(async () => {
   const g = await inicio()
   if (!g) return

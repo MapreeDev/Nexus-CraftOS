@@ -1,4 +1,4 @@
-// helloTriangle de webgpu/webgpu-samples (BSD-3, (c) WebGPU Samples Contributors), sem TypeScript
+// helloTriangle from webgpu/webgpu-samples (BSD-3, (c) WebGPU Samples Contributors), without TypeScript
 ;(async () => {
   const g = await inicio()
   if (!g) return

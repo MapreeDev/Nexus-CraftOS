@@ -1,10 +1,10 @@
-// O comum das demos: placa, canvas e as matrizes (coluna a coluna, como o WGSL le)
+// Shared code for the demos: GPU, canvas and matrices (column by column, as WGSL reads them)
 async function inicio() {
   const status = document.getElementById('status')
   const adapter = navigator.gpu && await navigator.gpu.requestAdapter()
-  if (!adapter) { status.textContent = 'Sem WebGPU: ligue a placa no relay (gpu.enabled ou gpu.url).'; return }
+  if (!adapter) { status.textContent = 'No WebGPU: turn on the GPU in the relay (gpu.enabled or gpu.url).'; return }
   const device = await adapter.requestDevice()
-  device.lost.then(info => { status.textContent = 'A placa parou: ' + info.message })
+  device.lost.then(info => { status.textContent = 'The GPU stopped: ' + info.message })
   const canvas = document.querySelector('canvas')
   const context = canvas.getContext('webgpu')
   const format = navigator.gpu.getPreferredCanvasFormat()
@@ -31,7 +31,7 @@ function multiply(a, b) {
 const translation = (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1])
 function rotationX(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]) }
 function rotationY(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]) }
-// cubo de lado 2: 36 vertices de posicao (xyz), normal (xyz) e uv
+// cube of side 2: 36 vertices of position (xyz), normal (xyz) and uv
 function cubo() {
   const out = []
   const faces = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]

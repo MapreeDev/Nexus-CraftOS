@@ -1,4 +1,4 @@
-// Nave: desvie dos blocos. Setas ou A/D (segure), toque de um lado ou do outro; espaço recomeça.
+// Ship: dodge the blocks. Arrow keys or A/D (hold), tap one side or the other; space restarts.
 ;(async () => {
   const g = await inicio()
   if (!g) return
@@ -93,8 +93,8 @@ struct V { @builtin(position) p : vec4f, @location(0) color : vec3f }
     if (!over) step(dt)
     draw()
     const points = Math.floor(distance / 10) * 10
-    const text = over ? 'Bateu! ' + points + ' pontos (recorde ' + (best = Math.max(best, points)) + '). Espaço ou toque recomeça.'
-      : 'Pontos: ' + (points - points % 50)
+    const text = over ? 'Crashed! ' + points + ' points (best ' + (best = Math.max(best, points)) + '). Space or tap to restart.'
+      : 'Points: ' + (points - points % 50)
     if (text !== shown) status.textContent = shown = text
     requestAnimationFrame(frame)
   }

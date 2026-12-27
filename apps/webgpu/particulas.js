@@ -1,5 +1,5 @@
-// computeBoids de webgpu/webgpu-samples (BSD-3, (c) WebGPU Samples Contributors), sem TypeScript nem dat.gui;
-// menos partículas e maiores, que a tela é de letras
+// computeBoids from webgpu/webgpu-samples (BSD-3, (c) WebGPU Samples Contributors), without TypeScript or dat.gui;
+// fewer and bigger particles, since the screen is made of letters
 ;(async () => {
   const g = await inicio()
   if (!g) return
