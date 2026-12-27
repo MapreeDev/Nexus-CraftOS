@@ -438,7 +438,7 @@ function M.paint(root, cols, T0, T1, getimg)
   -- dy = from the top of the bar to where it is drawn
   local function stack(f)
     local list, dh = {}, CH / 3
-    for _, k in ipairs(f.kids) do if isBar(k.f) then list[#list + 1] = k end end
+    for _, k in ipairs(f.kids) do if isBar(k.f) then k.f.dy, list[#list + 1] = nil, k end end
     table.sort(list, function(a, b) if a.x ~= b.x then return a.x < b.x end return a.y < b.y end)
     local i = 1
     while i <= #list do
@@ -447,13 +447,13 @@ function M.paint(root, cols, T0, T1, getimg)
       local n, z = j - i, list[j]
       local pitch = n > 0 and max(2, rnd((z.y - a.y) / n / dh)) * dh or 0
       local top = (a.y + z.y + z.f.h) / 2 - n * pitch / 2
-      for q = i, j do list[q].f.dy = top + (q - i) * pitch - list[q].y end
+      for q = i, n > 0 and j or 0 do list[q].f.dy = top + (q - i) * pitch - list[q].y end -- a lone bar stays a line of the letter
       i = j + 1
     end
   end
   local function bar(f, x, y, col, clip, op)
     local dw, n = CW / 2, odd(f.w, CW / 2)
-    local c0, r = floor((x + f.w / 2) / dw) - (n - 1) / 2, floor((y + (f.dy or f.h / 2)) / (CH / 3))
+    local c0, r = floor((x + f.w / 2) / dw) - (n - 1) / 2, floor((y + f.dy) / (CH / 3))
     for c = c0, c0 + n - 1 do edge(floor(c / 2) + 1, floor(r / 3) + 1, {2 ^ (c % 2 + r % 3 * 2)}, col, clip, op) end
   end
   local function textless(f)
@@ -523,7 +523,7 @@ function M.paint(root, cols, T0, T1, getimg)
         if s.grad then fill(x1, y1, x2, y2, clip, gradient(s.grad, x1, y1, x2 - x1, y2 - y1, op), s.grad.stops[1][1][4] > 0.5) end
       end
       local rad = s.radius and (type(s.radius) == "function" and s.radius(min(f.w, f.h)) or s.radius) or 0
-      if isBar(f) then bar(f, x, y, s.bg, clip, op)
+      if f.dy and isBar(f) then bar(f, x, y, s.bg, clip, op)
       elseif s.bg and rad >= min(f.w, f.h) * 0.45 and math.abs(f.w - f.h) <= 2 and f.h * Z >= 20 and f.w * Z <= 48 and textless(f) then
         disc(x, y, f.w, f.h, s.bg, clip, op)
       elseif rad * Z >= 6 and (s.bg or s.grad) and x2 - x1 >= 2 and y2 - y1 >= 2 then
