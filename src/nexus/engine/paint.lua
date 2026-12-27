@@ -687,12 +687,18 @@ function M.quantize(pg, va, vb)
       if i > fixed and q[1] > 0 then pal[i] = q[5] > q[1] * 0.35 and q[6] or floor(q[2] / q[1]) * 65536 + floor(q[3] / q[1]) * 256 + floor(q[4] / q[1]) end
     end
   end
-  local memo = {}
+  local memo, PR, PG, PU = {}, {}, {}, {}
+  for i = 1, #pal do local v = pal[i] PR[i], PG[i], PU[i] = floor(v / 65536), floor(v / 256) % 256, v % 256 end
   local function near(c)
     local v = memo[c]
     if v then return v end
-    local bd
-    for i = 1, #pal do local d = dist(c, pal[i]) if not bd or d < bd then v, bd = i, d end end
+    -- dist() sem chamada: foto tem dezenas de milhares de cores diferentes
+    local r, g, u, bd = floor(c / 65536), floor(c / 256) % 256, c % 256, nil
+    for i = 1, #pal do
+      local x, y, z = r - PR[i], g - PG[i], u - PU[i]
+      local d = 3 * x * x + 6 * y * y + z * z
+      if not bd or d < bd then v, bd = i, d end
+    end
     memo[c] = v
     return v
   end
@@ -714,6 +720,10 @@ function M.quantize(pg, va, vb)
     return v
   end
   local T, F, B = {}, {}, {}
+  -- reaproveitadas a cada letra de foto: criar tabelas aqui era o maior custo
+  local N, K, R, G, U, E = {}, {}, {}, {}, {}, {{}, {}, {}, {}}
+  local C, BIT = {}, {1, 2, 4, 8, 16, 32}
+  for i = 1, 16 do C[i] = 0 end
   for y = pg.a, pg.b do
     local f, b, c, S = pg.fg[y], pg.bg[y], pg.ch[y], pg.sub[y]
     local ft, bt = {}, {}
@@ -726,20 +736,25 @@ function M.quantize(pg, va, vb)
         if n1 == n2 and n1 == n3 and n1 == n4 and n1 == n5 and n1 == n6 then fi, bi = n1, n1
         else
           -- entre as 4 cores mais presentes, o par que erra menos nos 6 pontos
-          local N = {n1, n2, n3, n4, n5, n6}
-          local C, K = {}, {}
+          N[1], N[2], N[3], N[4], N[5], N[6] = n1, n2, n3, n4, n5, n6
+          local m = 0
           for i = 1, 6 do
             local n = N[i]
-            if not C[n] then C[n] = 0 K[#K + 1] = n end
+            if C[n] == 0 then m = m + 1 K[m] = n end
             C[n] = C[n] + 1
           end
-          table.sort(K, function(a, b) if C[a] ~= C[b] then return C[a] > C[b] end return a < b end)
-          local m = min(#K, 4)
-          local E = {}
+          for i = 2, m do -- mais presente primeiro; empate: menor indice
+            local k, j = K[i], i - 1
+            while j > 0 and (C[K[j]] < C[k] or C[K[j]] == C[k] and K[j] > k) do K[j + 1] = K[j] j = j - 1 end
+            K[j + 1] = k
+          end
+          for i = 1, m do C[K[i]] = 0 end
+          m = min(m, 4)
+          for i = 1, 6 do local v = q[i] R[i], G[i], U[i] = floor(v / 65536), floor(v / 256) % 256, v % 256 end
           for k = 1, m do
-            local e, p = {}, pal[K[k]]
-            for i = 1, 6 do e[i] = dist(q[i], p) end
-            E[k] = e
+            local e, v = E[k], K[k]
+            local pr, pg_, pu = PR[v], PG[v], PU[v]
+            for i = 1, 6 do local r, g, u = R[i] - pr, G[i] - pg_, U[i] - pu e[i] = 3 * r * r + 6 * g * g + u * u end
           end
           local a, z, best = 1, 2, nil
           for k = 1, m - 1 do
@@ -750,7 +765,7 @@ function M.quantize(pg, va, vb)
             end
           end
           local v, u, w = 0, E[a], E[z]
-          for i = 1, 6 do if w[i] < u[i] then v = v + 2 ^ (i - 1) end end
+          for i = 1, 6 do if w[i] < u[i] then v = v + BIT[i] end end
           a, z = K[a], K[z]
           if v >= 32 then v = 63 - v a, z = z, a end
           fi, bi = z, a
