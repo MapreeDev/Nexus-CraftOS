@@ -1,4 +1,4 @@
--- files: explorador de arquivos (so leitura) e o que toca direto do disco, sem relay
+-- files: explorador de arquivos (so leitura) e o que toca do disco (MP4 e WebM passam pelo relay)
 local W = ...
 local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 local F = {}
@@ -8,6 +8,8 @@ local KINDS = {png = "imagem", jpg = "imagem", jpeg = "imagem", webp = "imagem",
   dfpwm = "\225udio", html = "p\225gina", htm = "p\225gina", txt = "texto", md = "texto", lua = "texto", json = "texto", cfg = "texto",
   log = "texto", mp4 = "MP4", webm = "MP4", mov = "MP4", mkv = "MP4", m4v = "MP4"}
 local PLAYS = {dfpwm = true, bimg = true, nfp = true}
+local LARGEST = 8 * 1048576 -- o teto do relay para um video do disco
+local LARGEST = 8 * 1048576 -- o teto do relay para um video do disco
 
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 -- o nome do arquivo sao bytes: cada um vira %XX no endereco
@@ -62,7 +64,9 @@ local function view(path)
     return frame(n, back(path) .. '<img src="' .. src .. '">'), {[src] = read(path)}
   end
   if KINDS[e] == "MP4" then
-    return frame(n, back(path) .. "<p>O CraftOS n\227o decodifica MP4, e mandar o arquivo do disco ao relay n\227o \233 suportado: publique-o na rede e abra o endere\231o (<i>play https://...</i>).")
+    -- so chega aqui se F.open nao pode mandar ao relay
+    return frame(n, back(path) .. "<p>" .. (fs.getSize(path) > LARGEST and "Grande demais para tocar: o m\225ximo \233 8 MB."
+      or "Para tocar v\237deo falta o nexus-relay.jar, que converte o que o CraftOS n\227o decodifica."))
   end
   local s = read(path)
   if e == "html" or e == "htm" then return W.decode(s), nil, false end
@@ -283,10 +287,21 @@ local function source(path)
   }
 end
 
+-- video que o CraftOS nao decodifica: vai ao relay, se houver um
+local function movie(path)
+  if fs.getSize(path) > LARGEST then return end
+  local tv = assert(loadfile("/nexus/tv.lua", nil, _ENV))()
+  local relay = tv.find()
+  if relay then return tv.upload(relay, read(path), name(path)) end
+end
 -- toque num item: endereco para abrir, ou nil e a fonte para o player
 function F.open(encoded)
   local path = W.urldecode(encoded)
   if fs.isDir(path) then return path == "" and ROOT or ROOT .. "/" .. enc(path) end
+  if KINDS[ext(path)] == "MP4" and fs.exists(path) then
+    local ok, s = pcall(movie, path)
+    if ok and s then return nil, s end
+  end
   if PLAYS[ext(path)] and fs.exists(path) then
     local ok, s = pcall(source, path)
     if ok then return nil, s end

@@ -4,6 +4,8 @@ import java.io.File;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static dev.mapree.nexusrelay.RelayTest.check;
@@ -25,9 +27,11 @@ final class E2E {
             site.put("/player", "<!doctype html><video><source src=\"v.m3u8\"></video>");
             var server = new Relay(WebTest.net()).serve(new InetSocketAddress("127.0.0.1", 0));
             try {
-                for (var page : new String[] {"/mp4", "/hls"}) {
-                    var p = new ProcessBuilder("/usr/bin/luajit", "test/e2e.lua", "http://127.0.0.1:" + server.getAddress().getPort(),
-                            site.url(page)).directory(root.toFile()).inheritIO().start();
+                for (var page : List.of(List.of(site.url("/mp4")), List.of(site.url("/hls")),
+                        List.of("disco", fix.resolve("clip.mp4").toAbsolutePath().toString()))) {
+                    var command = new ArrayList<>(List.of("/usr/bin/luajit", "test/e2e.lua", "http://127.0.0.1:" + server.getAddress().getPort()));
+                    command.addAll(page);
+                    var p = new ProcessBuilder(command).directory(root.toFile()).inheritIO().start();
                     boolean done = p.waitFor(40, TimeUnit.SECONDS);
                     if (!done) p.destroyForcibly();
                     check(done && p.exitValue() == 0, "ponta a ponta " + page);
