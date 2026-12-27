@@ -230,6 +230,14 @@ local function onAll(fn) for _, v in ipairs(views) do pcall(fn, v) end end
 local function drawAll() if video then return end onAll(function(v) v.t.setCursorBlink(false) v.strip = nil if not v.page then setPalette(v) end body(v) chrome(v) end) end
 local function drawBars() onAll(chrome) end
 local function setStatus(s) status = s drawBars() end
+-- partes que nao vem na instalacao (get.lua): baixa na primeira vez; devolve o motivo se nao der.
+-- se a publicada mudou, o Nexus inteiro foi atualizado e o navegador abre de novo
+function nav.part(key)
+  local ok, why = assert(loadfile(DIR .. "/get.lua", nil, _ENV))().need(key, setStatus)
+  if ok == "updated" then nav.reopen, alive, why = true, false, "Nexus atualizado" os.queueEvent("web_part") end
+  if ok ~= true then return why end
+end
+E.need = nav.part
 
 -- ===== carregar =====
 local last, light = 0, 0
@@ -1005,8 +1013,9 @@ local function work(j)
     local html, own
     local disk = j.url:find("^local/arquivo") ~= nil
     if disk then
-      local images
-      html, images, own = nav.mod("files").page(j.url)
+      local why, images = nav.part("files")
+      if why then html = errorHtml(j.url, why)
+      else html, images, own = nav.mod("files").page(j.url) end
       for u, d in pairs(images or {}) do bytes[u] = d end
     elseif j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
       setStatus("abrindo...")
@@ -1411,7 +1420,7 @@ local function ui()
     elseif k == "web_tv" and video then
       local playing = video
       local why
-      if playing.doom then why = nav.mod("doom").run()
+      if playing.doom then why = nav.part("doom") or nav.mod("doom").run()
       else why = tv.play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
       video = nil
       if not playing.leave then -- a pagina segue ali, na mesma rolagem
@@ -1472,4 +1481,5 @@ if netRole then -- o instalador reinicia o PC; se voltar, algo deu errado
   if not done then printError(why) end
   return
 end
+if nav.reopen then return "reopen" end
 if not alive then return "update" end -- o nexus.lua atualiza e reabre

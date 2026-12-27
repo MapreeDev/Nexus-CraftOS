@@ -14,6 +14,7 @@ nexus/engine/value.lua
 nexus/engine/webp.lua
 nexus/engine/webpl.lua
 nexus/files.lua
+nexus/get.lua
 nexus/home.lua
 nexus/identity.lua
 nexus/js/bigint.lua

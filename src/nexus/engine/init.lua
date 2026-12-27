@@ -356,7 +356,6 @@ function M.strip(pg, a, b, getimg, va, vb)
   return P.quantize(P.paint(pg.fr, pg.w, a, b, getimg), va, vb)
 end
 M.I = use("image")
-M.W = use("webp", dir)
 M.resample, M.show = P.resample, V.show
 M.S = use("svg", V, D)
 -- bytes -> imagem no tamanho pedido
@@ -364,7 +363,14 @@ function M.decode(s, w, h, tw, th, color, tick)
   local k = M.I.kind(s)
   if k == "svg" then return M.S.draw(s, w, h, tw, th, color, tick) end
   if not k then return nil, "formato" end
-  if k == "webp" then return M.W(s, tick, tw) end
+  if k == "webp" then -- sob demanda: need("webp") baixa e diz o motivo se nao der (get.lua)
+    if not M.W then
+      M.noW = M.noW or M.need and M.need("webp")
+      if M.noW then return nil, M.noW end
+      M.W = use("webp", dir)
+    end
+    return M.W(s, tick, tw)
+  end
   return M.I[k](s, tick, tw)
 end
 return M
