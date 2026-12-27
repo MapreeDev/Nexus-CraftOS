@@ -144,3 +144,9 @@ do local _, q = page([[<style>body{margin:0}</style><div style='height:128px'></
 local a, b for y, t in ipairs(q.text) do if t:find("Issues") then a = y end if t:find("118") then b = y end end
 eq(b, a, "contador na linha da aba") eq(q.bg[a]:find("[^"..q.bg[a]:sub(30,30).."]") ~= nil, true, "fundo da pilula na linha do texto") end
 print(fails==0 and "PILULA OK" or fails.." falhas")
+-- SVG como foto diz o seu tamanho (selos do README sem width/height)
+do local im = E.decode('<svg xmlns="http://www.w3.org/2000/svg" width="126.5" height="28"><rect width="126.5" height="28" fill="#333"/></svg>', 96, 64, 24, 16, {0,0,0,1})
+eq(im.nw, 127, "largura do SVG") eq(im.nh, 28, "altura do SVG")
+im = E.decode('<svg width="100%" height="28" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', 96, 64, 24, 16, {0,0,0,1})
+eq(im.nw, nil, "sem tamanho em px nao inventa") end
+print(fails==0 and "SVGSIZE OK" or fails.." falhas")

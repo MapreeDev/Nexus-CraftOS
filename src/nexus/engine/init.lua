@@ -362,7 +362,14 @@ M.S = use("svg", V, D)
 -- bytes -> imagem no tamanho pedido
 function M.decode(s, w, h, tw, th, color, tick)
   local k = M.I.kind(s)
-  if k == "svg" then return M.S.draw(s, w, h, tw, th, color, tick) end
+  if k == "svg" then
+    local im, err = M.S.draw(s, w, h, tw, th, color, tick)
+    -- o tamanho proprio do SVG vale como o de uma foto
+    local root = im and s:match("<svg[^>]*>")
+    local nw, nh = (root or ""):match('%swidth="([%d%.]+)"'), (root or ""):match('%sheight="([%d%.]+)"')
+    if nw and nh then im.nw, im.nh = math.floor(nw + 0.5), math.floor(nh + 0.5) end
+    return im, err
+  end
   if not k then return nil, "formato" end
   if k == "webp" then return M.W(s, tick, tw) end
   return M.I[k](s, tick, tw)
