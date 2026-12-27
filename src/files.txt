@@ -12,6 +12,7 @@ nexus/engine/value.lua
 nexus/engine/webp.lua
 nexus/engine/webpl.lua
 nexus/files.lua
+nexus/home.lua
 nexus/js/core.lua
 nexus/js/dom.lua
 nexus/js/gen.lua

@@ -117,7 +117,7 @@ end
 
 browse(function()
   -- inicio
-  see("Player de v\237deo")
+  see("V\237deo")
   see("Arquivos")
   -- pagina com <video>: botao no lugar, tocar, volume, sair na mesma rolagem
   typed("https://site.test/ver")
@@ -182,7 +182,7 @@ browse(function()
 end)
 
 browse(function()
-  touch("Player de v\237deo")
+  touch("V\237deo")
   typed("site.test/outro.webm")
   see("Filme", "o botao do inicio abre o player")
   send({"key", "backspace"})

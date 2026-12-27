@@ -9,24 +9,11 @@ local tv = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()
 local native = term.current()
 local floor, max, min = math.floor, math.max, math.min
 
-local HOME = [[<style>body{margin:0;background:#1c1917;color:#fafaf9}h1{color:#ff9233;text-align:center;margin:16px}
-p{margin:0 16px 16px;text-align:center;color:#a8a29e}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px 8px;padding:0 16px}
-.g a{background:#ff9233;color:#1c1917;padding:8px;text-align:center;display:block}
-.g.h{grid-template-columns:1fr 1fr;margin-bottom:16px}
-.u{background:#4ade80;color:#1c1917;padding:8px;text-align:center;display:block;margin:16px 16px 0}.v{color:#78716c;margin-top:16px}.g .b{background:#60a5fa}.g .c{background:#c084fc}</style>
-<title>Inicio</title><h1>Nexus</h1><p>Toque na barra de cima e escreva um site ou uma busca</p>
-<div class="g h"><a href="browser:edit:play ">Player de v&iacute;deo</a><a class=b href="browser:arquivos">Arquivos</a></div>
-<div class=g><a class=c href="https://www.youtube.com/">YouTube</a><a class=b href="browser:nexusnet">NexusNet</a><a href="https://neotrip.ai">NeoTrip</a><a class=b href="https://pt.wikipedia.org">Wikipedia</a>
-<a class=c href="https://minecraft.wiki">Minecraft Wiki</a><a href="https://tweaked.cc">CC: Tweaked</a>
-<a class=b href="https://news.ycombinator.com">Hacker News</a><a class=c href="https://html.duckduckgo.com/html/">DuckDuckGo</a></div>]]
 -- versao: a publicada e lida como texto, nunca executada
 local VERSION = dofile(DIR .. "/version.lua")
 local VERSION_URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/src/nexus/version.lua"
 local newer -- versao publicada, quando maior que a instalada
-local function home()
-  local button = newer and '<a class=u href="browser:update">Atualizar para a vers\227o ' .. newer .. "</a>" or ""
-  return (HOME:gsub("<h1>", button .. "<h1>", 1)) .. "<p class=v>vers\227o " .. VERSION
-end
+local function home() return assert(loadfile(DIR .. "/home.lua", nil, _ENV))(VERSION, newer) end
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 local function errorHtml(url, msg)
   return '<title>Erro</title><style>body{margin:16px;background:#1c1917;color:#fafaf9}h3{color:#f87171}a{background:#ff9233;color:#1c1917;padding:8px;display:inline-block}</style><h3>N\227o consegui abrir</h3><p>'
