@@ -29,6 +29,9 @@ http.get = function(o)
   return {getResponseHeaders = function() return {["Content-Type"] = kind} end,
     readAll = function() return b end, getResponseCode = function() return f and 200 or 404 end, close = function() end}
 end
+-- a file the copy does not have (loaded on demand) never arrives: a 404 would be an error of the page's
+local request = http.request
+http.request = function(o) if http.get(o).getResponseCode() == 404 then return true end return request(o) end
 local log, seen = {}, {}
 fs.open = function(p) return {write = function(s)
   if p:find("js.log", 1, true) then
