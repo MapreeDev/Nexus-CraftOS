@@ -461,7 +461,6 @@ function M.state(p, pgs, want, tick)
     if next(roots) then todo[#todo + 1] = {pg = pg, roots = roots, old = styles(pg, roots)} end
   end
   apply(p, set)
-  if not p.root.sa and todo[1] then M.rescan(p) p.scanned = false end
   local g = p.dep.gen + 1
   p.dep.gen = g
   local function touch(n, key)
@@ -493,6 +492,8 @@ function M.state(p, pgs, want, tick)
       -- the next build must not reuse what changed here
       for r in pairs(q.roots) do touch(r, "av") end
       if size then
+        -- the snapshot costs memory: taken only once a state change has to rebuild
+        if not p.root.sa then M.rescan(p) p.scanned = false end
         M.viewport(pg.w, pg.rows, pg.zoom)
         V.reset()
         pg.boxes, pg.fr = build(p, pg.bk, pg.w * V.cw, held(tick, pg.w, pg.rows, pg.zoom))
