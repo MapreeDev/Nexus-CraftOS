@@ -1143,7 +1143,7 @@ local function zoom(v, d)
   local t = {}
   for k, z in pairs(settings.get("nexus.zoom") or {}) do t[k] = z end
   t[v.touch or "pc"] = to
-  if settings.set then settings.set("nexus.zoom", t) settings.save() end
+  if settings.set then settings.set("nexus.zoom", t) pcall(settings.save) end -- disco cheio: o zoom vale ate fechar
   F.close()
   pcall(chrome, v)
   redraw()

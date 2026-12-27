@@ -40,17 +40,6 @@ local function readTable(path)
     return t
 end
 
-local function writeTable(path, t)
-    local text = textutils.serialize(t)
-    local tmp = path .. ".tmp"
-    local f, err = fs.open(tmp, "w")
-    if not f then error(err or "nao consegui gravar", 0) end
-    f.write(text)
-    f.close()
-    if fs.exists(path) then fs.delete(path) end
-    fs.move(tmp, path)
-end
-
 -------------------------------------------------------- pasta compartilhada
 
 -- So aceita caminho relativo normal, que nao saia da pasta
@@ -70,13 +59,13 @@ local function readFile(full)
 end
 
 -- Grava ao lado e troca no fim: disco cheio nao estraga o arquivo antigo
-local function writeFile(full, data)
-    local tmp = "/nexusnet.part"
-    local f, err = fs.open(tmp, "wb")
+local function writeFile(full, data, tmp, mode)
+    tmp = tmp or "/nexusnet.part"
+    local f, err = fs.open(tmp, mode or "wb")
     if not f then error(err or "nao consegui gravar", 0) end
     local ok, werr = pcall(f.write, data)
-    pcall(f.close)
-    if not ok or fs.getSize(tmp) < #data then
+    local closed = pcall(f.close)
+    if not (ok and closed) or fs.getSize(tmp) < #data then
         fs.delete(tmp)
         error("sem espaco em disco" .. (werr and " (" .. tostring(werr) .. ")" or ""), 0)
     end
@@ -86,6 +75,10 @@ local function writeFile(full, data)
     end
     if fs.exists(full) then fs.delete(full) end
     fs.move(tmp, full)
+end
+
+local function writeTable(path, t)
+    writeFile(path, textutils.serialize(t), path .. ".tmp", "w")
 end
 
 local function hashOf(data)
@@ -124,8 +117,8 @@ local function logLine(text)
     if fs.exists(LOG) and fs.getSize(LOG) > 10000 then fs.delete(LOG) end
     local f = fs.open(LOG, "a")
     if f then
-        f.write(text .. "\n")
-        f.close()
+        pcall(f.write, text .. "\n") -- o registro nunca derruba quem registra
+        pcall(f.close)
     end
 end
 
@@ -172,7 +165,7 @@ local function upgrade(text, entry, cfg, opts)
     if not ok and err == "Terminated" then error(err, 0) end
     rejected[version] = true
     logLine("versao " .. version .. " falhou, voltei para a " .. VERSION .. ": " .. tostring(err))
-    writeFile(opts.self, old)
+    pcall(writeFile, opts.self, old)
 end
 
 -- Codigo publicado, se for mais novo. Vem sempre da internet, nunca do LAB:

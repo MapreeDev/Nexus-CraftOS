@@ -82,9 +82,10 @@ if fs.getFreeSpace("/") + old < size + 10000 then
   error(("Falta espaco: precisa de %d KB livres"):format(math.ceil((size + 10000 - old) / 1024)), 0)
 end
 local function write(path, data)
-  local file = assert(fs.open(path, "wb"))
-  file.write(data)
-  file.close()
+  local file = fs.open(path, "wb")
+  if not (file and pcall(file.write, data) and pcall(file.close)) then
+    error("Nao consegui gravar " .. path .. " (disco cheio?). Libere espaco e rode o instalador de novo.", 0)
+  end
 end
 for _, name in ipairs(gone) do fs.delete("/" .. name) end
 for i, name in ipairs(FILES) do

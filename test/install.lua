@@ -142,6 +142,10 @@ disk = {} install() disk["/nexus/version.lua"] = nil
 die = order[math.floor(#order / 2)]
 assert(not run() and not disk["/nexus/version.lua"], "version.lua gravado antes da hora")
 die = nil
+full = "nexus/web.lua"
+local ok, why = run()
+assert(not ok and tostring(why):find("disco cheio") and not disk["/nexus/version.lua"], "falhou: disco cheio sem motivo: " .. tostring(why))
+full = nil
 
 ---------------------------------------------------------------- sob demanda
 local function get() return assert(loadfile("src/nexus/get.lua"))() end

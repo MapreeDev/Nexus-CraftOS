@@ -188,6 +188,12 @@ local function fail(code_, syscall, path)
   R.THROW(e)
 end
 local function parent(p) return p:match("^(.*)/") == "" and "/" or p:match("^(.*)/") end
+-- chama o fs do CraftOS: disco cheio (ou so leitura) vira o erro do Node, nunca um erro do Lua
+local function disk(syscall, path, f, ...)
+  local ok, why = pcall(f, ...)
+  if not ok then fail(tostring(why):find("space") and "ENOSPC" or "EROFS", syscall, path) end
+  return why
+end
 local function need(p, syscall) if not fs.exists(p) then fail("ENOENT", syscall, p) end end
 local function into(p, syscall)
   if not fs.exists(parent(p)) then fail("ENOENT", syscall, p) end
@@ -456,8 +462,8 @@ native = obj{
     local f, why = fs.open(p, R.T(append) and "ab" or "wb")
     if not f then fail(tostring(why):find("space") and "ENOSPC" or "EROFS", "open", p) end
     local ok = pcall(f.write, s)
-    f.close()
-    if not ok then fail("ENOSPC", "write", p) end
+    local closed = pcall(f.close)
+    if not (ok and closed) then fail("ENOSPC", "write", p) end
   end),
   readdir = fn(function(p)
     p = absolute(p)
@@ -472,7 +478,7 @@ native = obj{
       return
     end
     if not R.T(recursive) then into(p, "mkdir") end
-    fs.makeDir(p)
+    disk("mkdir", p, fs.makeDir, p)
   end),
   remove = fn(function(p, syscall, recursive, force)
     p = absolute(p)
@@ -499,8 +505,10 @@ native = obj{
       if not fs.isDir(a) then fail("EISDIR", syscall, b) end
       if #fs.list(b) > 0 then fail("ENOTEMPTY", syscall, b) end
     end
+    -- antes de apagar o destino: copiar precisa caber
+    if R.T(copy) and fs.getSize(a) > fs.getFreeSpace("/") then fail("ENOSPC", syscall, b) end
     if fs.exists(b) then fs.delete(b) end
-    fs[R.T(copy) and "copy" or "move"](a, b)
+    disk(syscall, b, fs[R.T(copy) and "copy" or "move"], a, b)
   end),
   craftos = fn(function(target)
     local make = assert(loadfile(DIR .. "/node/craftos.lua", nil, env))()(R, {env = env, block = block, spawn = function(f, keep)
