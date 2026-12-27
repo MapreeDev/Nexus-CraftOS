@@ -124,5 +124,12 @@ sent = {}
 from(4, {v = 1, kind = "w", t = "d", id = "dela", s = "c", seq = 1, bin = false, last = true, data = "x"})
 eq(#sent, 0, "conexao de outra aba")
 
+-- CC drops events once 256 are queued: a lost clock tick must not stop keepalives and retransmissions for good
+net.upgrade(80, function() return true end)
+open(6, "clock")
+sent, now = {}, now + 8000
+net.event({"key", 1})
+eq(replies(6)[1] and replies(6)[1].t, "a", "clock rearmed after a lost timer event: unacked accept sent again")
+
 if fails > 0 then os.exit(1) end
 print("net OK")

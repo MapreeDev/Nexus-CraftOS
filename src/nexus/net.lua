@@ -133,7 +133,7 @@ M.WS = {WINDOW = 16, RTO = 1, RETRIES = 8, PING = 5, DEAD = 20, MAXQUEUE = 10485
 local W_ = M.WS
 G.__nexus_conns = G.__nexus_conns or {} -- conexoes deste computador: outra aba cuida das dela
 local taken = G.__nexus_conns
-local conns, nconns, clock = {}, 0, nil
+local conns, nconns, clock, due = {}, 0, nil, nil
 local web = {} -- url -> conexao pela internet
 
 local function now() return os.epoch("utc") end
@@ -142,7 +142,7 @@ local function control(to, t, id, side, more, session)
   for k, v in pairs(more or {}) do msg[k] = v end
   emit(to, msg, session)
 end
-local function arm() if not clock and nconns > 0 then clock = os.startTimer(0.5) end end
+local function arm() if not clock and nconns > 0 then clock, due = os.startTimer(0.5), now() + 2000 end end
 
 local function drop(c)
   if conns[c.key] then conns[c.key], taken[c.key], nconns = nil, nil, nconns - 1 end
@@ -540,6 +540,8 @@ end
 
 -- true se o evento era desta rede
 function M.event(e)
+  -- CC drops events once 256 are queued: without this, a lost tick would leave the clock unarmed for good
+  if clock and now() >= due then os.cancelTimer(clock) clock = nil tick() arm() end
   if names and names.event(e) then return true end
   if e[1] == "rednet_message" and e[4] == PROTO then receive(e[2], e[3]) return true end
   if e[1] == "nexus_net" then receive(e[2], e[3]) return true end
