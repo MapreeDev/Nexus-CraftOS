@@ -267,7 +267,7 @@ local last, light = 0, 0
 local CANCEL = {}
 local scripting    -- scripts coroutine: only it can yield in the middle of JS
 local reply
-local INPUT = {char = true, key = true, key_up = true, paste = true, mouse_click = true, mouse_up = true, mouse_drag = true, mouse_scroll = true, monitor_touch = true}
+local INPUT = {char = true, key = true, key_up = true, paste = true, mouse_click = true, mouse_up = true, mouse_drag = true, mouse_scroll = true, monitor_touch = true, web_scroll = true}
 local function tick(k)
   if k then light = light + 1 if light < 60 then return end light = 0 end
   local now = os.epoch("utc")
@@ -1201,11 +1201,11 @@ local function worker()
 end
 
 -- ===== controls =====
-local function scroll(v, d)
+local function scrollTo(v, to)
   local pg = v.page
   if not pg then return end
   local top = max(1, pg.h - v.h + 2)
-  local to = max(0, min(pg.h - v.h + 2, v.scroll + d))
+  to = max(0, min(pg.h - v.h + 2, to))
   local frac = to / top
   for _, o in ipairs(views) do
     if o.page then
@@ -1217,6 +1217,14 @@ local function scroll(v, d)
       end
     end
   end
+end
+-- wheel turns and held keys arrive faster than the screen draws: the ones already in the queue become one move
+local function scroll(v, d)
+  local pg, due = v.page, nav.due
+  if not pg then return end
+  if due and due.v ~= v then due = nil end
+  nav.due = {v = v, to = max(0, min(pg.h - v.h + 2, (due and due.to or v.scroll) + d))}
+  os.queueEvent("web_scroll")
 end
 local function redraw()
   if not (job and job.url and not job.finished) then start({redraw = true})
@@ -1530,6 +1538,10 @@ local function ui()
       elseif c == keys.pageUp then scroll(views[1], -(views[1].h - 5)) elseif c == keys.pageDown then scroll(views[1], views[1].h - 5)
       elseif c == keys.home then scroll(views[1], -1e6) elseif c == keys["end"] then scroll(views[1], 1e6)
       elseif c == keys.f5 then go(url, true) elseif c == keys.backspace or c == keys.left then goBack() elseif c == keys.right then goFwd() end
+    elseif k == "web_scroll" then
+      local due = nav.due
+      nav.due = nil
+      if due then scrollTo(due.v, due.to) end
     elseif k == "web_play" then nav.play(parsed and parsed.media and parsed.media:first())
     elseif k == "web_tv" and video then
       local playing = video

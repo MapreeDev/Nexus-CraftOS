@@ -279,7 +279,7 @@ function M.render(p, o)
   local boxes, fr = build(p, bk, o.cols * V.cw, tick)
   local pg = {fr = fr, w = o.cols, zoom = zoom, rows = o.rows, h = P.measure(fr), title = p.title, rules = bk.count, seen = bk.seen}
   -- the already painted strip of the previous page: strip() redoes only what changed in it
-  if bk.map then pg.strip, bk.pg, pg.live = bk.pg and bk.pg.strip, pg, true end
+  if bk.map then pg.strip, bk.pg = bk.pg and bk.pg.strip, pg end
   if bk.dyn then
     pg.bk, pg.boxes, pg.p = bk, boxes, p
   end
@@ -497,7 +497,7 @@ function M.state(p, pgs, want, tick)
         M.viewport(pg.w, pg.rows, pg.zoom)
         V.reset()
         pg.boxes, pg.fr = build(p, pg.bk, pg.w * V.cw, held(tick, pg.w, pg.rows, pg.zoom))
-        pg.bk.pg, pg.live = pg, pg.bk.map ~= nil
+        pg.bk.pg = pg
         pg.h = P.measure(pg.fr)
       else repaint(pg.boxes, tints) end
       -- ink swapped in place leaves nothing to compare the old strip with
@@ -517,11 +517,14 @@ function M.strip(pg, a, b, getimg, va, vb)
     local set, n = P.damage(st.fr, pg.fr, st.a, st.b), 0
     for _ in pairs(set or {}) do n = n + 1 end
     if set and n <= (st.b - st.a + 1) * 0.6 then raw, painted = P.patch(st.raw, pg.fr, set, getimg) end
+  elseif st and st.raw and st.fr == pg.fr and st.a <= b and st.b >= a then -- scrolled: only the rows that came in
+    local set = {}
+    for y = a, b do if y < st.a or y > st.b then set[y] = true end end
+    raw, painted = P.extend(st.raw, pg.fr, set, getimg, a, b)
   end
   raw = raw or P.paint(pg.fr, pg.w, a, b, getimg)
   local out = P.quantize(raw, va, vb)
-  -- the raw strip only stays on the page that was already redrawn (memory)
-  out.raw, out.fr, out.h, out.repainted = pg.live and raw, pg.fr, pg.h, painted
+  out.raw, out.fr, out.h, out.repainted = raw, pg.fr, pg.h, painted
   return out
 end
 M.I = use("image")

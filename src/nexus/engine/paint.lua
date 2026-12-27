@@ -185,6 +185,18 @@ function M.paint(root, cols, T0, T1, getimg)
     end
     local thr, small = hard(im), iw <= 10 and ih <= 10
     if not thr and sharp then thr = 0.3 end
+    local plain = not al and op == 1 and not round and not tint
+    if plain and dith then -- the pattern follows the image, not the screen: applied once
+      for o = 1, iw * ih do
+        local v = px[o]
+        if v then
+          local d = BAYER[(o - 1) % iw % 4 + floor((o - 1) / iw) % 4 * 4]
+          local r, g, b = max(0, min(255, floor(v / 65536) + d)), max(0, min(255, floor(v / 256) % 256 + d)), max(0, min(255, v % 256 + d))
+          px[o] = floor(min(255, r - r % 6 + 3)) * 65536 + floor(min(255, g - g % 6 + 3)) * 256 + floor(min(255, b - b % 6 + 3))
+        end
+      end
+      im.dith, dith = nil, nil
+    end
     for y = Y1 + 1, Y2 do
       local B, S, C, bt = bg[y], sub[y], ch[y], bits[y]
       local cy = (y - 1) * 3 - gy
@@ -193,7 +205,20 @@ function M.paint(root, cols, T0, T1, getimg)
         local line = not under and bt[x] -- edge stroke that was already there stays underneath
         local R, G, U, hit = 0, 0, 0, false
         local cx = (x - 1) * 2 - gx
-        for i = 0, 5 do
+        local inside = plain and cx >= 0 and cx + 1 < iw and cy >= 0 and cy + 2 < ih
+        if inside then
+          local o = cy * iw + cx + 1
+          local p1, p2, p3, p4, p5, p6 = px[o], px[o + 1], px[o + iw], px[o + iw + 1], px[o + 2 * iw], px[o + 2 * iw + 1]
+          inside = p1 and p2 and p3 and p4 and p5 and p6
+          if inside then
+            hit, q = true, {p1, p2, p3, p4, p5, p6}
+            for i = 1, 6 do
+              local v = q[i]
+              R, G, U = R + floor(v / 65536), G + floor(v / 256) % 256, U + v % 256
+            end
+          end
+        end
+        for i = 0, inside and -1 or 5 do
           local xx, yy = cx + i % 2, cy + floor(i / 2)
           local o = yy * iw + xx + 1
           local a = al and al[o] or 1
@@ -703,9 +728,13 @@ end
 -- redoes in the ready band only the lines of set; returns the new band and how many lines it painted
 function M.patch(pg, fr, set, getimg)
   while whole(fr, 0, set, pg.a, pg.b) do end
-  local out, painted = {w = pg.w, a = pg.a, b = pg.b, ctls = {}, want = {}}, 0
+  return M.extend(pg, fr, set, getimg, pg.a, pg.b)
+end
+-- the band a..b: the lines of set painted now, the others taken from pg
+function M.extend(pg, fr, set, getimg, a, b)
+  local out, painted = {w = pg.w, a = a, b = b, ctls = {}, want = {}}, 0
   local KEYS = {"ch", "fg", "bg", "links", "sub"}
-  for _, k in ipairs(KEYS) do out[k] = {} for y = pg.a, pg.b do out[k][y] = pg[k][y] end end
+  for _, k in ipairs(KEYS) do out[k] = {} for y = a, b do out[k][y] = pg[k][y] end end
   local function control(c)
     out.ctls[#out.ctls + 1] = c
     local w, s = out.want, c.s
@@ -713,15 +742,15 @@ function M.patch(pg, fr, set, getimg)
     if s.b4 > 0 then w[pack(s.bc4[1], s.bc4[2], s.bc4[3])] = true end
     w[0x808080], w[0xFF9233], w[0x383838], w[0xFFFFFF] = true, true, true, true
   end
-  local function touched(c) for y = max(c.b, pg.a), min(c.d, pg.b) do if set[y] then return true end end end
+  local function touched(c) for y = max(c.b, a), min(c.d, b) do if set[y] then return true end end end
   for _, c in ipairs(pg.ctls) do if not touched(c) then control(c) end end
-  local y = pg.a
-  while y <= pg.b do
+  local y = a
+  while y <= b do
     if set[y] then
       local z = y
-      while set[z + 1] and z < pg.b do z = z + 1 end
+      while set[z + 1] and z < b do z = z + 1 end
       -- slack: border, underline and outline come from the neighbouring lines
-      local new = M.paint(fr, pg.w, max(pg.a, y - 3), min(pg.b, z + 3), getimg)
+      local new = M.paint(fr, pg.w, max(a, y - 3), min(b, z + 3), getimg)
       for _, k in ipairs(KEYS) do for r = y, z do out[k][r] = new[k][r] end end
       for _, c in ipairs(new.ctls) do if touched(c) then
         local seen = false
@@ -844,7 +873,7 @@ function M.quantize(pg, va, vb)
   local N, K, R, G, U, E = {}, {}, {}, {}, {}, {{}, {}, {}, {}}
   local C, BIT = {}, {1, 2, 4, 8, 16, 32}
   for i = 1, 16 do C[i] = 0 end
-  for y = pg.a, pg.b do
+  local function row(y)
     local f, b, c, S = pg.fg[y], pg.bg[y], pg.ch[y], pg.sub[y]
     local ft, bt = {}, {}
     -- photo letters become blocks in a copy: the band is reused in the next drawing
@@ -899,8 +928,14 @@ function M.quantize(pg, va, vb)
       ft[x], bt[x] = HEX:sub(fi, fi), HEX:sub(bi, bi)
     end
     T[y], F[y], B[y] = table.concat(c), table.concat(ft), table.concat(bt)
-    if tick and y % 10 == 0 then tick(1) end
   end
+  -- a row gets its letters when it is first looked at: most of the margin never shows
+  local late = {__index = function(t, y)
+    if y < pg.a or y > pg.b then return end
+    row(y)
+    return rawget(t, y)
+  end}
+  for _, t in ipairs{T, F, B} do setmetatable(t, late) end
   return {w = pg.w, a = pg.a, b = pg.b, text = T, fg = F, bg = B, pal = pal, links = pg.links, ctls = pg.ctls}
 end
 return M

@@ -6,7 +6,7 @@ local fails=0
 local function eq(a,b,m) if a~=b then fails=fails+1 print("FAILED "..m..": "..tostring(a).." ~= "..tostring(b)) end end
 local function page(html,cols)
   local p=E.parse{html=html,entities=function(s) return s end,load=function() return {} end}
-  local pg=E.render(p,{cols=cols or 40,rows=20}) local s=E.strip(pg,1,pg.h,function() end) return pg,s
+  local pg=E.render(p,{cols=cols or 40,rows=20}) local s=E.strip(pg,1,pg.h,function() end) for y=s.a,s.b do local _=s.text[y] end return pg,s -- rows are made when read
 end
 local function blocks(t) local n=0 for i=1,#(t or "") do local b=t:byte(i) if b>=128 and b<160 then n=n+1 end end return n end
 local H="<style>body{margin:0}h1{margin:0;font-size:32px}p{margin:0}</style>"

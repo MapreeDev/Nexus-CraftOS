@@ -93,7 +93,8 @@ local function setAttr(n, k, v)
   elseif k == "checked" then n.on = nil end
   if D.onattr then D.onattr(n) end -- webapi.lua: el.attributes
   D.custom("changed", n, k, old)
-  changed()
+  -- the same value draws the same page (typing may have moved these two away from their attribute)
+  if old ~= v or k == "value" or k == "checked" then changed() end
 end
 local function elements(n)
   local out = {}
@@ -357,6 +358,7 @@ local function styles(n)
 end
 local function setStyle(n, k, v)
   local keys, map = styles(n)
+  if (map[k] or "") == v then return end
   if map[k] == nil then keys[#keys + 1] = k end
   map[k] = v
   local out = {}

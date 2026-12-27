@@ -33,7 +33,7 @@ do
   local p = E.parse{html = "<style>body{margin:0}input{opacity:0;width:40px;height:36px}</style><input type=checkbox><p>x</p>", entities = function(s) return s end, load = function() return {} end}
   local st = E.strip(E.render(p, {cols = 40, rows = 20}), 1, 5, function() end)
   assert(st.ctls[1] and st.ctls[1].ghost and st.ctls[1].x2 == 5, "invisible control stays clickable")
-  assert(not table.concat(st.text):find("[", 1, true), "no drawing")
+  for y = st.a, st.b do assert(not st.text[y]:find("[", 1, true), "no drawing") end
 end
 assert(not run("background:#fff"), "no image, no request")
 -- inline element (icon beside the link, ornament behind the word) also has a background

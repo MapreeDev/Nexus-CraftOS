@@ -59,7 +59,7 @@ for _, k in ipairs{"0.5", "var(--fit, tan(atan2(100cqw, 320px)))", "50%"} do
 end
 -- a hard space in a heading does not drop the large letter
 s = run("h1{font-size:40px;margin:0}", "<h1>ab\160cd</h1>", 40, 5)
-assert(not table.concat(s.text):find("ab", 1, true), "failed: heading with hard space came out in small letters")
+for y = s.a, s.b do assert(not s.text[y]:find("ab", 1, true), "failed: heading with hard space came out in small letters") end
 -- 3. tall field: the border closes at top and bottom, in the real browser
 dofile("test/sim.lua")
 local page = "<title>f</title><style>body{margin:0;background:#fff}input{height:60px;width:240px;border:1px solid #888;padding:12px 16px;box-sizing:border-box}</style><input placeholder=nome>"
