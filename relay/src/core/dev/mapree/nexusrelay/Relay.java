@@ -40,7 +40,9 @@ public final class Relay {
             System.exit(0);
         }
         var address = new InetSocketAddress(args.length > 1 ? args[1] : "127.0.0.1", args.length > 0 ? Integer.parseInt(args[0]) : 8791);
-        relay.serve(address);
+        var tunnels = new Tunnels(TunnelConfig.load(TunnelConfig.FILE), System.out::println);
+        relay.serve(address).createContext("/tunnel/", tunnels::control);
+        Runtime.getRuntime().addShutdownHook(new Thread(tunnels::close));
         System.out.println("nexus-relay em http://" + address.getHostString() + ":" + address.getPort());
     }
 
