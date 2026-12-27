@@ -182,7 +182,7 @@ function M.paint(root, cols, T0, T1, getimg)
   for y = T0, T1 do
     local a, b, c = {}, {}, {}
     for x = 1, cols do a[x], b[x], c[x] = " ", 0, 0xFFFFFF end
-    ch[y], fg[y], bg[y], bits[y], bc[y], links[y], sub[y], corner[y] = a, b, c, {}, {}, {}, {}, {}
+    ch[y], fg[y], bg[y], bits[y], bc[y], links[y], sub[y], corner[y], ico[y] = a, b, c, {}, {}, {}, {}, {}, {}
   end
   -- fn(colour below, x, y); over = the same as a table when it depends only on the colour below
   local function fill(x1, y1, x2, y2, clip, fn, solid, opaque, over)
@@ -190,6 +190,8 @@ function M.paint(root, cols, T0, T1, getimg)
     y1, y2 = max(y1, clip[2]), min(y2, clip[4])
     for y = max(T0, y1 + 1), min(T1, y2) do
       local r, c, b, sb = bg[y], ch[y], bits[y], sub[y]
+      local co, ic = corner[y], ico[y]
+      local stale = solid and (next(co) or next(ic)) -- most rows have neither
       if over then for x = max(1, x1 + 1), min(cols, x2) do
         local v, q = over[r[x]], sb[x]
         r[x] = v
@@ -198,12 +200,14 @@ function M.paint(root, cols, T0, T1, getimg)
           else q[1], q[2], q[3], q[4], q[5], q[6] = over[q[1]], over[q[2]], over[q[3]], over[q[4]], over[q[5]], over[q[6]] end
         end
         if solid then c[x] = " " b[x] = nil end
+        if stale then co[x], ic[x] = nil end
       end
       else for x = max(1, x1 + 1), min(cols, x2) do
         r[x] = fn(r[x], x, y)
         local q = sb[x]
         if q then if opaque then sb[x] = nil else for i = 1, 6 do q[i] = fn(q[i], x, y) end end end
         if solid then c[x] = " " b[x] = nil end
+        if stale then co[x], ic[x] = nil end
       end end
     end
   end
@@ -314,7 +318,7 @@ function M.paint(root, cols, T0, T1, getimg)
           R, G, U = R + r, G + g, U + b
         end
         if hit and not ((small or deco) and C[x] ~= " ") and not (deco and bt[x]) then
-          if small then ico[y * 1024 + x] = ico[y * 1024 + x] or base end
+          if small then ico[y][x] = ico[y][x] or base end
           S[x] = q
           B[x] = avg or floor(R / 6) * 65536 + floor(G / 6) * 256 + floor(U / 6)
           C[x] = " "
@@ -414,7 +418,7 @@ function M.paint(root, cols, T0, T1, getimg)
         if s.tbg then B[p] = mix(s.tbg, s.tbg[4] * op, B[p]) end
         local g = t:sub(i, i)
         if corner[r][p] then B[p], corner[r][p], b2[p] = corner[r][p], nil, nil end
-        if g ~= " " and ico[r * 1024 + p] then B[p], sub[r][p] = ico[r * 1024 + p], nil end
+        if g ~= " " and ico[r][p] then B[p], sub[r][p] = ico[r][p], nil end
         if g ~= " " then C[p], F[p], b2[p] = g, mix(c, a, B[p]), nil if sub[r][p] then F[p] = readable(F[p], B[p]) end end
         x1 = x1 or p
         x2 = p
@@ -700,13 +704,13 @@ function M.paint(root, cols, T0, T1, getimg)
     if clip[1] >= clip[3] or clip[2] >= clip[4] then return end
     stack(f)
     for _, k in ipairs(f.kids) do
-      if k.f.b.s.z and k.f.b.s.z < 0 then context(k.f, x + k.x, y + k.y, clip, op) end
+      if k.f.b.s.z and k.f.b.s.z < 0 then context(k.f, x + k.x, y + k.y, clip, op, list) end
     end
     for i, k in ipairs(f.kids) do
       local ks = k.f.b.s
       if ks.z and ks.z < 0 then
       elseif ks.pos ~= "static" or ks.tx or ks.op < 1 or (ks.z and (s.inner == "flex" or s.inner == "grid")) then
-        list[#list + 1] = {f = k.f, x = x + k.x, y = y + k.y, clip = clip, op = op, z = ks.z or 0, o = k.f.b.ord * 1000 + #list % 1000}
+        list[#list + 1] = {f = k.f, x = x + k.x, y = y + k.y, clip = clip, op = op, z = k.z or ks.z or 0, o = k.f.b.ord * 1000 + #list % 1000}
       else one(k.f, x + k.x, y + k.y, clip, op, list) end
       -- grid with 1 to 3 px gaps over the parent's background: the gap disappears in rounding and becomes a stroke
       if s.bg and s.inner == "grid" and not s.hid and ks.pos == "static" and ks.bg then
@@ -732,14 +736,28 @@ function M.paint(root, cols, T0, T1, getimg)
       if not r.b.s.hid then (r.big and bigText or text)(x + r.x, y + r.y, r.t, r.b.s, r.b.link, clip, op * (r.b.s.out == "inline" and r.b.s.op or 1), r.big) end
     end
   end
-  function context(f, x, y, clip, op)
+  local function above(a, b) if a.z ~= b.z then return a.z > b.z end return a.o > b.o end
+  -- outer: the list of the stacking context around f
+  function context(f, x, y, clip, op, outer)
     if y + f.e1 < (T0 - 1) * CH or y + f.e0 > T1 * CH then return end
     local list = {}
     local s = f.b.s
     local dx, dy = shift(s, f)
     one(f, x + dx, y + dy, clip, op * s.op, list)
-    table.sort(list, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.o < b.o end)
-    for _, k in ipairs(list) do context(k.f, k.x, k.y, k.clip, k.op) end
+    table.sort(list, function(a, b) return above(b, a) end)
+    -- z-index auto makes no stacking context: what it raises is ordered among the outer ones
+    local own = not outer or s.z or s.pos == "fixed" or s.op < 1 or s.tx or s.ty
+    while not own and list[1] and list[#list].z > 0 do
+      local k, i = table.remove(list), #outer + 1
+      while i > 1 and above(outer[i - 1], k) do i = i - 1 end
+      table.insert(outer, i, k)
+    end
+    local i = 1
+    while list[i] do -- it grows while being drawn
+      local k = list[i]
+      context(k.f, k.x, k.y, k.clip, k.op, own and list or outer)
+      i = i + 1
+    end
   end
   -- body/html background covers the whole screen
   local function canvasBg(f)

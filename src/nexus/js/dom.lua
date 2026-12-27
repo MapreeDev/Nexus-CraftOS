@@ -604,6 +604,14 @@ end)
 method("focus", 0, function(n, opts) if o.focus then o.focus(n, type(opts) == "table" and truthy(R.G(opts, "preventScroll"))) end end)
 method("blur", 0, function() if o.focus then o.focus() end end)
 method("scrollIntoView", 0, function(n) if o.scroll then o.scroll(n) end end)
+-- scrolling an element that has its own scroll; top or left alone, or an options object
+for k, add in pairs{scrollTo = false, scroll = false, scrollBy = true} do
+  method(k, 2, function(n, x, y)
+    if type(x) == "table" then y = R.G(x, "top") end
+    y = tonumber(y)
+    if y and o.scrollBox then o.scrollBox(n, y + (add and o.scrolled and select(2, o.scrolled(n)) or 0)) end
+  end)
+end
 method("click", 0, function(n) D.click(n) end)
 method("submit", 0, function(n) if o.submit then o.submit(n) end end)
 method("requestSubmit", 0, function(n) if dispatch(n, makeEvent("submit", {bubbles = true, cancelable = true})) and o.submit then o.submit(n) end end)
@@ -689,7 +697,15 @@ for _, k in ipairs{"offsetHeight", "clientHeight", "scrollHeight"} do EL_GET[k] 
 EL_GET.offsetLeft = function(n) if o.rect then return (o.rect(n)) end return 0 end
 EL_GET.offsetTop = function(n) if o.rect then local _, y = o.rect(n) return y end return 0 end
 EL_GET.scrollLeft = function() return 0 end
-EL_GET.scrollTop = function(n) return (n.tag == "html" or n.tag == "body") and o.scrollPos and o.scrollPos() or 0 end
+local function paged(n) return n.tag == "html" or n.tag == "body" end
+-- content height and offset of an element that scrolls on its own
+local function inner(n) if o.scrolled and not paged(n) then return o.scrolled(n) end end
+EL_GET.scrollTop = function(n)
+  if paged(n) then return o.scrollPos and o.scrollPos() or 0 end
+  return select(2, inner(n)) or 0
+end
+local boxHeight = EL_GET.scrollHeight
+EL_GET.scrollHeight = function(n) return inner(n) or boxHeight(n) end
 
 -- document.write during load: the text goes right after the script, in order; after load it does nothing
 local wrote, tail
@@ -772,6 +788,7 @@ local function setter(n, k, v)
   elseif k == "type" then setAttr(n, "type", str(v)) changed()
   elseif k == "selectedIndex" then n.sel = v + 1 changed()
   elseif k == "style" then setAttr(n, "style", str(v))
+  elseif k == "scrollTop" and o.scrollBox and n.tag ~= "html" and n.tag ~= "body" then o.scrollBox(n, tonumber(v) or 0)
   else return end
   return true
 end

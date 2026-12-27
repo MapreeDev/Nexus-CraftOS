@@ -97,6 +97,7 @@ local function typed(d)
   if s.fl or pos == "absolute" or pos == "fixed" then s.out = "block" end
   local ox, oy = d["overflow-x"], d["overflow-y"]
   s.clip = (ox and ox ~= "visible") or (oy and oy ~= "visible") or false
+  s.scroll = oy == "auto" or oy == "scroll"
   local cl = d["clip-path"]
   if cl and cl:find("inset%(50%%") or d.clip and d.clip:find("rect") then s.gone = true end
   for k = 1, 4 do
@@ -599,7 +600,8 @@ local function inlineMM(items)
       local n = big or #t.w
       cur = cur + pend + n * CW
       pend = 0
-      if t.nw then word = word + n * CW else word = word + (big or min(n, 24)) * CW end
+      -- unbroken text can still take small letters: they are what it needs at least
+      if t.nw then word = word + #t.w * CW else word = word + (big or min(n, 24)) * CW end
     elseif t.pad then cur = cur + pend + t.pad pend = 0 word = word + t.pad
     elseif t.atom or t.fl then
       local b = t.atom or t.fl
@@ -797,15 +799,23 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
   -- big title only when every word has letters in the font: they fit and do not become a wall
   local lv, key = false, nil
   for l = 3, 2, -1 do
-    local k, ok, total = l == 3 and "c3" or "c", true, 0
+    local k, ok, total, nw = l == 3 and "c3" or "c", true, 0, false
     for _, t in ipairs(its) do
       if t.w and level(t.b.s) then
         local c = t[k]
         if not c or c * CW > cw then ok = false break end
-        total = total + (c + l - 1) * CW
+        total, nw = total + (c + l - 1) * CW, nw or t.nw
       end
     end
-    if ok and total > 0 and total <= 3 * cw then lv, key = l, k break end
+    -- unbroken: the whole title has to fit its line
+    if ok and total > 0 and total <= (nw and cw + (l - 1) * CW + 0.5 or 3 * cw) then lv, key = l, k break end
+  end
+  -- a title too wide even in small letters wraps rather than run over its neighbours
+  local loose = false
+  if not lv then
+    local total = 0
+    for _, t in ipairs(its) do if t.w and t.nw and level(t.b.s) then total = total + (#t.w + 1) * CW end end
+    loose = total > cw + CW + 0.5
   end
   local tail -- rest of a cut word, for the next line
   while i <= n do
@@ -846,7 +856,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           isBig = lv and t[key]
           tw = (isBig or #t.w) * CW
           -- word stuck to another ("foo<b>bar</b>,") breaks together
-          if not t.nw then
+          if loose or not t.nw then
             local j, tot = i + 1, tw
             while its[j] and its[j].w and not its[j].keep do tot = tot + (lv and its[j][key] or #its[j].w) * CW j = j + 1 end
             if tot <= wmax and w + (sp and CW or 0) + tot > wmax and real and (sp or not (its[i - 1] and its[i - 1].w)) then break end
@@ -860,7 +870,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
         end
         local bsp = lv == 3 and sp and level(sp.b.s)
         local lead = sp and (bsp and 2 or 1) * CW or 0
-        if real and w + lead + tw > wmax and not (t.w and t.nw and (sp == nil or sp.nw)) then
+        if real and w + lead + tw > wmax and not (t.w and t.nw and not loose and (sp == nil or sp.nw)) then
           if t.keep then i = i + 1 end
           break
         end
@@ -885,7 +895,8 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
         end
         w = w + tw
         photos = photos and (t.atom and t.atom.repl == "img" and photos + 1 or not t.atom and not t.w and photos)
-        lh = max(lh, f and f.h or isBig and max(lv * CH, t.b.s.lh or 0) or CH) -- title: the site's line height
+        -- title: the site's line height, in whole rows so that its lines stay evenly apart
+        lh = max(lh, f and f.h or isBig and CH * max(lv, floor((t.b.s.lh or 0) / CH + 0.5)) or CH)
         real = true
         i = i + 1
       end
@@ -1660,15 +1671,19 @@ end
 -- ===== positioned =====
 local function resolveAbs(fr, root)
   local list = {}
-  local function walk(f, x, y, inside)
+  -- layer: z of the outermost stacking context around a fixed box, which it cannot leave
+  local function walk(f, x, y, inside, layer)
     for _, a in ipairs(f.abs) do
       local fixed = a.b.s.pos == "fixed"
       if fixed == (root and fixed or false) and (fixed or not inside) then
-        list[#list + 1] = {b = a.b, x = x + a.x, y = y + a.y}
+        list[#list + 1] = {b = a.b, x = x + a.x, y = y + a.y, z = fixed and layer or nil}
       end
     end
     for _, k in ipairs(f.kids) do
-      if k.f.hasAbs and (root or k.f.b.s.pos == "static") then walk(k.f, x + k.x, y + k.y, inside or k.f.b.s.pos ~= "static") end
+      local s = k.f.b.s
+      if k.f.hasAbs and (root or s.pos == "static") then
+        walk(k.f, x + k.x, y + k.y, inside or s.pos ~= "static", layer or k.z or (s.pos ~= "static" and s.z) or (s.op < 1 and 0) or nil)
+      end
     end
   end
   walk(fr, 0, 0, false)
@@ -1699,6 +1714,7 @@ local function resolveAbs(fr, root)
     elseif T then y = T + mt elseif B then y = ch - B - f.h - mb else y = a.y - s.b1 + mt end
     if ks.pos == "fixed" and (T or B) then y = y + V.top end
     put(fr, f, x + s.b4, y + s.b1)
+    fr.kids[#fr.kids].z = a.z
     -- labels stuck to the left and right on the same line: the fixed letter is wider than the site's,
     -- so the left one backs off instead of disappearing under it
     if f.h <= 2 * CH and f.w < fr.w / 2 then
@@ -1723,7 +1739,10 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   if own or #fc == 0 then
     key = (own and "o" or "") .. floor(aw * 8) .. "|" .. (fw and floor(fw * 8) or "") .. "|" .. (fh and floor(fh * 8) or "") .. "|" .. (ch and floor(ch) or "")
     local c = b.cache and b.cache[key]
-    if c and (own or not c.floats) then return c end
+    if c and (own or not c.floats) then
+      if c.sh then M.scroll(c, b.n and b.n.scrolly or 0) end
+      return c
+    end
     -- a reused box at widths that always change must not join fragments endlessly
     if b.cache then
       b.ncache = (b.ncache or 0) + 1
@@ -1831,8 +1850,44 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   if fr.hasAbs and (s.pos ~= "static" or b.root) then
     resolveAbs(fr, b.root)
   end
+  -- content taller than a box that scrolls: what is inside moves, the box does not
+  if s.scroll and b.n and not b.root then
+    local sh = natural
+    for _, k in ipairs(fr.kids) do sh = max(sh, k.y + k.f.h + pb) end
+    if sh >= fr.h + CH / 2 then
+      fr.sh = sh
+      M.scroll(fr, b.n.scrolly or 0)
+    end
+  end
   if key then b.cache = b.cache or {} b.cache[key] = fr end
   return fr
+end
+-- scrolls a fragment with content to spare to y px; true if it moved
+function M.scroll(f, y)
+  y = max(0, min(y, f.sh - f.h))
+  local d = y - (f.sy or 0)
+  if d == 0 then return false end
+  f.sy = y
+  for _, k in ipairs(f.kids) do k.y = k.y - d end
+  for _, r in ipairs(f.runs) do r.y = r.y - d end
+  return true
+end
+-- scrolls the boxes around node n so that it shows; returns its y and height in f, and whether any moved
+function M.into(f, n)
+  for _, k in ipairs(f.kids) do
+    local y, h, moved
+    if (k.f.b.ctl or k.f.b.n) == n then y, h = 0, k.f.h
+    else y, h, moved = M.into(k.f, n) end
+    if y then
+      y = y + k.y
+      if f.sh then
+        local was = f.sy or 0
+        local to = y < 0 and was + y or y + h > f.h and was + min(y, y + h - f.h) or was
+        if M.scroll(f, to) then y, moved, f.b.n.scrolly = y - (f.sy - was), true, f.sy end
+      end
+      return y, h, moved
+    end
+  end
 end
 function M.scale() CW, CH = V.cw, V.ch end
 function M.run(rb, w, tk)

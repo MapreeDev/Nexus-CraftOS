@@ -318,13 +318,17 @@ end
 local function reveal(n)
   for _, v in ipairs(env.views()) do
     if v.page then
-      local y, h = locate(v.page.fr, n, 0)
+      local y, h, moved = env.into(v.page.fr, n)
+      if moved then v.page.at, v.page.strip, v.strip = nil, nil, nil end
       if y then
         local ch = 12 / v.page.zoom
         local a = floor(y / ch + 0.5) + 1
         local z = max(a, floor((y + h) / ch + 0.5))
-        if a <= v.scroll then v.scroll = max(0, a - 2)
-        elseif z > v.scroll + v.h - 2 then v.scroll = z - v.h + 2 end
+        local to = a <= v.scroll and a - 2 or z > v.scroll + v.h - 2 and z - v.h + 2
+        if to then
+          local lo, hi = env.limits(v)
+          v.scroll = max(lo, min(hi, to))
+        end
       end
     end
   end
