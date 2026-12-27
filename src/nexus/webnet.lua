@@ -38,16 +38,21 @@ local function cp(n)
   return "?"
 end
 -- UTF-8 -> CraftOS character table (Latin-1)
-local function decode(s)
-  -- a single pass only: each gsub over megabytes of CSS is costly in the game
-  return (s:gsub("([\194-\247])([\128-\191]+)", function(a, rest)
+local glyphs = setmetatable({}, {__index = function(t, all)
+    local a, rest = all:sub(1, 1), all:sub(2)
     local v = a:byte()
     local n = v >= 240 and 3 or v >= 224 and 2 or 1
-    if #rest < n then return end
+    if #rest < n then t[all] = false return false end
     v = v % (n == 3 and 8 or n == 2 and 16 or 32)
     for i = 1, n do v = v * 64 + rest:byte(i) - 128 end
-    return cp(v) .. rest:sub(n + 1)
-  end))
+    v = cp(v) .. rest:sub(n + 1)
+    t[all] = v
+    return v
+end})
+local function decode(s)
+  -- a single pass only: each gsub over megabytes of CSS is costly in the game; the same characters
+  -- repeat all over a page, so each is worked out once
+  return (s:gsub("[\194-\247][\128-\191]+", glyphs))
 end
 local function entities(s)
   return (s:gsub("&(#?%w+);", function(e)

@@ -252,7 +252,9 @@ local function build(p, bk, width, tick)
   -- the first build of a page saves nothing (free load): only after the first snapshot
   local inc = p.root.sa and {map = bk.map or setmetatable({}, {__mode = "v"}), g = p.dep.gen, all = p.dep.all or 0}
   bk.map = inc and inc.map or nil
+  C.begin(bk)
   local boxes = L.build(p.root, bk, tick, inc or nil)
+  C.finish(bk)
   local fr = L.run(boxes, width, tick)
   return boxes, fr
 end
@@ -355,6 +357,7 @@ end
 -- style (and of ::before/::after) of each element under the roots
 local function styles(pg, roots)
   local bk, top, out = pg.bk, pg.p.root, {}
+  C.finish(bk) -- a build that failed halfway leaves it open
   bk.stack, bk.on, bk.anc = {}, {}, {{}, {}, {}}
   M.viewport(pg.w, pg.rows, pg.zoom)
   local function above(n)

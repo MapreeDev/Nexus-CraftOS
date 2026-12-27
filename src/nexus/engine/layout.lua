@@ -820,12 +820,15 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
     end
     local wmax = x2 - x1 + 0.5
     local line, w, sp, lh, real, forced, below, photos = {}, 0, nil, 0, false, false, {}, 0
+    local open -- text of the box that wrote last: its next word joins it
     while i <= n do
       local t = tail or its[i]
       tail = nil
-      if t.br then i = i + 1 forced = true lh = max(lh, CH) break
-      elseif t.abs then fr.abs[#fr.abs + 1] = {b = t.abs, x = x1 + w, y = y} i = i + 1
-      elseif t.fl then
+      local word = t.w
+      if t.sp then if real then sp = t end i = i + 1
+      elseif not word and t.br then i = i + 1 forced = true lh = max(lh, CH) break
+      elseif not word and t.abs then fr.abs[#fr.abs + 1] = {b = t.abs, x = x1 + w, y = y} i = i + 1
+      elseif not word and t.fl then
         i = i + 1
         local m = (num(t.fl.s.m2, cw) or 0) + (num(t.fl.s.m4, cw) or 0)
         if real and w + m + layout(t.fl, cw, nil, nil, nil).w > wmax then
@@ -836,7 +839,6 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           x1, x2 = a - fx, z - fx
           wmax = x2 - x1 + 0.5
         end
-      elseif t.sp then if real then sp = t end i = i + 1
       else
         local tw, f
         local isBig
@@ -862,7 +864,8 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           if t.keep then i = i + 1 end
           break
         end
-        if sp then line[#line + 1] = {x = w, w = bsp and "  " or " ", b = sp.b, big = level(sp.b.s) and lv} w = w + lead sp = nil end
+        if sp and open and open.b == sp.b and not lv then open.w = open.w .. " " w = w + lead sp = nil
+        elseif sp then line[#line + 1] = {x = w, w = bsp and "  " or " ", b = sp.b, big = level(sp.b.s) and lv} w = w + lead sp = nil end
         if t.w and tw > wmax and not t.nw and not real then
           -- word bigger than the line: cuts it
           local c = max(1, floor((wmax - w) / CW))
@@ -874,7 +877,12 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           real = true
           break
         end
-        line[#line + 1] = {x = w, w = t.w, b = t.b, f = f, pad = t.pad, big = isBig and lv or false}
+        if word and open and open.b == t.b and not lv then open.w = open.w .. word
+        else
+          open = {x = w, w = word, b = t.b, f = f, pad = t.pad, big = isBig and lv or false}
+          line[#line + 1] = open
+          if not word then open = nil end
+        end
         w = w + tw
         photos = photos and (t.atom and t.atom.repl == "img" and photos + 1 or not t.atom and not t.w and photos)
         lh = max(lh, f and f.h or isBig and max(lv * CH, t.b.s.lh or 0) or CH) -- title: the site's line height

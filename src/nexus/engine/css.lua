@@ -62,6 +62,8 @@ local blind = false -- matches ignoring states: who could be affected
 -- rule discarded for lack of a name: if it shows up on the page, the sheet must be read again
 local function miss(used, w) used.miss = used.miss or {} used.miss[w] = true end
 local compile
+-- attributes that some selector names: 1 = only whether it is there, 2 = its value
+local NAMED = {}
 local function ident(s, i)
   local n, out = #s, {}
   local j = i
@@ -164,7 +166,9 @@ function compile(s, used)
         local ci = name and v:find("%s+[iI]$")
         if name then v = v:gsub("%s+[iIsS]$", ""):gsub("^[\"'](.*)[\"']$", "%1") else name = trim(body) end
         cur.at = cur.at or {}
-        cur.at[#cur.at + 1] = {name:gsub("\\", ""):lower(), op, ci and v:lower() or v, ci}
+        name = name:gsub("\\", ""):lower()
+        cur.at[#cur.at + 1] = {name, op, ci and v:lower() or v, ci}
+        NAMED[name] = op and 2 or NAMED[name] or 1
         spec = spec + 100
         i = e + 1
       elseif c == ":" then
@@ -214,7 +218,7 @@ function compile(s, used)
           if arg and #l == 0 then return nil end
           cur.host = l
           spec = spec + 100 + b
-        elseif w == "link" or w == "any-link" then cur.at = cur.at or {} cur.at[#cur.at + 1] = {"href"} spec = spec + 100
+        elseif w == "link" or w == "any-link" then cur.at = cur.at or {} cur.at[#cur.at + 1] = {"href"} NAMED.href = NAMED.href or 1 spec = spec + 100
         elseif w == "enabled" then
         elseif STATE[w] then
           cur.st = cur.st or {}
@@ -290,15 +294,14 @@ function stated(l)
 end
 -- scope (text of the sheets) of the rule being matched: it is what :host looks for
 local scope
+-- set when the answer depended on more than tags, classes, ids and attributes from n up: siblings, content, state
+local loose = false
 local function simple(n, c)
   if c.host then
     -- going up from the shadow tree, the root node plays the host's role
     if n.host then n = n.host elseif not (n.shadow and n.shadow.sk == scope) then return false end
     for _, sel in ipairs(c.host) do if match(n, sel, 1) then return true end end
     return #c.host == 0
-  end
-  if c.st and not blind then
-    for j = 1, #c.st do if not state(n, c.st[j]) then return false end end
   end
   if c.tag and c.tag ~= n.tag then return false end
   if c.id and n.attrs.id ~= c.id then return false end
@@ -307,6 +310,10 @@ local function simple(n, c)
     local k = n.cls
     if not k then return false end
     for j = 1, #c.cls do if not k[c.cls[j]] then return false end end
+  end
+  if c.st and not blind then
+    loose = true
+    for j = 1, #c.st do if not state(n, c.st[j]) then return false end end
   end
   if c.at then
     for j = 1, #c.at do
@@ -328,6 +335,7 @@ local function simple(n, c)
     for j = 1, #c.ps do
       local p = c.ps[j]
       local k, ok = p[1], nil
+      if k ~= "is" and k ~= "not" then loose = true end
       if k == "is" or k == "not" then
         ok = false
         for q = 1, #p[2] do if match(n, p[2][q], 1) then ok = true break end end
@@ -360,6 +368,7 @@ function match(n, sel, k)
   local nx = sel[k + 1]
   if not nx then return true end
   local m = c.comb
+  if m == "+" or m == "~" then loose = true end
   if m == ">" then
     n = n.parent
     return n ~= nil and n.attrs ~= nil and match(n, sel, k + 1)
@@ -879,6 +888,7 @@ local function inlineDecls(bk, text)
 end
 -- container width: the one declared on the nearest ancestor; without it, the window's
 local function contains(n, q)
+  loose = true
   local w, p = V.vw, n.parent
   while p do
     if p.box then
@@ -895,6 +905,30 @@ local function contains(n, q)
   return ok
 end
 
+-- elements whose tag, class, id and named attributes are the same from the root down get the same number:
+-- the rules that look only at those answer the same for all of them
+local function kin(bk, n)
+  local id = bk.kin[n]
+  if id then return id end
+  local up, a = n.parent, n.attrs
+  local of = bk.kins[up and up.attrs and kin(bk, up) or 0]
+  local key = n.tag .. " " .. (a.class or "") .. "\1" .. (a.id or "")
+  for name, v in pairs(a) do
+    local how = NAMED[name]
+    if how then key = key .. "\1" .. name .. (how == 2 and "=" .. tostring(v) or "") end
+  end
+  id = of[key]
+  if not id then
+    id = #bk.kins + 1
+    of[key], bk.kins[id] = id, {}
+  end
+  bk.kin[n] = id
+  return id
+end
+-- while one drawing is laid out nothing changes: the rules found for an element serve its kin
+function M.begin(bk) bk.kin, bk.kins, bk.found = {}, {[0] = {}}, {} end
+function M.finish(bk) bk.kin, bk.kins, bk.found = nil, nil, nil end
+
 -- returns d (final properties as text) and vars; elements with the same rules and the same
 -- parent get the SAME tables (nobody changes them later)
 function M.compute(bk, n, pd, pvars, pseudo)
@@ -903,10 +937,21 @@ function M.compute(bk, n, pd, pvars, pseudo)
     book = bk.pe[pseudo]
     if not book then return nil end
   end
+  local kept, id = bk.found and not bk.scoped, nil
+  if kept then
+    id = kin(bk, n)
+    kept = bk.found[pseudo or 1]
+    if not kept then kept = {} bk.found[pseudo or 1] = kept end
+  end
+  local found, nf = nil, 0
+  if kept then found = kept[id] end
+  if found == false then return nil end
+  if found then nf = #found
+  else
   sync(bk, n.parent)
   local anc = bk.anc
   local sc = bk.scoped and treeScope(n)
-  local found, nf = {}, 0
+  found, loose = {}, false
   local function look(t)
     if t then for j = 1, #t do
       local r = t[j]
@@ -931,11 +976,16 @@ function M.compute(bk, n, pd, pvars, pseudo)
   if n.cls then for c in pairs(n.cls) do look(book.byClass[c]) end end
   if n.attrs.id then look(book.byId[n.attrs.id]) end
   for a in pairs(n.attrs) do look(book.byAttr[a]) end
+  if kept and not loose then kept[id] = found end
   if pseudo then
     -- without "content" there is no box
     local any = false
     for j = 1, nf do for _, d in ipairs(found[j].d) do if d[1] == "content" then any = true end end end
-    if not any then return nil end
+    if not any then
+      if kept and not loose then kept[id] = false end
+      return nil
+    end
+  end
   end
   local node = bk.share[pd]
   if not node then node = {} bk.share[pd] = node end
@@ -963,7 +1013,12 @@ function M.compute(bk, n, pd, pvars, pseudo)
     if not pseudo and (node.d["container-type"] or node.d.container) then n.box = node.d end
     return node.d, node.vars
   end
-  if style then found[nf + 1] = {d = inlineDecls(bk, style), l = 95} end
+  if style then
+    local own = {}
+    for j = 1, nf do own[j] = found[j] end
+    found = own
+    found[nf + 1] = {d = inlineDecls(bk, style), l = 95}
+  end
   local vars, own, imps = pvars, false, nil
   local function setVar(d)
     if not own then
