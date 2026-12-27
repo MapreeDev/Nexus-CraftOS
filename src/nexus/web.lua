@@ -411,8 +411,7 @@ local function imager()
       if dirty then for _, v in ipairs(views) do if v.page then v.page.strip = nil end end onAll(body) dirty = false end
       if did then
         note("pronto")
-        local f = fs.open("/nexus/tempos.log", "w")
-        if f then f.write(table.concat(notes, "\n")) f.close() end
+        pcall(function() local f = fs.open("/nexus/tempos.log", "w") f.write(table.concat(notes, "\n")) f.close() end) -- disco cheio nao derruba
       end
       os.queueEvent("web_pics")
     end
