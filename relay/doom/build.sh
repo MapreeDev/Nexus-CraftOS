@@ -34,7 +34,7 @@ $sdk/bin/clang --target=wasm32-wasip1 -O2 -w -DNORMALUNIX -DLINUX -D_DEFAULT_SOU
 
 # o host e do relay (mesmo codigo que os testes usam); so o WasmDoom e daqui
 core=../src/core/dev/mapree/nexusrelay
-java="java/dev/mapree/nexusrelay/WasmDoom.java ../src/doom/dev/mapree/nexusrelay/*.java $core/Encoder.java $core/Dfpwm.java ../src/boot/dev/mapree/nexusrelay/Reply.java"
+java="java/dev/mapree/nexusrelay/WasmDoom.java ../src/doom/dev/mapree/nexusrelay/*.java $core/Encoder.java $core/Screen.java $core/Dfpwm.java ../src/boot/dev/mapree/nexusrelay/Reply.java"
 libs=$(file libs | tr '\n' ':')
 javac --release 21 -encoding UTF-8 -proc:none -nowarn -d build/out/jar -cp "$libs" $java
 

@@ -17,6 +17,7 @@ end
 local BAD = "resposta inválida do relay"
 
 local function run()
+  local paint = assert(loadfile("/nexus/screen.lua", nil, _ENV))()
   local tunnel = assert(loadfile("/nexus/tunnel.lua", nil, _ENV))()
   local relay = tunnel.find("doom", nexus_doom)
   if not relay then return "Doom precisa do nexus-relay.jar (no servidor ou em nexus.tv)" end
@@ -163,35 +164,18 @@ local function run()
     local sound = body:sub(p, p + length - 1)
     assert(#sound == tonumber(length), BAD)
     p = p + length
-    for i, size in ipairs(sizes) do
-      local flag = body:byte(p)
-      assert(flag == 0 or flag == 1, BAD)
-      p = p + 1
-      if flag == 1 then
-        assert(#body >= p + 47, BAD)
-        for c = 0, 15 do
-          local r, g, b = body:byte(p + c * 3, p + c * 3 + 2)
-          for _, v in ipairs(views) do
-            if v.size == i then v.t.setPaletteColour(2 ^ c, r * 65536 + g * 256 + b) end
-          end
-        end
-        p = p + 48
-      end
-      local rows = body:byte(p)
-      assert(rows, BAD)
-      p = p + 1
-      for _ = 1, rows do
-        local y, x, n = body:byte(p, p + 2)
-        assert(n and n > 0 and y < size.h and x + n <= size.w and #body >= p + 2 + 3 * n, BAD)
-        local text = body:sub(p + 3, p + 2 + n)
-        local fg, bg = body:sub(p + 3 + n, p + 2 + 2 * n), body:sub(p + 3 + 2 * n, p + 2 + 3 * n)
-        assert(not fg:find("[^0-9a-f]") and not bg:find("[^0-9a-f]"), BAD)
+    p = paint(body, p, sizes, function(i, rgb)
+      for c = 0, 15 do
+        local r, g, b = rgb:byte(c * 3 + 1, c * 3 + 3)
         for _, v in ipairs(views) do
-          if v.size == i then write(v, v.ox + x + 1, v.oy + y + 1, text, fg, bg) end
+          if v.size == i then v.t.setPaletteColour(2 ^ c, r * 65536 + g * 256 + b) end
         end
-        p = p + 3 + 3 * n
       end
-    end
+    end, function(i, x, y, text, fg, bg)
+      for _, v in ipairs(views) do
+        if v.size == i then write(v, v.ox + x + 1, v.oy + y + 1, text, fg, bg) end
+      end
+    end)
     assert(p == #body + 1, BAD)
     hear(sound)
   end

@@ -21,6 +21,9 @@ public final class NexusRelayMod {
         Runtime.getRuntime().addShutdownHook(new Thread(doom::close));
         var names = new Names(Path.of("nexus-relay-dns.txt"), System::currentTimeMillis);
         ComputerCraftAPI.registerAPIFactory(computer -> new DnsApi(computer::getID, names));
+        var gpu = new Gpu(GpuConfig.load(TunnelConfig.FILE), System.out::println);
+        ComputerCraftAPI.registerAPIFactory(computer -> ChannelApi.gpu(computer::getID, computer::queueEvent, gpu));
+        Runtime.getRuntime().addShutdownHook(new Thread(gpu::close));
         boolean players = PlayersApi.enabled(TunnelConfig.FILE);
         var tickets = new Tickets(System::currentTimeMillis);
         ComputerCraftAPI.registerAPIFactory(computer -> new PlayersApi(computer, computer::queueEvent, players, tickets));

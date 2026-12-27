@@ -21,6 +21,7 @@ A instalação grava o navegador (cerca de 330 KB; o disco padrão de um computa
 | Zap | `zap` | cerca de 30 KB |
 | WebP | primeira imagem `.webp` | cerca de 35 KB |
 | player de vídeo | primeiro vídeo ou endereço do YouTube | cerca de 10 KB |
+| placa de vídeo (WebGPU) | página que usa `navigator.gpu` | cerca de 40 KB |
 | Doom | `doom` ou o botão | cerca de 15 KB |
 | explorador de arquivos | botão "Arquivos" | cerca de 8 KB |
 | verificação da rede do jogo | ao aprovar um site da rede | cerca de 3 KB |
