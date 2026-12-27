@@ -2,7 +2,7 @@
 # roda os testes; o primeiro uso baixa as paginas para test/cache
 cd "$(dirname "$0")/.." && mkdir -p test/out/js && st=0
 for f in $(find src install.lua nexusnet -name '*.lua'); do luajit -bl "$f" >/dev/null || st=1; done
-T="install webnet html js/errors js/quotes js/prop js/named js/emptystat js/upvalues js/theme js/lostreply js/hydrate js/reactdev js/samelink js/page image imgwait onephoto webp webpl ratio bgimg svgfit icons imgq css js/lib js/lib2 js/dom js/webapi js/utf8 js/fallback js/visible js/cache js/locals js/modules js/apps layout forms contact states app anchor update zoom netpage nexusnet"
+T="install webnet html js/errors js/quotes js/prop js/named js/emptystat js/upvalues js/theme js/lostreply js/hydrate js/reactdev js/samelink js/page image imgwait onephoto webp webpl ratio bgimg svgfit icons imgq css js/lib js/lib2 js/dom js/webapi js/utf8 js/fallback js/visible js/cache js/locals js/modules js/apps layout forms contact states app anchor update zoom netpage nexusnet tunnel"
 # um por nucleo (alguns testes medem tempo); cada um deixa a saida em test/out/NOME.log
 echo $T | tr ' ' '\n' | xargs -P "$(nproc 2>/dev/null || echo 2)" -I{} sh -c 'luajit test/{}.lua >test/out/{}.log 2>&1; echo $? >test/out/{}.st'
 luajit test/box/run.lua >test/out/box.log 2>&1; b=$?
