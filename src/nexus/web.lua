@@ -371,7 +371,7 @@ local function imager()
             local at = p.b.n.attrs
             if im.nw and not (p.b.aw or p.b.ah) and type(p.b.s.w) == "nil" and type(p.b.s.h) == "nil" and not at.width then
               at.width, at.height, relay = tostring(im.nw), tostring(im.nh), true
-            elseif im.nw and im.nh > 0 and not at.nxratio and not (p.b.aw and p.b.ah) and (at.width or ""):find("%", 1, true) then
+            elseif im.nw and im.nh > 0 and not at.nxratio and not ((p.b.aw or p.b.s.w) and (p.b.ah or p.b.s.h)) then -- falta um lado: o outro sai da foto
               at.nxratio, relay = im.nw / im.nh, true
             end
           end

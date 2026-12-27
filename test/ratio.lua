@@ -7,3 +7,11 @@ find(p.root or p.doc or p)
 local pg = E.render(p, {cols = 100, rows = 38})
 assert(pg.h >= 8 and pg.h <= 10, "altura " .. pg.h) -- 400 px / 4 = 100 px = 8,3 linhas
 print("RATIO OK")
+-- so com width, a foto que nao chegou guarda o lugar de uma foto, nao de uma linha; icone fica quadrado
+local function height(html)
+  local q = E.parse{html = "<style>body{margin:0}img{display:block}</style>" .. html, entities = function(s) return s end, load = function() return {} end}
+  return E.render(q, {cols = 100, rows = 38}).h
+end
+assert(height('<img src=a width=360>') == 20, "altura de foto: " .. height('<img src=a width=360>'))
+assert(height('<img src=a width=48>') == 4, "icone: " .. height('<img src=a width=48>'))
+print("LARGURA OK")

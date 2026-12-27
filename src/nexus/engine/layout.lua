@@ -585,7 +585,8 @@ local function replSize(b, aw, ch)
     w = b.aw or (b.repl == "svg" and 24) or min(#(b.alt or "") * CW + 16, 160)
     h = b.ah
   end
-  if w and not h then h = ratio and w / ratio or b.ah or (b.repl == "svg" and w or 32)
+  -- foto que ainda nao chegou: icone e quadrado, o resto guarda o lugar de uma 3x2
+  if w and not h then h = ratio and w / ratio or b.ah or (b.repl == "svg" and w or b.repl == "img" and (w <= 64 and w or w * 2 / 3) or 32)
   elseif h and not w then w = ratio and h * ratio or b.aw or h end
   local mw = num(s.maxw, aw)
   if mw and w > mw then if not num(s.h, ch) then h = h * mw / w end w = mw end
