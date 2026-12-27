@@ -22,3 +22,7 @@ console.log("x".repeat(20000).match(/^.*$/)[0].length, "ab".repeat(3000).match(/
   const s = /b/y; s.lastIndex = 1; console.log(s.test('ab'), s.lastIndex, s.test('ab'))
   console.log('a,b;c'.split(/;|,/).join('|'), 'aXaX'.split(/x/i).join('|'), 'abab'.replace(/^ab/g, '_'), 'abab'.search(/b/))
 }
+// a group holding only an assertion is still a group: it may be quantified
+console.log('ab'.replace(/(?:^)?b/g, '_'), /a(?:$)*/.test('a'), 'xaa'.match(/(?:a)+/)[0], /(?:ab)c/.exec('zabc').index)
+// empty alternatives and groups
+console.log(/x(?:|y)z/.test('xz'), 'abc'.replace(/()b/, '_'), new RegExp('').test('a'), 'ab'.split(/(?:)/).join('|'), /^(a|)$/.test(''))

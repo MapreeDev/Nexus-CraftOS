@@ -480,7 +480,8 @@ local function compile(src, flags)
       local a, rest = list[j].m, m
       m = function(s, i, c, k) return a(s, i, c, function(e) return rest(s, e, c, k) end) end
     end
-    return {m = m, first = list[1].one or list[1].first}
+    local head = list[1]
+    return {m = m, first = head and (head.one or head.first)}
   end
   local disjunction
   local function look(body, ahead, neg)
@@ -639,7 +640,11 @@ local function compile(src, flags)
       while p <= #src and peek() ~= "|" and peek() ~= ")" do list[#list + 1] = term() end
       alts[#alts + 1] = seq(list)
     until not eat("|")
-    if #alts == 1 then return alts[1] end
+    if #alts == 1 then
+      -- a new node: a group must not inherit "assert" or "one" from its only term
+      local a = alts[1]
+      return {m = a.m, first = a.one or a.first}
+    end
     return {m = function(s, i, c, k)
       for j = 1, #alts do
         step()
