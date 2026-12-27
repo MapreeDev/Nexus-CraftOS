@@ -1470,6 +1470,7 @@ local function stringify(value, replacer, space)
     elseif t == "number" then w((v - v == 0) and numstr(v) or "null")
     elseif t == "boolean" then w(v and "true" or "false")
     elseif v == NULL then w("null")
+    elseif getmetatable(v).big then typeError("Do not know how to serialize a BigInt")
     else
       if stack[v] then typeError("Converting circular structure to JSON") end
       stack[v] = true
