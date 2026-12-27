@@ -93,4 +93,25 @@ S.has(srv.text(), "segue vivo", "terminate no servidor: " .. srv.text())
 S.has(srv.text(), "send true", "o callback recebe o erro")
 S.has(srv.text(), "fechou", "o servidor ve o fechamento")
 S.has(cli.text(), "sem erro", "send depois de fechar no cliente")
+-- maxPayload, como no pacote ws: mensagem maior fecha com 1009
+W = S.world()
+srv = W.computer(1, {files = {["/s.js"] = [[
+const { WebSocketServer } = require('ws')
+new WebSocketServer({ port: 1, maxPayload: 4 }).on('connection', ws => {
+  ws.on('message', d => console.log('veio', String(d)))
+  ws.on('close', code => console.log('fechou', code))
+})
+]]}})
+cli = W.computer(2, {files = {["/c.js"] = [[
+const ws = new WebSocket('ws://pc1:1')
+ws.onopen = () => { ws.send('1234'); ws.send('12345') }
+ws.onclose = e => console.log('cliente', e.code)
+]]}})
+srv.node("/s.js")
+W.run(100)
+cli.node("/c.js")
+W.run(5000)
+S.has(srv.text(), "veio 1234\n", "no limite passa")
+S.eq(srv.text():find("veio 12345", 1, true), nil, "maior nao chega")
+S.has(cli.text(), "cliente 1009", "quem mandou fica sabendo")
 S.done("WS")

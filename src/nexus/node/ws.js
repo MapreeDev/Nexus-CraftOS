@@ -5,7 +5,7 @@ const { Buffer } = require('buffer');
 const http = require('http');
 const Standard = globalThis.WebSocket;
 
-const payload = data => typeof data === 'string' ? Buffer.from(data) : Buffer.from(data);
+const payload = data => Buffer.from(data);
 
 // cliente: mesma conexao, eventos no formato do Node
 class WebSocket extends EventEmitter {
@@ -92,8 +92,14 @@ class WebSocketServer extends EventEmitter {
     if (this.options.path && path.split('?')[0] !== this.options.path) return false;
     const ws = new Peer();
     ws._conn = conn;
+    const max = this.options.maxPayload;
     conn.on({
-      message: (data, binary) => { if (ws._state === 1) ws.emit('message', payload(binary ? data.buffer : data), binary); },
+      message: (data, binary) => {
+        if (ws._state !== 1) return;
+        const bytes = payload(binary ? data.buffer : data);
+        if (max && bytes.length > max) return ws.close(1009);
+        ws.emit('message', bytes, binary);
+      },
       error: message => { if (ws.listenerCount('error')) ws.emit('error', new Error(message)); },
       close: (code, reason) => {
         ws._state = 3;
