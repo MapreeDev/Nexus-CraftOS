@@ -1,12 +1,14 @@
 -- files: explorador de arquivos (so leitura) e o que toca direto do disco, sem relay
-local W = ...
+local W, t = ...
 local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 local F = {}
 local ROOT, VIEW = "local/arquivos", "local/arquivo/"
 local BIG = 100000 -- texto maior que isso aparece cortado
-local KINDS = {png = "imagem", jpg = "imagem", jpeg = "imagem", webp = "imagem", svg = "imagem", nfp = "desenho", bimg = "v\237deo",
-  dfpwm = "\225udio", html = "p\225gina", htm = "p\225gina", txt = "texto", md = "texto", lua = "texto", json = "texto", cfg = "texto",
-  log = "texto", mp4 = "MP4", webm = "MP4", mov = "MP4", mkv = "MP4", m4v = "MP4"}
+-- kind of a file by extension: the key of its name on screen
+local KINDS = {png = "files.image", jpg = "files.image", jpeg = "files.image", webp = "files.image", svg = "files.image",
+  nfp = "files.drawing", bimg = "files.video", dfpwm = "files.audio", html = "files.page", htm = "files.page", txt = "files.text",
+  md = "files.text", lua = "files.text", json = "files.text", cfg = "files.text", log = "files.text", mp4 = "files.mp4",
+  webm = "files.mp4", mov = "files.mp4", mkv = "files.mp4", m4v = "files.mp4"}
 local PLAYS = {dfpwm = true, bimg = true, nfp = true}
 
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
@@ -31,11 +33,11 @@ local function frame(title, body)
     "p,pre{margin:8px 16px}a{color:#fafaf9;display:block;padding:0 16px}.d{color:#60a5fa}small{color:#a8a29e}img{display:block;max-width:100%;margin:0 auto}</style>" .. body
 end
 local function back(path)
-  return '<a class=d href="browser:file:' .. enc(path:match("^(.*)/") or "") .. '">\27 voltar</a>'
+  return '<a class=d href="browser:file:' .. enc(path:match("^(.*)/") or "") .. '">\27 ' .. t("files.back") .. "</a>"
 end
 
 local function listing(dir)
-  if not fs.isDir(dir) then return frame("Arquivos", "<p>Essa pasta n\227o existe") end
+  if not fs.isDir(dir) then return frame(t("files.title"), "<p>" .. t("files.no_folder")) end
   local dirs, files = {}, {}
   for _, n in ipairs(fs.list(dir)) do
     local t = fs.isDir(join(dir, n)) and dirs or files
@@ -49,25 +51,25 @@ local function listing(dir)
     out[#out + 1] = "<a" .. class .. ' href="browser:file:' .. enc(join(dir, n)) .. '">' .. esc(n) .. tail .. "</a>"
   end
   for _, n in ipairs(dirs) do add(n, "/", " class=d") end
-  for _, n in ipairs(files) do add(n, " <small>" .. size(fs.getSize(join(dir, n))) .. " " .. (KINDS[ext(n)] or "arquivo") .. "</small>", "") end
-  if #dirs + #files == 0 then out[#out + 1] = "<p>Pasta vazia" end
-  return frame(dir == "" and "Arquivos" or name(dir), table.concat(out))
+  for _, n in ipairs(files) do add(n, " <small>" .. size(fs.getSize(join(dir, n))) .. " " .. t(KINDS[ext(n)] or "files.file") .. "</small>", "") end
+  if #dirs + #files == 0 then out[#out + 1] = "<p>" .. t("files.empty") end
+  return frame(dir == "" and t("files.title") or name(dir), table.concat(out))
 end
 local function view(path)
   local n = name(path)
-  if not fs.exists(path) or fs.isDir(path) then return frame(n, back(path) .. "<p>Esse arquivo n\227o existe") end
+  if not fs.exists(path) or fs.isDir(path) then return frame(n, back(path) .. "<p>" .. t("files.no_file")) end
   local e, images = ext(path), nil
-  if KINDS[e] == "imagem" then
+  if KINDS[e] == "files.image" then
     local src = "http://nexus.disk/" .. enc(path)
     return frame(n, back(path) .. '<img src="' .. src .. '">'), {[src] = read(path)}
   end
-  if KINDS[e] == "MP4" then
-    return frame(n, back(path) .. "<p>O CraftOS n\227o decodifica MP4, e mandar o arquivo do disco ao relay n\227o \233 suportado: publique-o na rede e abra o endere\231o (<i>play https://...</i>).")
+  if KINDS[e] == "files.mp4" then
+    return frame(n, back(path) .. "<p>" .. t("files.mp4_unsupported"))
   end
   local s = read(path)
   if e == "html" or e == "htm" then return W.decode(s), nil, false end
-  if s:sub(1, 4096):find("%z") then return frame(n, back(path) .. "<p>Arquivo bin\225rio (" .. size(#s) .. ")") end
-  local cut = #s > BIG and "<p>(s\243 o come\231o)" or ""
+  if s:sub(1, 4096):find("%z") then return frame(n, back(path) .. "<p>" .. t("files.binary", {size = size(#s)})) end
+  local cut = #s > BIG and "<p>" .. t("files.truncated") or ""
   return frame(n, back(path) .. "<pre>" .. W.decode(s:sub(1, BIG)):gsub("&", "&amp;"):gsub("<", "&lt;") .. "</pre>" .. cut)
 end
 -- pagina de um endereco local/arquivos... ou local/arquivo/...; depois, as imagens dela e se e do

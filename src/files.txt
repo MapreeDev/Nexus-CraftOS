@@ -18,6 +18,7 @@ nexus/fetch.lua
 nexus/files.lua
 nexus/get.lua
 nexus/home.lua
+nexus/i18n.lua
 nexus/identity.lua
 nexus/js/bigint.lua
 nexus/js/core.lua
@@ -29,6 +30,8 @@ nexus/js/lib.lua
 nexus/js/lib2.lua
 nexus/js/parse.lua
 nexus/js/webapi.lua
+nexus/lang/en.lua
+nexus/lang/pt.lua
 nexus/media.lua
 nexus/names.lua
 nexus/net.lua

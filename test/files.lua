@@ -43,7 +43,10 @@ fs = {
 textutils = {unserialize = function() error("falhou: o arquivo nao pode passar por load") end}
 local queued = {}
 os.queueEvent = function(...) queued[#queued + 1] = {...} end
-local F = assert(loadfile("src/nexus/files.lua"))(W)
+local lang = "pt"
+settings = {get = function() return lang end}
+local I = assert(loadfile("src/nexus/i18n.lua"))("src/nexus")
+local F = assert(loadfile("src/nexus/files.lua"))(W, I.t)
 local fails = 0
 local function eq(a, b, m) if a ~= b then fails = fails + 1 print("FALHOU " .. m .. ": " .. tostring(a) .. " ~= " .. tostring(b)) end end
 local function has(s, x, m) eq(s:find(x, 1, true) ~= nil, true, m .. ": falta " .. x .. " em " .. s) end
@@ -55,6 +58,10 @@ has(root, 'href="browser:file:a.txt"', "arquivo")
 has(root, "10 B", "tamanho")
 eq(root:find('file:disk"') < root:find('file:a.txt"'), true, "pastas primeiro")
 local d = F.page("local/arquivos/disk")
+lang = "en"
+has(F.page("local/arquivos"), "<title>Files</title>", "title in English")
+has(F.page("local/arquivos/disk"), "image</small>", "kind in English")
+lang = "pt"
 has(d, 'href="browser:file:">', "voltar para a raiz")
 has(d, 'href="browser:file:disk%2Fa%20b%26c.lua">a b&amp;c.lua', "nome escapado")
 has(d, "imagem", "tipo")

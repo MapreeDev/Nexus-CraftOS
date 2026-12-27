@@ -25,6 +25,7 @@ local function mk(w,h) local t={rows={},pal={},cx=1,cy=1} t.getSize=function() r
   t.setTextScale=function() end t.setCursorBlink=function(x) t.blink=x end t.setBackgroundColor=function() end t.setTextColor=function() end t.clear=function() end return t end
 PC,MON=mk(51,19),mk(36,24)
 MONS={right=MON}
+disk={getMountPath=function() end}
 term={current=function() return PC end,nativePaletteColour=function() return 0 end}
 peripheral={getNames=function() local r={} for k in pairs(MONS) do r[#r+1]=k end return r end,hasType=function() return true end,wrap=function(n) return MONS[n] end}
 parallel={waitForAny=function(...) local cs={} for i,f in ipairs{...} do cs[i]=coroutine.create(f) end
@@ -46,6 +47,9 @@ function shot(t,name) name="test/out/"..name local f=real(name..".bin","wb") f:w
   os.execute("python3 -I test/png.py "..name..".bin "..name..".png 0 999") end
 
 http.request=function(o) local r=http.get(o) if r and r.getResponseCode()<400 then q("http_success",o.url,r) else q("http_failure",o.url,"erro") end return true end
-settings={get=function(_,d) return d end}
+-- the screens are checked in Portuguese; a test that sets nexus.lang gets what it set
+local prefs={["nexus.lang"]="pt"}
+settings={get=function(k,d) if prefs[k]==nil then return d end return prefs[k] end,
+  set=function(k,v) prefs[k]=v end,save=function() return true end}
 PLAT=1
 fs=fs or {open=function() return {write=function(s) NOTES=s end,close=function() end} end}

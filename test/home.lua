@@ -72,4 +72,25 @@ steps = {
 }
 assert(loadfile("/nexus/web.lua"))()
 assert(n > #steps, "failed: stopped early at 132x48")
+-- the language item turns the whole page to English and back, and the choice is kept
+PC.w, PC.h = 51, 19
+local saves = 0
+settings.save = function() saves = saves + 1 end
+n, t = 0, os.clock()
+steps = {
+  function()
+    local x, y = find(PC, "Idioma/Language")
+    assert(x, "failed: no language item\n" .. text(PC))
+    Q[#Q + 1] = {"mouse_click", 1, x, y} Q[#Q + 1] = {"mouse_up", 1, x, y} end,
+  function()
+    for _, w in ipairs{"Search or open a site", "Files", "Network", "Wikipedia", "version ", "Idioma/Language"} do
+      assert(find(PC, w), "failed: " .. w .. " not in English\n" .. text(PC))
+    end
+    assert(settings.get("nexus.lang") == "en" and saves == 1, "failed: choice not saved")
+    local x, y = find(PC, "Idioma/Language")
+    Q[#Q + 1] = {"mouse_click", 1, x, y} Q[#Q + 1] = {"mouse_up", 1, x, y} end,
+  function() assert(find(PC, "Buscar ou abrir um site") and settings.get("nexus.lang") == "pt", "failed: not back to Portuguese\n" .. text(PC)) end,
+}
+assert(loadfile("/nexus/web.lua"))()
+assert(n > #steps, "failed: stopped early at the language item")
 print("HOME OK")

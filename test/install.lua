@@ -85,10 +85,10 @@ list = published
 assert(run())
 local G = assert(loadfile("src/nexus/get.lua"))()
 local function optional(name) return next(G.parts(name)) ~= nil end
-for _, name in ipairs{"nexus/js/init.lua", "nexus/js/dom.lua", "nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html"} do
+for _, name in ipairs{"nexus/js/init.lua", "nexus/js/dom.lua", "nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html", "nexus/lang/en.lua", "nexus/lang/pt.lua"} do
   assert(optional(name), "falhou: deveria ser sob demanda: " .. name)
 end
-for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "zap.lua", "nexus/web.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua"} do
+for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "zap.lua", "nexus/web.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua", "nexus/i18n.lua"} do
   assert(not optional(name), "falhou: faz parte do nucleo: " .. name)
 end
 -- enxugar nao muda o programa nem a linha dos erros
@@ -100,7 +100,7 @@ for _, name in ipairs(all) do
   local want = real("src/" .. name)
   if name:find("%.lua$") then same(G.slim(want), want, name) end
   local got = disk["/" .. name]
-  if optional(name) then assert(not got, "falhou: instalou o que e sob demanda: " .. name)
+  if optional(name) and name ~= "nexus/lang/en.lua" then assert(not got, "falhou: instalou o que e sob demanda: " .. name)
   else
     n = n + 1
     assert(got == (name:find("%.lua$") and G.slim(want) or want), "falhou: faltou ou mudou " .. name)

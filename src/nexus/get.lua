@@ -12,6 +12,9 @@ M.PARTS = {
   video = {name = "o player de v\237deo", has = "^nexus/tv%.lua$", "^nexus/tv%.lua$"},
   zap = {name = "o Zap", has = "^nexus/zap/", "^nexus/zap/"},
   files = {name = "o explorador de arquivos", has = "^nexus/files%.lua$", "^nexus/files%.lua$"},
+  -- only the language chosen is kept on disk
+  lang_en = {name = "the English texts", has = "^nexus/lang/en%.lua$", "^nexus/lang/en%.lua$"},
+  lang_pt = {name = "os textos em portugu\234s", has = "^nexus/lang/pt%.lua$", "^nexus/lang/pt%.lua$"},
 }
 
 -- partes a que um arquivo pertence; nenhuma = nucleo

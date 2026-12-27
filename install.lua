@@ -29,6 +29,7 @@ FILES[#FILES + 1] = VERSION -- por ultimo: instalacao interrompida continua ofer
 local G = assert(load(download("nexus/get.lua"), "@get.lua", "t", _ENV))()
 local used = {}
 if WANT then used[WANT] = true end
+used["lang_" .. (settings and settings.get("nexus.lang") == "pt" and "pt" or "en")] = true
 for _, name in ipairs(FILES) do
   for key in pairs(G.parts(name)) do
     if name:find(G.PARTS[key].has) and fs.exists("/" .. name) then used[key] = true end

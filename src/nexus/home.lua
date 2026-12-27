@@ -1,7 +1,8 @@
--- pagina inicial. new: versao publicada maior que a instalada; zap: computador que tem um servidor Zap
-local VERSION, new, zap = ...
-local apps = {{"V\237deo", "browser:edit:play ", "abrir link"}, {"Arquivos", "browser:arquivos", "deste PC"}, {"NexusNet", "browser:nexusnet", "pasta comum"}, {"Doom", "browser:doom", "jogar"}, {"Rede", "browser:rede", "sites .local"}}
-if zap then apps[#apps + 1] = {"Zap", "http://pc" .. zap .. "/", "mensagens"} end
+-- home page. new: published version newer than the installed one; zap: computer running a Zap server
+local VERSION, new, zap, t = ...
+local apps = {{t("home.video"), "browser:edit:play ", t("home.video_hint")}, {t("home.files"), "browser:arquivos", t("home.files_hint")},
+  {"NexusNet", "browser:nexusnet", t("home.nexusnet_hint")}, {"Doom", "browser:doom", t("home.doom_hint")}, {t("home.lan"), "browser:rede", t("home.lan_hint")}}
+if zap then apps[#apps + 1] = {"Zap", "http://pc" .. zap .. "/", t("home.zap_hint")} end
 local function links(class, list)
   local out = {'<div class="' .. class .. '">'}
   for _, l in ipairs(list) do out[#out + 1] = '<a href="' .. l[2] .. '">' .. l[1] .. (l[3] and "<small>" .. l[3] .. "</small>" or "") .. "</a>" end
@@ -14,11 +15,12 @@ h1{color:#ff9233;margin:0 0 12px;font-size:28px;line-height:36px;text-align:cent
 h2{color:#a8a29e;font-size:12px;line-height:12px;margin:0;font-weight:400}.web{display:grid;grid-template-columns:repeat(3,1fr);gap:0 16px}.web a{color:#ffb67a}
 p{color:#78716c;margin:12px 0 0}@media(min-width:900px){small{display:block}main{padding-top:72px}h1{font-size:48px;line-height:60px;margin-bottom:24px}.q{padding:12px 16px;margin-bottom:36px}
 .app{margin-bottom:36px;grid-template-columns:repeat(]] .. #apps .. [[,1fr)}.app a{padding:12px 16px}h2{margin-bottom:12px}.web{gap:12px 16px}}</style><main>]]
-  .. (new and '<a class=new href="browser:update">Atualizar para a vers\227o ' .. new .. "</a>" or "")
-  .. '<h1>Nexus</h1><a class=q href="browser:edit:">Buscar ou abrir um site</a>'
+  .. (new and '<a class=new href="browser:update">' .. t("home.update", {version = new}) .. "</a>" or "")
+  .. '<h1>Nexus</h1><a class=q href="browser:edit:">' .. t("home.search") .. "</a>"
   .. links("app", apps)
-  .. "<h2>Sites</h2>"
-  .. links("web", {{"YouTube", "https://www.youtube.com/"}, {"Wikip\233dia", "https://pt.wikipedia.org"},
+  .. "<h2>" .. t("home.sites") .. "</h2>"
+  .. links("web", {{"YouTube", "https://www.youtube.com/"}, {t("home.wikipedia"), t("home.wikipedia_url")},
     {"Minecraft Wiki", "https://minecraft.wiki"}, {"CC: Tweaked", "https://tweaked.cc"}, {"Hacker News", "https://news.ycombinator.com"},
     {"DuckDuckGo", "https://html.duckduckgo.com/html/"}})
-  .. "<p>vers\227o " .. VERSION .. "</main>"
+  -- bilingual on purpose: it must be found by someone who cannot read the language in use
+  .. "<p>" .. t("home.version", {version = VERSION}) .. ' \183 <a style="display:inline;color:#ffb67a" href="browser:lang">Idioma/Language</a></main>'

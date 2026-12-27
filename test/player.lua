@@ -72,7 +72,7 @@ fs = {
   getSize = function(p) return #disk[p] end,
 }
 textutils = {unserialize = function() return nil end}
-settings = {get = function(_, d) return d end}
+settings = {get = function(k, d) if k == "nexus.lang" then return "pt" end return d end}
 
 local function find(t, s)
   for y = 1, t.h do

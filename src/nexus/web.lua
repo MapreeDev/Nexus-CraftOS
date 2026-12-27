@@ -9,6 +9,7 @@ local data = assert(loadfile(DIR .. "/sitedata.lua", nil, _ENV))("/.nexus-dados"
 local W = assert(loadfile(DIR .. "/webnet.lua", nil, _ENV))(http, data)
 local E = assert(loadfile(DIR .. "/engine/init.lua", nil, _ENV))(DIR .. "/engine")
 local sound = assert(loadfile(DIR .. "/sound.lua", nil, _ENV))()
+local i18n = assert(loadfile(DIR .. "/i18n.lua", nil, _ENV))(DIR)
 local native = term.current()
 local floor, max, min = math.floor, math.max, math.min
 
@@ -18,7 +19,7 @@ local VERSION_URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/m
 local newer -- versao publicada, quando maior que a instalada
 local function home(zap)
   os.queueEvent("web_scout") -- procura de novo quem tem Zap (scout)
-  return assert(loadfile(DIR .. "/home.lua", nil, _ENV))(VERSION, newer, zap)
+  return assert(loadfile(DIR .. "/home.lua", nil, _ENV))(VERSION, newer, zap, i18n.t)
 end
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 local function errorHtml(url, msg)
@@ -86,7 +87,7 @@ end
 local nav = {doc = {}, mods = {}}
 -- partes carregadas so quando usadas (media, files)
 function nav.mod(name)
-  nav.mods[name] = nav.mods[name] or assert(loadfile(DIR .. "/" .. name .. ".lua", nil, _ENV))(W)
+  nav.mods[name] = nav.mods[name] or assert(loadfile(DIR .. "/" .. name .. ".lua", nil, _ENV))(W, i18n.t)
   return nav.mods[name]
 end
 local function address(s)
@@ -1351,6 +1352,19 @@ local function release()
   active = nil
   if restate() then show() end
 end
+function nav.language()
+  local old = i18n.lang()
+  local new = old == "pt" and "en" or "pt"
+  settings.set("nexus.lang", new) -- before the download: an update along the way installs the new one
+  local why = nav.part("lang_" .. new)
+  if why and not nav.reopen then
+    settings.set("nexus.lang", old)
+    return setStatus(why)
+  end
+  pcall(settings.save)
+  saved, savedOrder = {}, {} -- pages drawn in the old language
+  go("local/home", true)
+end
 local function click(v, x, y)
   if y == 1 then
     F.blur()
@@ -1404,6 +1418,7 @@ local function click(v, x, y)
   if hit == "browser:doom" and pg.home then video = {doom = true} os.queueEvent("web_tv") return end
   if hit == "browser:arquivos" and pg.home then go("local/arquivos") return end
   if hit == "browser:rede" and pg.home then go("local/rede") return end
+  if hit == "browser:lang" and pg.home then nav.language() return end
   -- so as paginas do proprio explorador alcancam o disco
   local file = pg.files and hit:match("^browser:file:(.*)$")
   if file then

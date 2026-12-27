@@ -2,9 +2,9 @@
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
-local manifest = "base http://base/src/\nnexus/doom.lua 1:1\nnexus/tunnel.lua 1:1\nnexus/node/init.lua 1:1\nnexus/zap/server.js 1:1\nnexus/js/dom.lua 1:1\n"
+local manifest = "base http://base/src/\nnexus/doom.lua 1:1\nnexus/tunnel.lua 1:1\nnexus/node/init.lua 1:1\nnexus/zap/server.js 1:1\nnexus/js/dom.lua 1:1\nnexus/lang/en.lua 1:1\n"
 fs = {
-  exists = function(p) return not (p == "/nexus/doom.lua" or p:find("^/nexus/node/") or p:find("^/nexus/zap/") or p == "/nexus/js/dom.lua") end,
+  exists = function(p) return not (p == "/nexus/doom.lua" or p:find("^/nexus/node/") or p:find("^/nexus/zap/") or p == "/nexus/js/dom.lua" or p == "/nexus/lang/en.lua") end,
   getFreeSpace = function() return 1e6 end, isDir = function() return false end, list = function() return {} end,
   open = function(p) if p == "/nexus/manifest" then return {readAll = function() return manifest end, close = function() end} end
     return {write = function() end, close = function() end} end,
@@ -47,7 +47,11 @@ local function find(w) for y = 2, PC.h - 1 do local x = PC.rows[y] and PC.rows[y
 local steps = {
   function() local x, y = find("Doom") assert(x, "falhou: sem o botao") Q[#Q + 1] = {"mouse_click", 1, x + 1, y} end,
   function() assert(PC.rows[PC.h][1]:find("Sem rede para baixar o Doom", 1, true), "falhou: sem o motivo: " .. PC.rows[PC.h][1])
-    assert(find("Arquivos"), "falhou: a pagina nao voltou") end,
+    assert(find("Arquivos"), "falhou: a pagina nao voltou")
+    local x, y = find("Idioma/Language") Q[#Q + 1] = {"mouse_click", 1, x, y} end,
+  -- the other language cannot be downloaded: says why and keeps the one in use
+  function() assert(PC.rows[PC.h][1]:find("Sem rede para baixar the Engl", 1, true), "failed: " .. PC.rows[PC.h][1])
+    assert(find("Arquivos") and settings.get("nexus.lang") == "pt", "failed: language changed without its texts") end,
 }
 function IDLE()
   if #Q > 0 then return table.remove(Q, 1) end
