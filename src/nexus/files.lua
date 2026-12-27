@@ -294,11 +294,14 @@ local function movie(path)
   local relay = tv.find()
   if relay then return tv.upload(relay, read(path), name(path)) end
 end
--- touch on an item: address to open, or nil and the source for the player
-function F.open(encoded)
+-- touch on an item: address to open, or nil and the source for the player, or nil, nil and why not.
+-- need downloads the part it is given, if missing
+function F.open(encoded, need)
   local path = W.urldecode(encoded)
   if fs.isDir(path) then return path == "" and ROOT or ROOT .. "/" .. enc(path) end
   if KINDS[ext(path)] == "files.mp4" and fs.exists(path) then
+    local why = need and need("video")
+    if why then return nil, nil, why end
     local ok, s = pcall(movie, path)
     if ok and s then return nil, s end
   end

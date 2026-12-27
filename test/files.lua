@@ -165,7 +165,11 @@ nexus_relay = {request = function(path, body) asked[#asked + 1] = {path = path, 
 local movie = {}
 for i = 1, 150000 do movie[i] = string.char(i % 251) end
 disk.disk["filme.mp4"] = table.concat(movie)
-local url, video = F.open("disk%2Ffilme.mp4")
+local needed
+local none, no_source, why = F.open("disk%2Ffilme.mp4", function(part) needed = part return "no network" end)
+eq(needed, "video", "the player is a part: asked for before it opens")
+eq(none == nil and no_source == nil and why, "no network", "says why the player did not come")
+local url, video = F.open("disk%2Ffilme.mp4", function() end)
 eq(url, nil, "video plays")
 eq(#asked, 0, "nothing before the player asks")
 local function reply(status, body) return video.read({"nexus_relay_response", #asked, status, body}) end

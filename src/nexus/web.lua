@@ -1457,8 +1457,8 @@ local function click(v, x, y)
   -- only the explorer's own pages reach the disk
   local file = pg.files and hit:match("^browser:file:(.*)$")
   if file then
-    local u, source = nav.mod("files").open(file)
-    if u then go(u) else nav.watch("u=", source) end
+    local u, source, why = nav.mod("files").open(file, nav.part)
+    if u then go(u) elseif source then nav.watch("u=", source) else setStatus(why) end
     return
   end
   local site = pg.data and hit:match("^browser:dados:(.+)$")
@@ -1535,7 +1535,7 @@ local function ui()
       local playing = video
       local why
       if playing.doom then why = nav.part("doom") or nav.mod("doom").run()
-      else why = nav.mod("tv").play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
+      else why = nav.part("video") or nav.mod("tv").play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
       video = nil
       if not playing.leave then -- the page stays there, at the same scroll
         if parsed and parsed.media then parsed.media.note = why end
