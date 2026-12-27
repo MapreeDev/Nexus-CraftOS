@@ -33,6 +33,13 @@ _, pg = page("", "<p><a href=/x>link</a></p><p>a b</p>")
 assert(marks(rows(pg).text[2]) == 0, "linha de baixo ocupada")
 _, pg = page("a{text-decoration:none}", "<p><a href=/x>link</a></p><div style='height:12px'></div>")
 assert(marks(rows(pg).text[2]) == 0, "none")
+-- o reset do Tailwind (text-decoration:inherit) e os valores com mais de uma palavra
+for _, css in ipairs{"a{text-decoration:inherit}", "a{text-decoration:initial}", "@layer base{a{text-decoration:inherit}}"} do
+  _, pg = page(css, "<p><a href=/x>link</a></p><div style='height:12px'></div><p>fim</p>")
+  assert(marks(rows(pg).text[2]) == 0, css)
+end
+_, pg = page("a{text-decoration:underline dotted red}", "<p><a href=/x>link</a></p><div style='height:12px'></div><p>fim</p>")
+assert(marks(rows(pg).text[2]) == 4, "underline dotted")
 -- ao focar
 local p
 p, pg = page("a{text-decoration:none}a:focus{text-decoration:underline}", "<p><a id=a href=/x>link</a></p><div style='height:12px'></div>")

@@ -110,7 +110,7 @@ local function typed(d)
     end
   end
   s.color = V.color(d.color or "#000") or {0, 0, 0, 1}
-  s.ring, s.deco = ring(d, s.color), d["text-decoration-line"] == "underline"
+  s.ring, s.deco = ring(d, s.color), (d["text-decoration-line"] or ""):find("underline", 1, true) ~= nil
   local bg = d["background-color"] and V.color(d["background-color"])
   if bg == "current" then bg = s.color end
   if bg and bg[4] > 0 then s.bg = bg end

@@ -20,7 +20,8 @@ inset-block-end transform translate scale transform-origin aspect-ratio box-sizi
 all content container container-type direction column-count column-width columns grid-template-rows grid-auto-rows grid-template-areas grid-area table-layout border-spacing border-collapse border-radius mask mask-image -webkit-mask -webkit-mask-image clip object-fit clip-path -webkit-line-clamp -ee-clearfix line-height
 outline outline-color outline-style box-shadow text-decoration text-decoration-line]])
 local INHERIT = {"direction", "border-collapse", "border-spacing", "color", "visibility", "white-space", "text-align", "text-transform", "list-style-type", "line-height", "text-decoration-line"} -- o sublinhado vale para o que esta dentro
-local ALIAS = {["inline-size"] = "width", ["block-size"] = "height", ["max-inline-size"] = "max-width", ["min-inline-size"] = "min-width",
+local ALIAS = {["text-decoration"] = "text-decoration-line", -- so a linha importa, e assim "inherit" vale
+  ["inline-size"] = "width", ["block-size"] = "height", ["max-inline-size"] = "max-width", ["min-inline-size"] = "min-width",
   ["grid-gap"] = "gap", mask = "mask-image", ["-webkit-mask"] = "mask-image", ["-webkit-mask-image"] = "mask-image", ["-webkit-background-clip"] = "background-clip"}
 for _, p in ipairs({"margin", "padding"}) do
   ALIAS[p .. "-inline-start"], ALIAS[p .. "-inline-end"] = p .. "-left", p .. "-right"
@@ -783,7 +784,6 @@ local EXP = {
   end,
   ["list-style"] = function(d, v) for _, t in ipairs(split(v, " ")) do if t ~= "inside" and t ~= "outside" then d["list-style-type"] = t end end end,
   overflow = function(d, v) two(d, v, "overflow-x", "overflow-y") end,
-  ["text-decoration"] = function(d, v) d["text-decoration-line"] = v:find("underline", 1, true) and "underline" or "none" end,
   outline = function(d, v)
     d["outline-color"], d["outline-style"] = nil, "solid"
     for _, t in ipairs(split(v, " ")) do
