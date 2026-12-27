@@ -197,6 +197,10 @@ final class GpuTest {
         // o Lua manda o conteudo ausente como null
         a = batch("", c("buffer", 40, m("size", 16, "usage", 8), null));
         check(a.errors.isEmpty(), "buffer sem conteudo: " + a.errors);
+        // an empty binding takes the WebGPU defaults; wgpu-native aborts the process on an undefined one
+        a = batch("", c("bgl", 141, m("entries", c(m("binding", 0, "visibility", 2, "texture", m()),
+                m("binding", 1, "visibility", 2, "sampler", m()), m("binding", 2, "visibility", 2, "buffer", m())))));
+        check(a.errors.isEmpty(), "default bindings: " + a.errors);
         a = batch("", c("write", new Ref(999), 0, new byte[4]), c("lixo"), c("buffer"), c("buffer", 31, m("size", -1, "usage", 8)));
         check(a.errors.size() >= 3, "comandos ruins: " + a.errors);
         // validacao da placa (uso errado) volta como texto, e o processo continua

@@ -31,7 +31,11 @@ final class Marshal {
             Map.entry("WGPUPrimitiveState.topology", "triangle-list"), Map.entry("WGPUPrimitiveState.frontFace", "ccw"),
             Map.entry("WGPUPrimitiveState.cullMode", "none"),
             Map.entry("WGPUStencilFaceState.compare", "always"), Map.entry("WGPUStencilFaceState.failOp", "keep"),
-            Map.entry("WGPUStencilFaceState.depthFailOp", "keep"), Map.entry("WGPUStencilFaceState.passOp", "keep"));
+            Map.entry("WGPUStencilFaceState.depthFailOp", "keep"), Map.entry("WGPUStencilFaceState.passOp", "keep"),
+            Map.entry("WGPUBufferBindingLayout.type", "uniform"), Map.entry("WGPUSamplerBindingLayout.type", "filtering"),
+            Map.entry("WGPUTextureBindingLayout.sampleType", "float"), Map.entry("WGPUTextureBindingLayout.viewDimension", "2d"),
+            Map.entry("WGPUStorageTextureBindingLayout.access", "write-only"),
+            Map.entry("WGPUStorageTextureBindingLayout.viewDimension", "2d"));
     /** structs dentro de outra que valem mesmo sem o descritor dizer nada */
     private static final Set<String> ALWAYS = Set.of("WGPUPrimitiveState", "WGPUMultisampleState", "WGPUStencilFaceState", "WGPUBlendComponent");
 
