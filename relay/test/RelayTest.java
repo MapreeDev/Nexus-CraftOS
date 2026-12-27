@@ -16,6 +16,7 @@ public final class RelayTest {
         requests();
         session(fix);
         child(jar);
+        WebTest.all(fix);
         System.out.println("OK");
     }
 

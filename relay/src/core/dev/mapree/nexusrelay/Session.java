@@ -10,7 +10,7 @@ final class Session {
     static final int SECS = 2, GROUP = 10, AHEAD = 5;
     private static final int AUDIO = 6000 * SECS; // DFPWM a 48 kHz = 6000 bytes/s
 
-    final YouTube.Info info;
+    final Clip clip;
     volatile long used = System.currentTimeMillis();
     private final int[][] sizes;
     private final int start;
@@ -20,8 +20,8 @@ final class Session {
     private String error;
     private volatile boolean dead;
 
-    Session(YouTube.Info info, int[][] sizes, int start) {
-        this.info = info;
+    Session(Clip clip, int[][] sizes, int start) {
+        this.clip = clip;
         this.sizes = sizes;
         this.start = start;
         var t = new Thread(this::work, "sessao");
@@ -30,10 +30,8 @@ final class Session {
     }
 
     private void work() {
-        boolean muxed = info.audio() == null || info.audio().equals(info.video());
         int k = 0;
-        try (var video = new Media(info.video(), sizes, muxed, start, info.userAgent());
-             var sound = muxed ? null : new Media(info.audio(), new int[0][], true, start, info.userAgent())) {
+        try (var video = clip.video(sizes, start); var sound = clip.audio(start)) {
             var audio = sound == null ? video : sound;
             var dfpwm = new Dfpwm();
             for (; ; k++) {
