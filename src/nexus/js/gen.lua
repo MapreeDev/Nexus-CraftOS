@@ -743,7 +743,7 @@ local function generator(C)
     Update = function(n, void)
       local get, set, t = lvalue(n.target, true)
       local op = n.op == "++" and " + 1" or " - 1"
-      local num = t == "num" and get or H("TN") .. "(" .. get .. ")"
+      local num = t == "num" and get or H("NUMERIC") .. "(" .. get .. ")"
       if void then set(num .. op) return "nil" end
       local old = temp(num)
       if n.prefix then

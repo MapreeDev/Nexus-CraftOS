@@ -550,11 +550,6 @@ g.__protos.Element.attachShadow = function(o){
   var r = g.__shadow(this, o.mode);
   if (!r) throw new g.DOMException("Shadow root cannot be created on a host which already hosts a shadow tree", "NotSupportedError");
   return r };
-// aproximado: devolve um Number, exato so ate 2^53 (nao ha literal 1n nem typeof "bigint")
-g.BigInt = function BigInt(v){
-  var n = typeof v === "string" && !/^\s*([-+]?\d+|0[xob][\da-f]+)?\s*$/i.test(v) ? NaN : Number(v);
-  if (n !== Math.floor(n) || Math.abs(n) === Infinity) throw new (typeof v === "string" ? SyntaxError : RangeError)("Cannot convert " + v + " to a BigInt");
-  return n };
 var X = g.XMLHttpRequest;
 ["UNSENT","OPENED","HEADERS_RECEIVED","LOADING","DONE"].forEach(function(k, i){ X[k] = X.prototype[k] = i });
 g.PerformanceObserver.supportedEntryTypes = [];

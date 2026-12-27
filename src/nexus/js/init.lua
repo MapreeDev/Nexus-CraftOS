@@ -11,7 +11,7 @@
 local dir, cp = ...
 local env = _ENV or getfenv()
 local R = {cp = cp}
-for _, m in ipairs{"lex", "parse", "core", "lib", "lib2", "gen"} do
+for _, m in ipairs{"lex", "parse", "core", "lib", "lib2", "bigint", "gen"} do
   local path = dir .. "/" .. m .. ".lua"
   if m == "lib" then
     -- o que core e as bibliotecas esperam antes de lib.lua
