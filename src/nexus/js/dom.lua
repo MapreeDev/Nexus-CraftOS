@@ -189,26 +189,38 @@ local function selectors(s)
   end
   return l
 end
+-- the matcher reads sib/idx of the node and of its ancestors
+local function number(p)
+  local s = elements(p)
+  for i, c in ipairs(s) do c.sib, c.idx = s, i end
+  return s
+end
 local function siblings(n)
   while n and n.attrs do
     local p = n.parent
-    if p then
-      local s = elements(p)
-      for i, c in ipairs(s) do c.sib, c.idx = s, i end
-    end
+    if p then number(p) end
     n = p
   end
 end
-local function matches(n, sel)
-  siblings(n)
-  for _, c in ipairs(selectors(sel)) do if C.match(n, c, 1) then return true end end
+local function test(n, list)
+  for _, c in ipairs(list) do if C.match(n, c, 1) then return true end end
   return false
 end
+local function matches(n, sel)
+  siblings(n)
+  return test(n, selectors(sel))
+end
+-- numbers each parent once: numbering per candidate is quadratic on long lists
 local function query(n, sel, all)
-  local out = {}
-  walk(n, function(c)
-    if matches(c, sel) then out[#out + 1] = c if not all then return true end end
-  end)
+  local out, list = {}, selectors(sel)
+  siblings(n)
+  local function visit(p)
+    for _, c in ipairs(number(p)) do
+      if test(c, list) then out[#out + 1] = c if not all then return true end end
+      if visit(c) then return true end
+    end
+  end
+  visit(n)
   return out
 end
 
