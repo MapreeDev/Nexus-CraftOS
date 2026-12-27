@@ -94,7 +94,7 @@ do
   local before = words(pg.fr, {})
   eq(#E.state(p, {pg}, {hover = get(p.root, "a")}), 1, "cor muda")
   eq(words(pg.fr, {}).y, before.y, "cor: o vizinho nao e refeito")
-  eq(words(pg.fr, {}).x ~= before.x, true, "cor: o link e refeito")
+  eq(words(pg.fr, {}).x, before.x, "cor: sem remontar o link")
   local h = pg.h
   E.state(p, {pg}, {hover = get(p.root, "b")})
   eq(pg.h > h, true, "display: remonta")
