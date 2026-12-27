@@ -149,18 +149,21 @@ function M.paint(root, cols, T0, T1, getimg)
   for y = T0, T1 do
     local a, b, c = {}, {}, {}
     for x = 1, cols do a[x], b[x], c[x] = " ", 0, 0xFFFFFF end
-    ch[y], fg[y], bg[y], bits[y], bc[y], links[y], sub[y], corner[y] = a, b, c, {}, {}, {}, {}, {}
+    ch[y], fg[y], bg[y], bits[y], bc[y], links[y], sub[y], corner[y], ico[y] = a, b, c, {}, {}, {}, {}, {}, {}
   end
   local function fill(x1, y1, x2, y2, clip, fn, solid, opaque)
     x1, x2 = max(x1, clip[1]), min(x2, clip[3])
     y1, y2 = max(y1, clip[2]), min(y2, clip[4])
     for y = max(T0, y1 + 1), min(T1, y2) do
       local r, c, b, sb = bg[y], ch[y], bits[y], sub[y]
+      local co, ic = corner[y], ico[y]
+      local stale = solid and (next(co) or next(ic)) -- most rows have neither
       for x = max(1, x1 + 1), min(cols, x2) do
         r[x] = fn(r[x], x, y)
         local q = sb[x]
         if q then if opaque then sb[x] = nil else for i = 1, 6 do q[i] = fn(q[i], x, y) end end end
-        if solid then c[x] = " " b[x], corner[y][x], ico[y * 1024 + x] = nil end
+        if solid then c[x] = " " b[x] = nil end
+        if stale then co[x], ic[x] = nil end
       end
     end
   end
@@ -250,7 +253,7 @@ function M.paint(root, cols, T0, T1, getimg)
           R, G, U = R + r, G + g, U + b
         end
         if hit and not ((small or deco) and C[x] ~= " ") and not (deco and bt[x]) then
-          if small then ico[y * 1024 + x] = ico[y * 1024 + x] or base end
+          if small then ico[y][x] = ico[y][x] or base end
           S[x] = q
           B[x] = floor(R / 6) * 65536 + floor(G / 6) * 256 + floor(U / 6)
           C[x] = " "
@@ -349,7 +352,7 @@ function M.paint(root, cols, T0, T1, getimg)
         if s.tbg then B[p] = mix(s.tbg, s.tbg[4] * op, B[p]) end
         local g = t:sub(i, i)
         if corner[r][p] then B[p], corner[r][p], b2[p] = corner[r][p], nil, nil end
-        if g ~= " " and ico[r * 1024 + p] then B[p], sub[r][p] = ico[r * 1024 + p], nil end
+        if g ~= " " and ico[r][p] then B[p], sub[r][p] = ico[r][p], nil end
         if g ~= " " then C[p], F[p], b2[p] = g, mix(c, a, B[p]), nil if sub[r][p] then F[p] = readable(F[p], B[p]) end end
         x1 = x1 or p
         x2 = p
