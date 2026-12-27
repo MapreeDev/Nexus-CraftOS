@@ -170,3 +170,8 @@ print(fails==0 and "H2 OK" or fails.." falhas")
 do local _, q = page([[<style>body{margin:0}img{display:block;border-radius:50%;border:1px solid red}</style><img width=80 height=72>]], 20)
 local n = 0 for y = 2, 5 do n = n + blocks(q.text[y]:sub(1,1)) end eq(n, 0, "sem risco na lateral") end
 print(fails==0 and "AVATAR OK" or fails.." falhas")
+-- campo com moldura de 2 linhas e texto numa delas vira 1 linha (a borda nao passa pelo texto)
+do local _, q = page([[<style>body{margin:0}.g{height:21px}.w{display:flex;box-sizing:border-box;height:32px;border:1px solid red;align-items:center;width:160px}</style><div class=g></div><div class=w><span>Go to file</span></div>]], 30)
+local y for i, t in ipairs(q.text) do if t:find("Go to") then y = i end end
+eq(blocks(q.text[y - 1] or "") + blocks(q.text[y + 1] or ""), 0, "sem pedaco de borda fora da linha do texto") eq(blocks(q.text[y]) <= 2, true, "sem risco entre as letras") end
+print(fails==0 and "MOLDURA OK" or fails.." falhas")

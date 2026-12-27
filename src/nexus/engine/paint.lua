@@ -397,7 +397,10 @@ function M.paint(root, cols, T0, T1, getimg)
       end
     end
     scan(f, y)
-    if seen > 8 or not first or math.abs(top - (f.h - bot)) > CW then return y1, y2 end
+    if seen > 8 or not first then return y1, y2 end
+    -- moldura de 2 linhas e texto numa delas: a borda passaria pelo texto
+    if y2 - y1 == 2 and first == last and f.b.s.b1 > 0 and f.b.s.b3 > 0 then return first, last + 1, true end
+    if math.abs(top - (f.h - bot)) > CW then return y1, y2 end
     local spare = y2 - y1 - (last - first + 1)
     if spare < 0 or spare == 1 and y2 - y1 > 2 and first >= y1 and last < y2 then return y1, y2 end
     local around = floor(spare / 2)
@@ -411,10 +414,10 @@ function M.paint(root, cols, T0, T1, getimg)
     if x2 == x1 and f.w * Z >= 3 then x2 = x1 + 1 end
     if y2 == y1 and f.h * Z >= 6 then y2 = y1 + 1 end
     if f.b.repl and f.h * Z >= 6 and f.h * Z <= 20 then y1 = floor((y + f.h / 2) / CH) y2 = y1 + 1 end -- na linha do meio dele
-    local field = false
+    local field, texted = false, false
     if not s.hid then
       local boxed = s.bg or s.grad or s.b1 > 0 and s.b3 > 0
-      if boxed and not f.b.root and y2 - y1 >= 2 and y2 - y1 <= 6 then y1, y2 = centre(f, y, y1, y2) end
+      if boxed and not f.b.root and y2 - y1 >= 2 and y2 - y1 <= 6 then y1, y2, texted = centre(f, y, y1, y2) end
       -- numa linha so, borda em cima e embaixo risca o texto: vira fundo
       field = y2 - y1 == 1 and (f.b.field or s.out == "atom" and s.b1 > 0 and s.b3 > 0)
       local bgc = s.bg or field and s.bc1 and {s.bc1[1], s.bc1[2], s.bc1[3], s.bc1[4] * 0.3}
@@ -512,7 +515,7 @@ function M.paint(root, cols, T0, T1, getimg)
         end
       end
       -- numa linha so com texto, o risco de cima ou de baixo atravessaria as letras
-      local struck = y2 - y1 == 1 and (f.runs[1] or f.kids[1] and f.kids[1].f.runs[1])
+      local struck = y2 - y1 == 1 and (texted or f.runs[1] or f.kids[1] and f.kids[1].f.runs[1])
       -- foto redonda: a borda reta viraria uma moldura quadrada
       local frameless = field or f.b.repl and rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH
       if s.b1 > 0 and not frameless and not struck then for p = max(x1 + 1, 1), min(x2, cols) do edge(p, y1 + 1, TOP, s.bc1, clip, op, s.b1) end end
