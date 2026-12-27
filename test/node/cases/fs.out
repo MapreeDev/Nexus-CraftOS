@@ -1,0 +1,14 @@
+olá
+fim 8 6f6cc3a10a66696d
+true false true true 8
+[ 'b', 'f.txt' ] [ [ 'a', true ] ]
+<Buffer 00 ff 0a>
+ENOENT open
+EEXIST mkdir
+ENOTEMPTY rmdir
+ENOTDIR scandir
+antes do callback
+callback null 7
+callback ENOENT
+promessa 8 [ 'a', 'bin' ]
+false

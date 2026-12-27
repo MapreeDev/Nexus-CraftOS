@@ -1,4 +1,7 @@
 -- webnet: baixa paginas e resolve enderecos; texto vira Latin-1
+local given = ...
+-- o navegador passa o seu http, que tambem alcanca os computadores do jogo; sem ele vale o global da hora do pedido
+local http = type(given) == "table" and given or setmetatable({}, {__index = function(_, k) return http[k] end})
 local M = {}
 local UA = "Mozilla/5.0 (compatible; CCTextBrowser/1.0)"
 local MAX_BYTES, MAX_WORDS = 1500000, 12000

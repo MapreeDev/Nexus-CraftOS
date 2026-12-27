@@ -86,6 +86,7 @@ method(console, "group", 0, function(_, ...) if select("#", ...) > 0 then emit("
 method(console, "groupEnd", 0, function() indent = sub(indent, 3) end)
 
 local function report(e, prefix)
+  if R.uncaught then return R.uncaught(e) end -- o hospedeiro decide (no Node, encerra)
   local v = R.CATCH(e)
   local s = type(v) == "table" and v ~= NULL and rawget(v, "stack") or show(v)
   emit("error", (prefix or "Uncaught ") .. tostring(s))

@@ -1,0 +1,12 @@
+const a = require('./lib/a')
+console.log(a.name, a.fromB, a.done)
+console.log(require('./lib/data.json').n, require('./lib/data').list)
+console.log(require('./lib/dir'))
+console.log(require('./lib/pkg').who)
+const dep = require('dep')
+dep()
+console.log(require('dep')(), dep.label, require('./lib/a') === a)
+console.log(require('node:path') === require('path'), require('events') === require('node:events'))
+try { require('./nope') } catch (e) { console.log(e.code, e.message.split('\n')[0]) }
+console.log(module.id, require.main === module, typeof exports, this === module.exports)
+import('./lib/esm.mjs').then(m => console.log(m.default('esm'), m.answer))

@@ -1,0 +1,17 @@
+const assert = require('assert')
+assert(1); assert.ok('s'); assert.equal(1, '1'); assert.strictEqual(2, 2)
+assert.deepStrictEqual({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] })
+assert.deepEqual({ a: '1' }, { a: 1 })
+assert.notStrictEqual(1, '1'); assert.notDeepStrictEqual([1], [2])
+const fails = f => { try { f(); console.log('passou') } catch (e) { console.log(e.name, e.code, e.operator) } }
+fails(() => assert.strictEqual(1, 2))
+fails(() => assert.deepStrictEqual({ a: 1 }, { a: 2 }))
+fails(() => assert(false))
+fails(() => assert.fail('boom'))
+fails(() => assert.throws(() => {}))
+assert.throws(() => { throw new TypeError('t') }, TypeError)
+assert.throws(() => { throw new TypeError('t') }, /t/)
+assert.throws(() => { throw new TypeError('t') }, { name: 'TypeError', message: 't' })
+try { assert(false, 'com mensagem') } catch (e) { console.log(e.message) }
+assert.rejects(Promise.reject(new Error('r'))).then(() => console.log('rejects ok'))
+assert.strict.equal(1, 1)

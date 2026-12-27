@@ -393,6 +393,8 @@ function H.REEXP(to, ns, from, as)
   end
 end
 
+R.import = H.IMPORT
+
 ---------------------------------------------------------------- entrada
 local function errtext(e)
   if type(e) == "table" and getmetatable(e) == FATAL then return e.m end
@@ -411,6 +413,7 @@ local function errtext(e)
   if c then text = text .. " (" .. R.at(c, tonumber(n), text) .. ")" end
   return text
 end
+R.errtext = errtext
 function R.run(source, name, module)
   name = name or "script"
   reset()

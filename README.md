@@ -51,6 +51,22 @@ Com o jar como mod no servidor, um programa pode saber quem está online, quem e
 
 O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os computadores da base, por modem, e se atualiza sozinho. Abra pelo botão **NexusNet** da página inicial: um PC vira o LAB e os outros o encontram.
 
+## Node
+
+`node arquivo.js [args]`, `node -e "código"` ou só `node` (REPL; `.exit` sai, Ctrl+T encerra) rodam JavaScript no computador, sem DOM. O motor é o mesmo do navegador.
+
+- `require` e `import`, `node_modules` e `package.json` (só `main` e `type`), módulos `events`, `path`, `fs`, `util`, `assert`, `url`, `querystring`, `os`, `timers`, `process`, `buffer`, `http`/`https` e `fetch`.
+- O CC: Tweaked não escuta TCP. `server.listen(8080)` atende pela rede do jogo (modem com ou sem fio): o endereço é `http://pcN:8080/`, com N = id do computador, e o navegador Nexus abre esse endereço. `localhost` funciona sem modem. Corpo de até 256 KB.
+- WebSocket: `WebSocket` global (no Node e nas páginas) e `require('ws')` com `new WebSocketServer({server})` ou `{port}`. Em `ws://pcN:porta` vai pela rede do jogo, em ordem, com reenvio, ping e queda detectada; na internet usa o `http.websocket` do CraftOS. Mensagem de até 256 KB.
+- Hardware: `require('craftos')` é uma ponte para todas as APIs Lua do computador (`peripheral`, `redstone`, `term`, `turtle`, `rednet`, `gps`, `os`, `settings`, `textutils`, `window`, `http`, `shell` e as demais). O que o computador não tem fica `undefined`.
+  - Valores: `nil` é `undefined`; sequência é Array (tabela vazia vira `[]`); outra tabela é objeto; `Buffer` vira string de bytes; vários retornos viram Array; erro Lua vira `Error`; `false, "motivo"` devolve `false` e o motivo fica em `craftos.lastError`.
+  - Devolvem Promise: `turtle.*`, `commands.*`, `peripheral.call`, os métodos de periféricos (menos monitores, que são síncronos), `sleep`, `read`, `os.sleep`, `os.run`, `os.pullEvent`, `shell.run`, `gps.locate`, `rednet.receive`, `rednet.lookup`, `http.get/post` e as escritas lentas de `textutils`. O resto é síncrono.
+  - `peripheral.find(tipo)` devolve o primeiro ou `undefined`; `findAll(tipo)` devolve Array. `craftos.speaker`, `monitor`, `printer`, `drive` e `modem` são atalhos.
+  - Eventos do jogo: `craftos.on('redstone', f)`, `on('monitor_touch', f)`, `await craftos.once('modem_message')` (devolve os argumentos em Array). Ter ouvinte mantém o programa vivo.
+- Jogadores (só com o `nexus-relay` como mod no servidor): `const {players} = require('craftos')`; `await players.list()`, `players.using()` (quem está com a tela deste computador aberta), `players.near(8)` (até 32 blocos, com distância) e `players.on('join'|'leave'|'using', p => …)`. Sem o mod, o erro tem `code` `ENOPLAYERS`.
+- Público (fora do jogo): `server.listen(3000, {public: true}, () => console.log(server.publicUrl))` pede um endereço ao túnel (`nexus/tunnel.lua`, com o `nexus-relay`). Sem `public: true` o servidor só existe na rede do jogo. Falha do túnel vira o evento `error` com `code` `ETUNNEL`. WebSocket pelo endereço público ainda não existe: responde 426.
+- Fora: `net`/`tls`, `child_process`, `cluster`, streams completos, `npm install`, WebAssembly, `import ... with {}`.
+
 ## Desenvolver
 
 - `src/`: cópia exata do que vai para o computador. `nexus.lua` abre `nexus/web.lua`; o motor fica em `nexus/engine/`.

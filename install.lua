@@ -14,7 +14,7 @@ end
 -- a lista de arquivos vem de src/files.txt; so entram caminhos dentro do Nexus
 local FILES, versioned = {}, false
 for name in download("files.txt"):gmatch("[^\r\n]+") do
-  if not name:match("^nexus[%./][%w%._/%-]*$") or name:find("..", 1, true) then
+  if not (name == "node.lua" or name:match("^nexus[%./][%w%._/%-]*$")) or name:find("..", 1, true) then
     error("files.txt: caminho recusado: " .. name, 0)
   end
   if name == VERSION then versioned = true else FILES[#FILES + 1] = name end

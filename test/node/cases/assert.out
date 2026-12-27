@@ -1,0 +1,7 @@
+AssertionError ERR_ASSERTION strictEqual
+AssertionError ERR_ASSERTION deepStrictEqual
+AssertionError ERR_ASSERTION ==
+AssertionError ERR_ASSERTION fail
+AssertionError ERR_ASSERTION throws
+com mensagem
+rejects ok
