@@ -158,3 +158,7 @@ print(fails==0 and "FILEIRA OK" or fails.." falhas")
 do local _, q = page([[<style>body{margin:0}div{background:#f00;border-radius:6px;height:12px;width:80px}</style><div></div>]], 20)
 eq(blocks(q.text[1]),0,"uma linha fica reta") end
 print(fails==0 and "PONTA OK" or fails.." falhas")
+-- botao com borda transparente nao ganha fundo cinza
+do local _, q = page([[<style>body{margin:0;background:#fff}a{display:inline-block;border:1px solid #fff0;padding:0 8px}</style><a href=x>Tags</a>]], 20)
+eq(q.bg[1]:sub(1,1), q.bg[1]:sub(20,20), "fundo igual ao da pagina") end
+print(fails==0 and "TRANSPARENTE OK" or fails.." falhas")

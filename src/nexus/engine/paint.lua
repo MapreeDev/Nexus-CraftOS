@@ -425,7 +425,7 @@ function M.paint(root, cols, T0, T1, getimg)
           else
             local fn, solid, opq = flat(bgc, op)
             -- campo de uma linha com a cor da pagina: escurece para aparecer
-            if field then
+            if field and bgc[4] > 0.05 then
               local page = fn
               fn = function(u) local v = page(u) if math.abs(lum(v) - lum(u)) < 20 then v = mix({0.5, 0.5, 0.55}, 0.25, u) end return v end
             end
