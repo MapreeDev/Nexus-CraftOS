@@ -334,6 +334,69 @@ local function dashed(pts, dash, off, SS)
   return out
 end
 
+-- hinting: moves the edges of a flat low drawing (a wordmark) onto whole points, so that equal stems
+-- stay equal and gaps stay open. vals: {from, to} knots sorted by from; returns the moved value
+local function along(knots, v)
+  local a = knots[1]
+  for i = 2, #knots do
+    local b = knots[i]
+    if v <= b[1] then return b[1] > a[1] and a[2] + (v - a[1]) * (b[2] - a[2]) / (b[1] - a[1]) or b[2] end
+    a = b
+  end
+  return a[2] + v - a[1]
+end
+-- where each edge goes: a stroke (two edges up to 2.5 points apart) keeps its rounded width
+local function fit(edges, at)
+  table.sort(edges)
+  local from, to = edges[1], at
+  local knots = {{from, to}}
+  for i = 2, #edges do
+    local v = edges[i]
+    local d = v - knots[#knots][1]
+    if d > 0.5 then
+      local n = d <= 2.5 and knots[#knots][2] + floor(d + 0.501) or at + floor(v - from + 0.501)
+      to = max(n, to + 1)
+      knots[#knots + 1] = {v, to}
+    end
+  end
+  return knots
+end
+-- polys: the subpaths of the drawing, in points across and SS lines per point down
+local function hint(polys, SS)
+  local boxes, ys = {}, {}
+  for _, p in ipairs(polys) do
+    local n = #p
+    local b = {1e9, -1e9, 1e9, -1e9, p = p}
+    for k = 1, n - 1, 2 do
+      local x, y = p[k], p[k + 1] / SS
+      b[1], b[2], b[3], b[4] = min(b[1], x), max(b[2], x), min(b[3], y), max(b[4], y)
+      local u, v = p[k + 2] or p[1], (p[k + 3] or p[2]) / SS
+      if abs(y - v) < 0.05 and abs(x - u) > 0.5 then ys[#ys + 1] = y end
+      if abs(x - u) < 0.05 and abs(y - v) > 0.5 then b[#b + 1] = x end
+    end
+    b[#b + 1], b[#b + 2] = b[1], b[2]
+    ys[#ys + 1], ys[#ys + 2] = b[3], b[4]
+    boxes[#boxes + 1] = b
+  end
+  table.sort(boxes, function(a, b) return a[1] < b[1] end)
+  local down = fit(ys, floor(min(unpack(ys)) + 0.5))
+  -- subpaths that share columns (a letter and its hole) move together
+  local i, right = 1, -1e9
+  while i <= #boxes do
+    local j, last = i, boxes[i][2]
+    while boxes[j + 1] and boxes[j + 1][1] <= last + 0.25 do j = j + 1 last = max(last, boxes[j][2]) end
+    local xs = {}
+    for k = i, j do for e = 5, #boxes[k] do xs[#xs + 1] = boxes[k][e] end end
+    table.sort(xs)
+    local knots = fit(xs, max(floor(xs[1] + 0.5), right + 1))
+    for k = i, j do
+      local p = boxes[k].p
+      for q = 1, #p - 1, 2 do p[q], p[q + 1] = along(knots, p[q]), along(down, p[q + 1] / SS) * SS end
+    end
+    right, i = knots[#knots][2], j + 1
+  end
+end
+
 -- s: svg text; cw,ch: size in px; tw,th: size in points; color: current colour
 function M.draw(s, cw, ch, tw, th, color, tick)
   tick = tick or function() end
@@ -449,6 +512,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     end
   end
   local small = tw <= 12 and th <= 12
+  local low = tw > 12 and th <= 16
   local list = {} -- shapes already in points, painted after the whole drawing was seen
   local cx, cy -- middle of the axes that have a line right in the centre of an even grid
   local function shape(sh)
@@ -529,7 +593,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     end
     local one = small and not round and paintOf(st.stroke, 1) and st.sw * math.sqrt(abs(m[1] * m[4] / SS - m[2] * m[3] / SS)) < 1.5
     local sh = {pts = pts, st = st, one = one}
-    if small and not masking then list[#list + 1] = sh else shape(sh) end -- big: paints right away (between one tick and the next)
+    if (small or low) and not masking then list[#list + 1] = sh else shape(sh) end -- big: paints right away (between one tick and the next)
   end
   -- each straight segment: fn(polygon, start index, end index)
   local function segments(sh, fn)
@@ -737,8 +801,26 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     local im = icon()
     if im then return im end
   end
+  -- only fills of one colour: the edges can be moved onto the points
+  local function wordmark()
+    local polys, c = {}, nil
+    for _, sh in ipairs(list) do
+      local st = sh.st
+      local fc, fo = paintOf(st.fill, st.op * st.fo)
+      if paintOf(st.stroke, st.op * st.so) or st.cut or fc and (fo < 0.99 or c and (fc[1] ~= c[1] or fc[2] ~= c[2] or fc[3] ~= c[3])) then return false end
+      if fc then
+        c = fc
+        for _, p in ipairs(sh.pts) do if #p > 4 then polys[#polys + 1] = p end end
+      end
+    end
+    if #polys == 0 or #polys > 64 then return false end
+    hint(polys, SS)
+    return true
+  end
+  local hinted = low and not small and wordmark()
   if small then snap() end
   for _, sh in ipairs(list) do shape(sh) end
+  if hinted then for i = 1, tw * th do A[i], R[i], G[i], B[i] = A[i] >= 0.45 and 1 or 0, A[i] > 0 and R[i] / A[i] or 0, A[i] > 0 and G[i] / A[i] or 0, A[i] > 0 and B[i] / A[i] or 0 end end
   local px, any = {}, false
   for i = 1, tw * th do
     local a = A[i]
