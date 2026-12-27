@@ -754,7 +754,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
       end
     end
     local wmax = x2 - x1 + 0.5
-    local line, w, sp, lh, real, forced, below = {}, 0, nil, 0, false, false, {}
+    local line, w, sp, lh, real, forced, below, photos = {}, 0, nil, 0, false, false, {}, 0
     while i <= n do
       local t = its[i]
       if t.br then i = i + 1 forced = true lh = max(lh, CH) break
@@ -810,12 +810,15 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
         end
         line[#line + 1] = {x = w, w = t.w, b = t.b, f = f, pad = t.pad, big = isBig and lv or false}
         w = w + tw
+        photos = photos and (t.atom and t.atom.repl == "img" and photos + 1 or not t.atom and not t.w and photos)
         lh = max(lh, f and f.h or isBig and max(lv * CH, t.b.s.lh or 0) or CH) -- titulo: a altura de linha do site
         real = true
         i = i + 1
       end
     end
     if real or forced then
+      -- fileira so de fotos (selos do README): fecha em letras inteiras, senao as fileiras saem desiguais
+      if photos and photos > 1 and lh > 1.5 * CH and lh <= 4 * CH then lh = floor(lh / CH + 0.5) * CH end
       count = count + 1
       if not (s.clamp and count > s.clamp) then
         local off = 0

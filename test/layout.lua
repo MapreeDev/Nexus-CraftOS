@@ -150,3 +150,7 @@ eq(im.nw, 127, "largura do SVG") eq(im.nh, 28, "altura do SVG")
 im = E.decode('<svg width="100%" height="28" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', 96, 64, 24, 16, {0,0,0,1})
 eq(im.nw, nil, "sem tamanho em px nao inventa") end
 print(fails==0 and "SVGSIZE OK" or fails.." falhas")
+-- linha com caixa de 28px vira linhas inteiras: fileiras de selos ficam iguais
+do local _, q = page([[<style>body{margin:0}p{margin:0}</style><p><img width=64 height=28> <img width=64 height=28> <img width=64 height=28> <img width=64 height=28></p><p>fim</p>]], 17)
+eq(q.text[5]:sub(1,3),"fim","duas fileiras de 28px sao 4 linhas") end
+print(fails==0 and "FILEIRA OK" or fails.." falhas")
