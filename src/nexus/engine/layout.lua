@@ -308,7 +308,10 @@ function M.build(root, bk, tk, inc)
   -- deep: newest generation of a change that reaches the whole subtree
   function kidsOf(n, d, vars, s, link, out, deep)
     siblings(n) -- the selectors look at the siblings in the DOM, not the ones on screen
-    if n.shadow then siblings(n.shadow) end
+    if n.shadow then
+      siblings(n.shadow)
+      deep = max(deep or 0, n.shadow.av or 0)
+    end
     local item = 0
     -- what changed in the siblings reaches these? shal: its own style; deep: the subtree
     local dep, shal = bk.dep, 0
@@ -367,7 +370,6 @@ function M.build(root, bk, tk, inc)
           if not (cs.op == 0 and c.tag ~= "input" or cs.gone) then
             local b = {n = c, s = cs, ord = ord, link = link, kids = {}}
             local before, outer = masks, link
-            if cs.sc and inc then inc.sc = true end -- scale touches the ready fragments
             if cs.masked then masks = masks + 1 end
             if c.tag == "a" and c.attrs.href then b.link = c.attrs.href end
             if c.tag == "label" then b.link = c end -- the touch on the label goes to the field
@@ -1831,22 +1833,41 @@ function M.run(rb, w, tk)
   local fr = layout(rb, w, w, nil, V.vh)
   -- scale: only in a frame without text, because the game's letter does not shrink
   local function words(f) if f.runs[1] or f.b.ctl then return true end for _, k in ipairs(f.kids) do if words(k.f) then return true end end return false end
-  local function shrink(f, q) f.w, f.h = f.w * q, f.h * q for _, k in ipairs(f.kids) do k.x, k.y = k.x * q, k.y * q shrink(k.f, q) end end
-  local function walk(f)
-    for _, k in ipairs(f.kids) do
-      local g = k.f
-      local sc = g.b.s.sc
-      if sc and not g.scaled and not words(g) then
-        local q, o = type(sc) == "function" and sc(f.w) or sc, g.b.s.so
-        g.scaled = true
-        k.x, k.y = k.x + g.w * (1 - q) * o[1], k.y + g.h * (1 - q) * o[2]
-        shrink(g, q)
-      end
-      walk(g)
-    end
+  local function copy(f, kids)
+    local c = {}
+    for k, v in pairs(f) do c[k] = v end
+    c.kids, c.e0 = kids, nil -- not measured yet
+    return c
   end
-  walk(fr)
-  return fr
+  local function shrink(f, q)
+    local kids = {}
+    for i, k in ipairs(f.kids) do kids[i] = {x = k.x * q, y = k.y * q, f = shrink(k.f, q)} end
+    local c = copy(f, kids)
+    c.w, c.h = f.w * q, f.h * q
+    return c
+  end
+  -- the next build may reuse a fragment, so the scaled ones are copies, kept while it lasts
+  local function fit(f)
+    if f.fitOf == f then return f.fit or f end -- stretch() copies fragments with every field
+    local kids
+    for i, k in ipairs(f.kids) do
+      local g, x, y = k.f, k.x, k.y
+      local sc = g.b.s.sc
+      if sc and not words(g) then
+        local q, o = type(sc) == "function" and sc(f.w) or sc, g.b.s.so
+        x, y = x + g.w * (1 - q) * o[1], y + g.h * (1 - q) * o[2]
+        g = shrink(g, q)
+      end
+      g = fit(g)
+      if g ~= k.f then
+        kids = kids or {(table.unpack or unpack)(f.kids)}
+        kids[i] = {x = x, y = y, f = g}
+      end
+    end
+    f.fitOf, f.fit = f, kids and copy(f, kids)
+    return f.fit or f
+  end
+  return fit(fr)
 end
 return M
 end

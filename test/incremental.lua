@@ -25,6 +25,8 @@ local SHEETS = {
   hasup = "div:has(> .a) p{color:#290}",
   vars = ":root{--k:#c00}.w{--k:#00c}.x{--k:#0a0;--p:16px}.y{color:var(--k);padding-left:var(--p,0)}.i .y{--k:#f0f}",
   state = "li:hover{background:#fed}a:hover span{color:#f00}.w:hover .y{display:none}p:hover{padding-left:16px}a:focus{outline:2px solid #00f}.x:focus-within{background:#dfd}",
+  scale = ".w{transform:scale(.5);background:#fd0}.x{scale:1.5;transform-origin:0 0}.y{transform:scale(.9)}.b{height:48px;width:80px}",
+  shadow = ".w{background:#ffc}.x>span{color:#080}",
   media = "@media (max-width:300px){.w{display:none}.x{color:#088}}@container (min-width:100px){.y{color:#a50}}.w{container-type:inline-size;width:60%}",
 }
 local CLASSES = {"a", "b", "c", "d", "e", "f", "g", "h", "i", "w", "x", "y"}
@@ -70,9 +72,35 @@ local function setClass(n, v)
   for w in v:gmatch("%S+") do n.cls[w] = true end
 end
 local function inside(n, q) while n do if n == q then return true end n = n.parent end end
+-- trees of their own: a slot, rules on the host, a sheet that changes
+local INNER = {"p{color:#f00}:host(.a) b{color:#00f}::slotted(span){background:#cfc}", "p{background:#eee}:host{padding-left:16px}:host([data-x]) p{color:#0a0}"}
+local function shade(n, css)
+  local s = element("#fragment")
+  local style = element("style")
+  add(style, {text = css})
+  add(s, style)
+  for _ = 1, rnd(3) do local k = rnd(3) add(s, k == 1 and element("slot") or gen(2)) end
+  add(s, element("p")) add(s.children[#s.children], {text = pick(WORDS)})
+  s.host, s.mode, n.shadow = n, "open", s
+end
 local STYLES = {"color:#f0f", "background:#000;color:#fff", "width:40%", "padding:12px 8px", "display:none", "float:left", "margin-top:24px", "position:absolute;left:40px;top:12px", "text-align:right"}
 local function mutate(p, body)
   local els, texts = all(body)
+  if p.shades and rnd(3) == 1 then
+    local hosts, free = {}, {}
+    for _, n in ipairs(els) do
+      if n.shadow then hosts[#hosts + 1] = n
+      elseif n.tag == "div" or n.tag == "span" or n.tag == "p" then free[#free + 1] = n end
+    end
+    if #free > 0 and (#hosts == 0 or rnd(4) == 1) then shade(pick(free), pick(INNER)) p.root.scoped = true return true end
+    if #hosts > 0 then
+      local s = pick(hosts).shadow
+      if rnd(4) == 1 then s.children[1].children[1].text = pick(INNER) return true end
+      body = s
+      els, texts = {}, {}
+      for i = 2, #s.children do local c = s.children[i] if c.tag and c.tag ~= "slot" then els[#els + 1] = c for _, t in ipairs(c.children) do if t.text then texts[#texts + 1] = t end end end end
+    end
+  end
   local k = rnd(12)
   if k == 1 and #texts > 0 then pick(texts).text = pick(WORDS)
   elseif k == 2 then local n = #els > 0 and pick(els) or body if n.tag ~= "img" and n.tag ~= "input" then add(n, gen(2), rnd(#n.children + 1)) end
@@ -95,6 +123,8 @@ local function clone(n)
   setClass(c, c.attrs.class)
   c.val, c.on, c.ust = n.val, n.on, n.ust
   for _, k in ipairs(n.children) do add(c, clone(k)) end
+  if n.shadow then c.shadow = clone(n.shadow) c.shadow.host = c end
+  c.scoped = n.scoped
   return c
 end
 local function screen(st, h)
@@ -125,6 +155,7 @@ for case = FIRST, FIRST + CASES - 1 do
   for _ = 1, 3 do rnd(10) end
   local name = only or names[case % #names + 1]
   local p = E.parse{html = "<style>" .. BASE .. SHEETS[name] .. "</style><body></body>", entities = ent, load = function() return {} end}
+  p.shades = name == "shadow"
   local body
   local function find(n) for _, c in ipairs(n.children) do if c.tag == "body" then return c elseif c.tag then local r = find(c) if r then return r end end end end
   body = find(p.root)
@@ -204,6 +235,24 @@ do
   assert(st.repainted and st.repainted <= 6, "linhas repintadas: " .. tostring(st.repainted))
   local seen for y = 1, 3 do seen = seen or st.text[y]:match("^%s*1%s*$") end
   assert(seen, st.text[1] .. st.text[2])
+end
+-- one scaled box or one shadow tree does not make every change rebuild the whole page
+for _, extra in ipairs{"<div style='width:40px;height:24px;background:#c00;transform:scale(.5)'></div>",
+  "<div><template shadowrootmode=open><style>p{color:#f00}</style><p>sombra</p></template></div>"} do
+  local html = {"<body>" .. extra .. "<p id=n>0</p><ul>"}
+  for i = 1, 200 do html[#html + 1] = "<li><span>linha " .. i .. "</span></li>" end
+  local p = E.parse{html = table.concat(html) .. "</ul></body>", entities = ent, load = function() return {} end}
+  local o, pg, st = {cols = 40, rows = 17}, nil, nil
+  local function draw() E.rescan(p) pg = E.render(p, o) st = E.strip(pg, 1, 25, function() end) pg.strip = st end
+  draw() draw()
+  local function boxes(f, out) out[f.b] = true for _, k in ipairs(f.kids) do boxes(k.f, out) end return out end
+  local before, new = boxes(pg.fr, {}), 0
+  local function find(n, id) for _, c in ipairs(n.children) do if c.tag then if c.attrs.id == id then return c end local r = find(c, id) if r then return r end end end end
+  find(p.root, "n").children[1].text = "1"
+  draw()
+  for b in pairs(boxes(pg.fr, {})) do if not before[b] then new = new + 1 end end
+  assert(new < 10, "boxes rebuilt: " .. new)
+  assert(st.repainted and st.repainted <= 8, "rows repainted: " .. tostring(st.repainted))
 end
 -- shadow tree: the repaint keeps going with its own sheets
 do

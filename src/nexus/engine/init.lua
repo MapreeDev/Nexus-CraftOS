@@ -51,8 +51,9 @@ end
 function M.fragment(html, ent) return (D.parse(html, ent, nil, true)) end
 -- the style sheets of each shadow tree, once per different text
 local NONE = {}
-local function shadowSheets(bk, root)
-  local added = {}
+local function shadowSheets(bk, root, g)
+  bk.shadows = bk.shadows or {}
+  local added = bk.shadows
   local function sheet(n, out)
     if n.text then out[#out + 1] = n.text end
     if n.code then out[#out + 1] = n.code end
@@ -66,7 +67,7 @@ local function shadowSheets(bk, root)
           local css = {}
           walk(c.shadow, css)
           local sk = table.concat(css, "\n")
-          c.shadow.sk = sk
+          if c.shadow.sk ~= sk then c.shadow.sk, c.shadow.av, c.sh = sk, g, g end
           if not added[sk] then added[sk] = true C.add(bk, sk, false, sk) end
         end
         walk(c, out)
@@ -91,6 +92,8 @@ local function book(p, key, tick, st)
   local c = p.books and p.books[key]
   if fresh(c, p) then
     local bk = c.bk
+    bk.scoped = p.root.scoped
+    if bk.scoped then shadowSheets(bk, p.root, p.dep.gen) end
     bk.tick, bk.stack, bk.on, bk.anc = tick or function() end, {}, {}, {{}, {}, {}}
     return bk
   end
@@ -107,7 +110,7 @@ local function book(p, key, tick, st)
     if C.media(s.media) then C.add(bk, s.css) end
   end
   bk.scoped = p.root.scoped
-  if bk.scoped then shadowSheets(bk, p.root) return bk end -- the shadow sheets live in the tree
+  if bk.scoped then shadowSheets(bk, p.root, p.dep.gen) end -- the shadow sheets live in the tree
   -- computer and monitor: two windows; with more (another zoom), it starts over
   if not p.books or p.nbooks >= 2 then p.books, p.nbooks = {}, 0 end
   if not p.books[key] then p.nbooks = p.nbooks + 1 end
@@ -156,7 +159,7 @@ function M.rescan(p)
     if c.stale then D.redraw(c) end
     if tag == "input" or tag == "textarea" or tag == "option" then c.so = (C.checkedNow(c) and 1 or 0) + (C.emptyNow(c) and 2 or 0) + (c.off and 4 or 0) end
     if tag == "svg" then c.sv = c.svg return end
-    if c.shadow then first(c.shadow) end
+    if c.shadow then c.shadow.up = c first(c.shadow) end
     local kids, list = c.children, NONE
     if kids[1] then
       list = {}
@@ -174,6 +177,10 @@ function M.rescan(p)
   end
   local function look(c)
     local changed, now, was, n = false, c.attrs, c.sa, 0
+    local shadow, inside = c.shadow, false
+    if shadow then
+      if shadow.sa then inside = look(shadow) else shadow.up, inside = c, true first(shadow) end
+    end
     local diff = not was
     if was then
       for k, v in pairs(now) do n = n + 1 if was[k] ~= v then attr(c, k, was[k], v) diff = true end end
@@ -200,7 +207,6 @@ function M.rescan(p)
     if tag == "svg" then
       if c.sv ~= c.svg then c.sv, changed = c.svg, true end
     else
-      if c.shadow then look(c.shadow) end -- page with shadow is always rebuilt whole: only the names
       local old, i, edit, els = c.snap, 0, false, false
       for _, q in ipairs(c.children) do
         local e = q.text or false
@@ -229,6 +235,9 @@ function M.rescan(p)
         end
       end
     end
+    -- what the host holds shows in a <slot> further down, and :host rules look at the host
+    if changed and shadow then shadow.av = g end
+    if inside then changed = true end
     if changed then c.tv = g end
     return changed
   end
@@ -241,11 +250,10 @@ end
 local function build(p, bk, width, tick)
   bk.stack, bk.on, bk.anc = {}, {}, {{}, {}, {}}
   -- the first build of a page saves nothing (free load): only after the first snapshot
-  local inc = p.root.sa and not (bk.scoped or bk.whole) and {map = bk.map or setmetatable({}, {__mode = "v"}), g = p.dep.gen, all = p.dep.all or 0}
+  local inc = p.root.sa and {map = bk.map or setmetatable({}, {__mode = "v"}), g = p.dep.gen, all = p.dep.all or 0}
   bk.map = inc and inc.map or nil
   local boxes = L.build(p.root, bk, tick, inc or nil)
   local fr = L.run(boxes, width, tick)
-  if inc and inc.sc then bk.whole, bk.map = true, nil end
   return boxes, fr
 end
 function M.render(p, o)

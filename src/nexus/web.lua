@@ -499,12 +499,15 @@ local function locked(n)
     if (c.tag == "html" or c.tag == "body") and ((c.attrs.style or ""):find("overflow:%s*hidden") or locked(c)) then return true end
   end
 end
-local function render(p, ready_, quiet)
+-- measure: only lays out the main screen, for a script; the next call takes that layout (laid) and draws it
+local function render(p, ready_, quiet, measure, laid)
   -- each width has its own drawing; the computer uses the monitor's when it fits
   -- the monitor comes first: ready_() tells that the page is ready before drawing the computer's
-  local made, told = {}, quiet or false
-  F.page(p.root, quiet)
-  if p.media then p.media:update(p.root) end
+  local made, told = laid and {[laid.key] = laid.pg} or {}, quiet or false
+  if not measure then
+    F.page(p.root, quiet)
+    if p.media then p.media:update(p.root) end
+  end
   p.fragment = url:match("#(.+)$")
   for i, v in ipairs(views) do
     local cols = v.w
@@ -538,6 +541,7 @@ local function render(p, ready_, quiet)
       made[key] = pg
     end
     v.page = pg
+    if measure then return {key = key, pg = pg} end
     restore(v, pg)
     v.scroll = max(0, min(v.scroll, pg.h - v.h + 2))
     pcall(body, v)
@@ -652,13 +656,15 @@ local function hasScript(n)
 end
 -- lays out and draws what a script changed
 local function repaint(s)
-  E.rescan(s.p)
+  local laid = s.laid
+  s.laid = nil
+  if not laid then E.rescan(s.p) end
   -- player created by a script on a page that declared none
   if not s.p.media and (s.p.tags.video or s.p.tags.iframe) then s.p.media = nav.mod("media").page("", s.url) end
   -- most script changes are not visible here: an identical repaint is not sent again
   nav.frame.still(views, function()
     for _, v in ipairs(views) do v.strip = nil end
-    render(s.p, nil, true)
+    render(s.p, nil, true, false, laid)
     drawBars()
   end)
 end
@@ -691,10 +697,10 @@ local function rect(n)
   local pg = views[1] and views[1].page
   local b = pg and boxOf(boxes(pg), n)
   -- just inserted and not drawn yet: as in a browser, it is measured laid out
-  if not b and pg and js and js.dirty and not video and js.D.connected(n) then
-    js.dirty = false
-    local ok, err = pcall(repaint, js)
-    if not ok then jslog("error", err) end
+  if not b and pg and js and js.dirty and not js.laid and not video and js.D.connected(n) then
+    E.rescan(js.p)
+    local ok, r = pcall(render, js.p, nil, true, true)
+    if ok then js.laid = r else jslog("error", r) end
     pg = views[1].page
     b = pg and boxOf(boxes(pg), n)
   end
@@ -787,7 +793,7 @@ end
 local function request(u, method, body, headers, cb, cred)
   local s = js
   u = u:gsub("#.*", "")
-  if W.isMedia(u) and nav.mod("media").saw(s.p, u, s.url) and not s.dirty then s.dirty = true os.queueEvent("web_js") end
+  if W.isMedia(u) and nav.mod("media").saw(s.p, u, s.url) and not s.dirty then s.dirty, s.laid = true, nil os.queueEvent("web_js") end
   fetch(s.url, {url = u, method = method, body = body, headers = headers, cred = cred}, send, function(...)
     local args = {...}
     local task = function() cb(table.unpack(args, 1, 5)) end
@@ -925,7 +931,7 @@ local function boot(s)
         script = function(u) return data.script(data.scope(u, s.server)) end,
         write = function(u, line) data.write(data.scope(u, s.server), line) end}, stored = function() data.changed() end,
       parse = function(h) return E.fragment(h, W.entities) end,
-      changed = function() s.moves = (s.moves or 0) + 1 if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
+      changed = function() s.moves, s.laid = (s.moves or 0) + 1, nil if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
       resolve = function(u, from)
         local base, frag = u:match("^([^#]*)(#.*)$")
         local t
@@ -1137,7 +1143,7 @@ local function work(j)
   end
   if j.redraw then
     if parsed then render(parsed) end
-    if js then js.dirty = true os.queueEvent("web_js") end
+    if js then js.dirty, js.laid = true, nil os.queueEvent("web_js") end
   else
     local old = j.cached and saved[j.key .. "|" .. sizes()]
     if old and (j.url ~= "local/home" or old.newer == newer) then
