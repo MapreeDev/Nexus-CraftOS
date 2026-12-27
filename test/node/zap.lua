@@ -77,6 +77,11 @@ local function typed(C, s) for c in s:gmatch(".") do C.push("char", c) end W.run
 local function enter(C) C.push("key", "enter") C.push("key_up", "enter") W.run(300) end
 local function times(C, word) return select(2, screen(C):gsub(word, "")) end
 
+-- o computador do servidor tem o mod: a conexao de quem aprovou passa a ser conferida
+server.env.nexus_players = {redeem = function(t)
+  local i = game.tickets[t]
+  if i and i.server == 1 then game.tickets[t] = nil return i end
+end}
 server.node("/app/server.js")
 W.run(1000)
 S.has(server.text(), "Zap em http://localhost:80", "o servidor sobe no nosso Node")
@@ -177,6 +182,12 @@ see(c, "Entrar em pc1 como Caio?")
 W.run(600)
 click(c, "Sim")
 see(c, "Zap Caio")
+-- reconecta sozinho, agora verificado: entra sem segredo nenhum guardado
+local function saved() return (server.files["/app/dados/zap-a.json"] or "") .. (server.files["/app/dados/zap-b.json"] or "") end
+wait(function() return saved():find('"u%-caio":{[^{}]-{[^{}]-}[^{}]-"tok":%[%]') end, "Caio devia entrar verificado", 30000)
+W.run(3000)
+see(c, "Zap Caio")
+S.eq(server.env.__nexus_sessions[4].player.name, "Caio", "o servidor sabe quem e")
 
 for _, C in ipairs{a, b, c} do S.eq(C.text():find("error", 1, true), nil, "sem erro de script no computador " .. C.id .. ": " .. C.text()) end
 S.done("ZAP")
