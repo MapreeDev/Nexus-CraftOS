@@ -146,6 +146,9 @@ function M.world()
         return true
       end,
     }
+    env.rednet.broadcast = function(msg, proto)
+      for to in pairs(W.computers) do if to ~= id then env.rednet.send(to, msg, proto) end end
+    end
     local color = 1
     env.term = {setTextColor = function(c) color = c end, getTextColor = function() return color end,
       isColor = function() return true end, getSize = function() return 51, 19 end, getCursorPos = function() return 1, 1 end, setCursorPos = function() end}
@@ -276,6 +279,36 @@ function M.world()
     end
   end
   return W
+end
+
+-- o global nexus_dns do relay, de mentira: o mesmo contrato do DnsApi.java; reg e o registro do servidor
+function M.dns(reg, id)
+  local function mine(name, forget)
+    local e = reg[name]
+    if not e then return nil, "ENOTFOUND", "o nome nao existe" end
+    if e.id ~= id then return nil, "EACCES", "o nome e de outro computador" end
+    if forget then reg[name] = nil else e.up = false end
+    return true
+  end
+  return {
+    register = function(name, port)
+      if reg[name] and reg[name].id ~= id then return nil, "EEXIST", "o nome ja e de outro computador" end
+      reg[name] = {name = name, id = id, port = port, up = true}
+      return true
+    end,
+    unregister = function(name) return mine(name, true) end,
+    down = function(name) return mine(name) end,
+    lookup = function(name)
+      local e = reg[name]
+      if not e then return nil, "ENOTFOUND", "o nome nao existe" end
+      return copy(e)
+    end,
+    list = function()
+      local out = {}
+      for _, e in pairs(reg) do out[#out + 1] = copy(e) end
+      return out
+    end,
+  }
 end
 
 -- fim de teste: conta e imprime
