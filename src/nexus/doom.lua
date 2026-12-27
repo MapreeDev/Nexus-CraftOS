@@ -6,7 +6,8 @@ local floor, min, max = math.floor, math.min, math.max
 local KEYS = {up = 173, down = 175, left = 172, right = 174, w = 173, s = 175, a = 160, d = 161,
   leftCtrl = 163, rightCtrl = 163, f = 163, space = 162, e = 162, leftShift = 182, rightShift = 182,
   one = 49, two = 50, three = 51, four = 52, five = 53, six = 54, seven = 55,
-  enter = 13, numPadEnter = 13, backspace = 27, escape = 27, tab = 9, y = 121, n = 110}
+  enter = 13, numPadEnter = 13, backspace = 27, escape = 27, tab = 9, y = 121, n = 110,
+  m = 109} -- liga e desliga a música (o relay faz; o jogo não vê)
 -- o toque divide a tela em 3x3; o canto de baixo à direita troca de arma
 local AREAS = {27, 173, 13, 172, 163, 174, 162, 175}
 local LABELS = {[1] = "Esc", [3] = "Enter", [4] = "<", [6] = ">", [7] = "Usar", [9] = "Arma"}
@@ -85,6 +86,27 @@ local function run()
     v.t.setCursorPos(x, y)
     v.t.blit(text, fg, bg)
   end
+  local function blank(v)
+    for y = 1, v.h do write(v, 1, y, (" "):rep(v.w), ("0"):rep(v.w), ("f"):rep(v.w)) end
+  end
+  -- o texto da tela pequena: o placar na última linha e o menu no meio; "e" é o branco que o relay reserva
+  local function say(v, x, y, s, fg, bg) write(v, x, y, s, fg:rep(#s), bg:rep(#s)) end
+  local function overlay(v, text)
+    local status, menu = text:match("^([^\n]*)\n(.*)$")
+    say(v, 1, v.h, (status .. (" "):rep(v.w)):sub(1, v.w), "e", "f")
+    local lines, width = {}, 0
+    for line in menu:gmatch("([^\n]*)\n") do
+      lines[#lines + 1] = line
+      width = max(width, min(v.w, #line + 1))
+    end
+    for i, line in ipairs(lines) do
+      local y = max(0, floor((v.h - 1 - #lines) / 2)) + i
+      if y < v.h then
+        local on = line:sub(1, 1) == "*"
+        say(v, floor((v.w - width) / 2) + 1, y, (" " .. line:sub(2) .. (" "):rep(width)):sub(1, width), on and "f" or "e", on and "e" or "f")
+      end
+    end
+  end
   -- a imagem em 4:3 (os pontos são quadrados: largura = 2 x altura), o resto preto com os rótulos do toque
   local function arrange()
     detect()
@@ -92,18 +114,23 @@ local function run()
     local seen = {}
     for _, v in ipairs(views) do
       v.w, v.h = v.t.getSize()
-      local cw, ch = v.w, floor(v.w / 2)
-      if ch > v.h then ch, cw = v.h, v.h * 2 end
+      -- tela pequena (a do computador): placar e menu não se leem na imagem. O relay manda a imagem sem a
+      -- barra do placar (mais larga: 9:4) e os dois em texto, e a última linha fica para o placar
+      v.small = v.h < 30
+      local h, wide = v.small and v.h - 1 or v.h, v.small and 2.25 or 2
+      local cw, ch = v.w, floor(v.w / wide)
+      if ch > h then ch, cw = h, floor(h * wide) end
       cw, ch = max(8, min(164, cw)), max(3, min(81, ch))
-      v.ox, v.oy = max(0, floor((v.w - cw) / 2)), max(0, floor((v.h - ch) / 2))
-      local name = cw .. "x" .. ch
+      v.ox, v.oy = max(0, floor((v.w - cw) / 2)), max(0, floor((h - ch) / 2))
+      local name = cw .. "x" .. ch .. (v.small and "t" or "")
       if not seen[name] then
         sizes[#sizes + 1] = {w = cw, h = ch, name = name}
         seen[name] = #sizes
       end
       v.size = seen[name]
       v.t.setCursorBlink(false)
-      for y = 1, v.h do write(v, 1, y, (" "):rep(v.w), ("0"):rep(v.w), ("f"):rep(v.w)) end
+      v.menu = nil
+      blank(v)
       if v.name and v.ox >= 7 then
         for at, text in pairs(LABELS) do
           local column, row = (at - 1) % 3, floor((at - 1) / 3)
@@ -158,13 +185,27 @@ local function run()
     play()
   end
 
-  -- um quadro: "seq som\n", o som e, por tamanho, a paleta (se mudou) e as linhas que mudaram
+  -- um quadro: "seq som [texto]\n", o som, o texto e, por tamanho, a paleta (se mudou) e as linhas que mudaram
   local function draw(body)
-    local length, p = body:match("^%d+ (%d+)\n()")
+    local length, extra, p = body:match("^%d+ (%d+) ?(%d*)\n()")
     assert(p, BAD)
     local sound = body:sub(p, p + length - 1)
     assert(#sound == tonumber(length), BAD)
     p = p + length
+    local text
+    if extra ~= "" then
+      text = body:sub(p, p + extra - 1)
+      assert(#text == tonumber(extra) and text:find("^[^\n]*\n"), BAD)
+      p = p + extra
+      -- o menu mudou: apaga o texto antigo (o relay manda de novo a imagem que ele cobria)
+      for _, v in ipairs(views) do
+        local menu = text:match("\n(.*)$")
+        if v.small and v.menu ~= menu then
+          if v.menu then blank(v) end
+          v.menu = menu
+        end
+      end
+    end
     p = paint(body, p, sizes, function(i, rgb)
       for c = 0, 15 do
         local r, g, b = rgb:byte(c * 3 + 1, c * 3 + 3)
@@ -178,6 +219,11 @@ local function run()
       end
     end)
     assert(p == #body + 1, BAD)
+    if text then
+      for _, v in ipairs(views) do
+        if v.small then overlay(v, text) end
+      end
+    end
     hear(sound)
   end
 
@@ -210,6 +256,8 @@ local function run()
           -- desenho pedido antes de a tela mudar de tamanho: descarta e pede tudo
           if asked == layout then draw(body) end
           want()
+        elseif status == 400 then
+          return "o Doom do relay \233 antigo: atualize o nexus-relay.jar e o nexus-doom.jar"
         elseif status == 404 or status == 410 then
           return "o jogo fechou"
         else

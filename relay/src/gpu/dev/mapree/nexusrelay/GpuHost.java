@@ -108,7 +108,7 @@ final class GpuHost {
         for (int i = 0; i < sizes.length; i++) {
             dots[i] = Screen.dots(frame.rgb(), frame.width(), frame.height(), sizes[i][0] * 2, sizes[i][1] * 3);
         }
-        screen.encode(dots, full, false, out);
+        screen.encode(dots, full, false, false, out);
     }
 
     private static int[][] sizes(String s) {

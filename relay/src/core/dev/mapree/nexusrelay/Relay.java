@@ -15,6 +15,7 @@ public final class Relay {
     private static final int MAX_SESSIONS = 4, IDLE_SECONDS = 60;
     private static final Pattern CHUNK = Pattern.compile("/(c|close)/([0-9a-f]{12})(?:/(\\d{1,6}))?");
     private static final Pattern SIZE = Pattern.compile("(\\d{1,3})x(\\d{1,3})");
+    private static final Pattern PIECE = Pattern.compile("/up/([0-9a-f]{12})"), ID = Pattern.compile("[0-9a-f]{12}");
     private static final String CSS = """
             body{margin:0;background:#0f0f0f;color:#f1f1f1}a{color:#f1f1f1;display:block}.t{background:#212121;padding:8px 16px;display:flex;gap:16px;align-items:center}
             .t b{color:#ff0033}.t .s{background:#3d3d3d;padding:0 16px;flex:1}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;padding:16px}
@@ -22,6 +23,7 @@ public final class Relay {
 
     private final Map<String, Session> sessions = new LinkedHashMap<>();
     private final SecureRandom random = new SecureRandom();
+    private final Uploads uploads = new Uploads();
 
     private final Net net;
 
@@ -65,7 +67,8 @@ public final class Relay {
         server.createContext("/", x -> {
             try (x) {
                 var u = x.getRequestURI();
-                var r = handle(u.getRawPath() + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery()));
+                var body = x.getRequestMethod().equals("POST") ? x.getRequestBody().readNBytes(Uploads.PIECE + 1) : null;
+                var r = handle(u.getRawPath() + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery()), body);
                 x.getResponseHeaders().set("Content-Type", r.type());
                 x.sendResponseHeaders(r.status(), r.body().length == 0 ? -1 : r.body().length);
                 x.getResponseBody().write(r.body());
@@ -79,11 +82,13 @@ public final class Relay {
     void pipe(InputStream in, PrintStream out) throws IOException {
         System.setOut(System.err); // nada alem das respostas sai no cano
         var pool = Executors.newFixedThreadPool(16);
-        var lines = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-        for (String line; (line = lines.readLine()) != null; ) {
-            var part = line.split(" ", 2);
+        var from = new DataInputStream(new BufferedInputStream(in));
+        for (String line; (line = line(from)) != null; ) {
+            var part = line.split(" ");
+            // "id caminho" ou "id caminho tamanho" e os bytes do corpo
+            var body = part.length > 2 ? from.readNBytes(Integer.parseInt(part[2])) : null;
             pool.execute(() -> {
-                var r = handle(part[1]);
+                var r = handle(part[1], body);
                 synchronized (out) {
                     var head = (part[0] + " " + r.status() + " " + r.body().length + "\n").getBytes(StandardCharsets.UTF_8);
                     out.write(head, 0, head.length);
@@ -94,7 +99,21 @@ public final class Relay {
         }
     }
 
+    private static String line(InputStream in) throws IOException {
+        var out = new ByteArrayOutputStream();
+        for (int c = in.read(); c != '\n'; c = in.read()) {
+            if (c < 0) return null;
+            out.write(c);
+        }
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
     Reply handle(String target) {
+        return handle(target, null);
+    }
+
+    /** body: o pedaco de um video do disco, ou null */
+    Reply handle(String target, byte[] body) {
         try {
             int mark = target.indexOf('?');
             var path = mark < 0 ? target : target.substring(0, mark);
@@ -115,7 +134,19 @@ public final class Relay {
                     return page(list.title() + " - YouTube", Map.of(list.title(), list.items()));
                 }
                 case "/open": return open(q);
+                case "/up": {
+                    var size = q.getOrDefault("size", "");
+                    if (!size.matches("[1-9]\\d{0,7}") || Integer.parseInt(size) > Uploads.LARGEST) return Reply.text(400, "pedido inv\u00e1lido");
+                    var id = id();
+                    uploads.add(id, Integer.parseInt(size));
+                    return Reply.text(200, id);
+                }
                 default:
+            }
+            var piece = PIECE.matcher(path);
+            if (piece.matches()) {
+                var at = q.getOrDefault("at", "");
+                return at.matches("\\d{1,8}") ? uploads.put(piece.group(1), Integer.parseInt(at), body) : Reply.text(400, "pedido inv\u00e1lido");
             }
             var m = CHUNK.matcher(path);
             if (m.matches()) {
@@ -143,6 +174,7 @@ public final class Relay {
     private Reply open(Map<String, String> q) throws IOException {
         var id = q.getOrDefault("v", "");
         var url = q.get("u");
+        var file = q.get("f");
         List<int[]> sizes = new ArrayList<>();
         boolean bad = false;
         for (var s : q.getOrDefault("s", "").split(",")) {
@@ -152,11 +184,19 @@ public final class Relay {
             bad |= w < 8 || w > 164 || h < 3 || h > 81;
             sizes.add(new int[] {w, h});
         }
-        if (url == null && !YouTube.ID.matcher(id).matches() || sizes.isEmpty() || bad) return Reply.text(400, "pedido inv\u00e1lido");
+        boolean what = file != null ? ID.matcher(file).matches() : url != null || YouTube.ID.matcher(id).matches();
+        if (!what || sizes.isEmpty() || bad) return Reply.text(400, "pedido inv\u00e1lido");
         int start = (int) Math.max(0, Math.min(86400, Double.parseDouble(q.getOrDefault("t", "0"))));
-        Clip clip = url == null ? YouTube.info(id) : Web.open(net, url, q.get("r"));
+        Clip clip;
+        if (file == null) {
+            clip = url == null ? YouTube.info(id) : Web.open(net, url, q.get("r"));
+        } else {
+            var data = uploads.get(file);
+            if (data == null) return uploads.has(file) ? Reply.text(409, "o v\u00eddeo n\u00e3o chegou inteiro") : Uploads.gone();
+            clip = Web.file(data);
+        }
         var session = new Session(clip, sizes.toArray(int[][]::new), start);
-        var sid = String.format("%012x", random.nextLong() >>> 16);
+        var sid = id();
         synchronized (sessions) {
             sessions.put(sid, session);
             while (sessions.size() > MAX_SESSIONS) {
@@ -164,10 +204,15 @@ public final class Relay {
                 sessions.remove(oldest).close();
             }
         }
-        return Reply.text(200, sid + " " + clip.duration() + " " + Session.SECS + "\n" + clip.title());
+        return Reply.text(200, sid + " " + clip.duration() + " " + Session.SECS + (clip.live() ? " vivo" : "") + "\n" + clip.title());
+    }
+
+    private String id() {
+        return String.format("%012x", random.nextLong() >>> 16);
     }
 
     private void reap() {
+        uploads.reap();
         synchronized (sessions) {
             sessions.values().removeIf(s -> {
                 boolean old = System.currentTimeMillis() - s.used > IDLE_SECONDS * 1000;

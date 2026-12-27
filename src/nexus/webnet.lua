@@ -125,7 +125,7 @@ local function fetch(url, post, referer, origin)
   return r, h
 end
 -- endereco direto de um video: o navegador nao baixa, quem toca e o relay
-local FILES = {mp4 = true, m4v = true, webm = true, m3u8 = true, mov = true, mkv = true}
+local FILES = {mp4 = true, m4v = true, webm = true, m3u8 = true, mov = true, mkv = true, mpd = true}
 function M.isMedia(url)
   local ext = (url or ""):match("^https?://[^/?#]+/[^?#]*%.(%w+)")
   return ext ~= nil and FILES[ext:lower()] == true and (url:match("^[^?#]*"):sub(-#ext) == ext)

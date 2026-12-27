@@ -741,6 +741,7 @@ end
 local function request(u, method, body, headers, cb, cred)
   local s = js
   u = u:gsub("#.*", "")
+  if W.isMedia(u) and nav.mod("media").saw(s.p, u, s.url) and not s.dirty then s.dirty = true os.queueEvent("web_js") end
   fetch(s.url, {url = u, method = method, body = body, headers = headers, cred = cred}, send, function(...)
     local args = {...}
     local task = function() cb(table.unpack(args, 1, 5)) end
@@ -1099,7 +1100,7 @@ local function work(j)
       setStatus("abrindo...")
       -- pagina da rede do jogo: diz se veio conferida (net.verify)
       local b, kind, code, final
-      if not yt then b, kind, code, final, served, verified = W.get(j.url, j.post, j.from)
+      if not yt then b, kind, code, final, served, verified = W.get(j.url, j.post, nav.refs and nav.refs[j.url] or j.from)
       elseif via then code, b = tv.get(via, id)
       elseif tv then b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200
       else kind = "sem o player de v\237deo" end
@@ -1489,6 +1490,7 @@ function nav.play(target)
     return kind == "video" and id or nil
   end)
   if not found then return say(why) end
+  if found.open then nav.refs = {[found.open] = found.ref} return go(found.open) end
   local why_tv = nav.part("video")
   if why_tv then return say(why_tv) end
   local via = nav.mod("tv").find()

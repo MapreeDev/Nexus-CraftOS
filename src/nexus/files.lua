@@ -1,4 +1,4 @@
--- files: explorador de arquivos (so leitura) e o que toca direto do disco, sem relay
+-- files: explorador de arquivos (so leitura) e o que toca do disco (MP4 e WebM passam pelo relay)
 local W, t = ...
 local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 local F = {}
@@ -10,6 +10,7 @@ local KINDS = {png = "files.image", jpg = "files.image", jpeg = "files.image", w
   md = "files.text", lua = "files.text", json = "files.text", cfg = "files.text", log = "files.text", mp4 = "files.mp4",
   webm = "files.mp4", mov = "files.mp4", mkv = "files.mp4", m4v = "files.mp4"}
 local PLAYS = {dfpwm = true, bimg = true, nfp = true}
+local LARGEST = 8 * 1048576 -- o teto do relay para um video do disco
 
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 -- o nome do arquivo sao bytes: cada um vira %XX no endereco
@@ -64,7 +65,8 @@ local function view(path)
     return frame(n, back(path) .. '<img src="' .. src .. '">'), {[src] = read(path)}
   end
   if KINDS[e] == "files.mp4" then
-    return frame(n, back(path) .. "<p>" .. t("files.mp4_unsupported"))
+    -- only reached when F.open cannot send it to the relay
+    return frame(n, back(path) .. "<p>" .. t(fs.getSize(path) > LARGEST and "files.too_big" or "files.needs_relay"))
   end
   local s = read(path)
   if e == "html" or e == "htm" then return W.decode(s), nil, false end
@@ -285,10 +287,21 @@ local function source(path)
   }
 end
 
+-- video que o CraftOS nao decodifica: vai ao relay, se houver um
+local function movie(path)
+  if fs.getSize(path) > LARGEST then return end
+  local tv = assert(loadfile((NEXUS_DIR or "/nexus") .. "/tv.lua", nil, _ENV))()
+  local relay = tv.find()
+  if relay then return tv.upload(relay, read(path), name(path)) end
+end
 -- toque num item: endereco para abrir, ou nil e a fonte para o player
 function F.open(encoded)
   local path = W.urldecode(encoded)
   if fs.isDir(path) then return path == "" and ROOT or ROOT .. "/" .. enc(path) end
+  if KINDS[ext(path)] == "files.mp4" and fs.exists(path) then
+    local ok, s = pcall(movie, path)
+    if ok and s then return nil, s end
+  end
   if PLAYS[ext(path)] and fs.exists(path) then
     local ok, s = pcall(source, path)
     if ok then return nil, s end

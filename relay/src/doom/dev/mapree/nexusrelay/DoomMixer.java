@@ -1,8 +1,8 @@
 package dev.mapree.nexusrelay;
 
-/** Mistura os efeitos do Doom em PCM u8 mono a 48 kHz, no ritmo do relogio. Nao e thread-safe: quem usa e o DoomHost. */
+/** Mistura os efeitos e a musica do Doom em PCM u8 mono a 48 kHz, no ritmo do relogio. Nao e thread-safe: quem usa e o DoomHost. */
 final class DoomMixer {
-    private static final int RATE = 48000, CHANNELS = 16, MOST = RATE / 10;
+    private static final int RATE = 48000, CHANNELS = 16, MOST = RATE / 4;
 
     private static final class Voice {
         byte[] data;
@@ -13,6 +13,8 @@ final class DoomMixer {
 
     private final Voice[] voices = new Voice[CHANNELS];
     private long mixed; // ate quando ja foi misturado; 0: silencio
+    final DoomMusic music = new DoomMusic();
+    boolean muted; // a musica, pela tecla do jogador
 
     void start(int channel, byte[] lump, int volume) {
         stop(channel);
@@ -42,19 +44,21 @@ final class DoomMixer {
         if (channel >= 0 && channel < CHANNELS && voices[channel] != null) voices[channel].volume = volume;
     }
 
-    /** o som desde a ultima chamada (no maximo 100 ms); vazio no silencio; tamanho multiplo de 8 */
+    /** o som desde a ultima chamada (no maximo 250 ms); vazio no silencio; tamanho multiplo de 8 */
     byte[] take() {
         long now = System.nanoTime();
-        boolean any = false;
+        boolean tune = !muted && music.active(), any = tune;
         for (var v : voices) any |= v != null;
         if (!any) {
             mixed = 0;
             return new byte[0];
         }
-        if (mixed == 0) mixed = now - 50_000_000; // comeco de um som: 50 ms de uma vez
+        // comeco do som: um pouco de uma vez, mais com musica para o alto-falante nao engasgar
+        if (mixed == 0) mixed = now - (tune ? 150_000_000 : 50_000_000);
         int n = (int) Math.min(MOST, (now - mixed) * RATE / 1_000_000_000) & ~7;
         mixed = Math.max(now - MOST * 1_000_000_000L / RATE, mixed + n * 1_000_000_000L / RATE);
         int[] sum = new int[n];
+        if (tune) music.render(sum, n);
         for (int c = 0; c < CHANNELS; c++) {
             var v = voices[c];
             if (v == null) continue;

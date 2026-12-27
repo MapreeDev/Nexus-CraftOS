@@ -43,10 +43,14 @@ fs = {
 textutils = {unserialize = function() error("falhou: o arquivo nao pode passar por load") end}
 local queued = {}
 os.queueEvent = function(...) queued[#queued + 1] = {...} end
+-- o relay (tv.lua) do video do disco: sem mod, sem nexus.tv e sem o endereco padrao, nao ha
 local lang = "pt"
-settings = {get = function() return lang end}
-local I = assert(loadfile("src/nexus/i18n.lua"))("src/nexus")
-local F = assert(loadfile("src/nexus/files.lua"))(W, I.t)
+settings = {get = function(name) if name == "nexus.lang" then return lang end end}
+http = {get = function() return nil end}
+local lf = loadfile
+loadfile = function(p, ...) return lf((p:gsub("^/nexus", "src/nexus")), ...) end
+local I = assert(lf("src/nexus/i18n.lua"))("src/nexus")
+local F = assert(lf("src/nexus/files.lua"))(W, I.t)
 local fails = 0
 local function eq(a, b, m) if a ~= b then fails = fails + 1 print("FALHOU " .. m .. ": " .. tostring(a) .. " ~= " .. tostring(b)) end end
 local function has(s, x, m) eq(s:find(x, 1, true) ~= nil, true, m .. ": falta " .. x .. " em " .. s) end
@@ -81,7 +85,8 @@ eq(F.page("local/arquivo/disk%2Fpag.html"), "<title>Oi</title>", "html abre como
 local html, images = F.page("local/arquivo/disk%2Ffoto.png")
 local src = html:match('<img src="([^"]+)"')
 eq(src and images[src], "\137PNG", "imagem vai junto")
-has(F.page("local/arquivo/disk%2Ff.mp4"), "MP4", "mp4 do disco avisa")
+has(F.page("local/arquivo/disk%2Ff.mp4"), "nexus-relay.jar", "video sem relay avisa")
+eq(F.open("disk%2Ff.mp4"), "local/arquivo/disk%2Ff.mp4", "video sem relay abre a pagina")
 has(F.page("local/arquivo/disk%2Fbin"), "bin\225rio", "binario")
 has(F.page("local/arquivo/nada"), "n\227o existe", "sumiu")
 
@@ -152,5 +157,57 @@ c = chunk(select(2, ask(still, "/c/0/0")))
 eq(c.data:sub(49, 52), "    ", "texto vazio")
 eq(c.data:sub(48 + 1 * 12 + 9, 48 + 2 * 12), "efef", "linha 1 do desenho")
 eq(still.request ~= nil, true, "nfp")
+
+-- video do disco com relay: vai em pedacos e depois toca como o de um site
+local asked = {}
+nexus_relay = {request = function(path, body) asked[#asked + 1] = {path = path, body = body} return #asked end}
+local movie = {}
+for i = 1, 150000 do movie[i] = string.char(i % 251) end
+disk.disk["filme.mp4"] = table.concat(movie)
+local url, video = F.open("disk%2Ffilme.mp4")
+eq(url, nil, "video toca")
+eq(#asked, 0, "nada antes do player pedir")
+local function reply(status, body) return video.read({"nexus_relay_response", #asked, status, body}) end
+video.request("/open?u=&s=4x2&t=0")
+eq(asked[1].path, "/up?size=150000", "pede o envio")
+eq(reply(200, "abcdef012345"), nil, "o envio e com o explorador")
+eq(asked[2].path, "/up/abcdef012345?at=0", "primeiro pedaco")
+eq(reply(200, "ok"), nil, "pedaco 1")
+eq(reply(200, "ok"), nil, "pedaco 2")
+eq(asked[4].path, "/up/abcdef012345?at=131072", "ultimo pedaco")
+eq(asked[2].body .. asked[3].body .. asked[4].body, disk.disk["filme.mp4"], "os bytes chegaram inteiros")
+eq(#asked[2].body, 65536, "tamanho do pedaco")
+reply(200, "ok")
+eq(asked[5].path, "/open?f=abcdef012345&s=4x2&t=0", "abre o enviado")
+local p, status, body = reply(200, "aaaa 2 2\nv\195\173deo")
+eq(p, "/open?u=&s=4x2&t=0", "o player recebe a resposta do que pediu")
+eq(body, "aaaa 2 2\nfilme.mp4", "titulo e o nome do arquivo")
+video.request("/c/aaaa/0")
+eq(select(3, reply(200, "pedaco")), "pedaco", "o resto passa direto")
+-- avancar nao manda de novo
+video.request("/open?u=&s=4x2&t=1")
+eq(asked[7].path, "/open?f=abcdef012345&s=4x2&t=1", "avancar")
+-- o relay ja tinha jogado fora: manda de novo, uma vez
+eq(reply(404, "o envio do v\195\173deo venceu"), nil, "venceu")
+eq(asked[8].path, "/up?size=150000", "manda de novo")
+video.request("/open?u=&s=4x2&t=2") -- outro avanco no meio do envio: vale o ultimo
+eq(#asked, 8, "um envio so")
+reply(200, "bbbbbbbbbbbb") reply(200, "ok") reply(200, "ok") reply(200, "ok")
+eq(asked[#asked].path, "/open?f=bbbbbbbbbbbb&s=4x2&t=2", "abre no ponto pedido por ultimo")
+p, status = reply(404, "venceu")
+eq(status, 404, "venceu de novo sem ter aberto: erro, sem laco")
+eq(asked[#asked].path:sub(1, 6), "/open?", "nao mandou outra vez")
+-- relay antigo nao tem /up
+local _, old = F.open("disk%2Ffilme.mp4")
+old.request("/open?u=&s=4x2&t=0")
+p, status, body = old.read({"nexus_relay_response", #asked, 404, "nada aqui"})
+eq(p, "/open?u=&s=4x2&t=0", "erro vai ao player")
+eq(status, 404, "status")
+has(body, "atualize o nexus-relay.jar", "relay antigo")
+-- grande demais
+local size = fs.getSize
+fs.getSize = function(path) return path:find("filme") and 9 * 1048576 or size(path) end
+eq((F.open("disk%2Ffilme.mp4")), "local/arquivo/disk%2Ffilme.mp4", "grande demais nao envia")
+has(F.page("local/arquivo/disk%2Ffilme.mp4"), "8 MB", "diz o teto")
 
 print(fails == 0 and "FILES OK" or ("FILES " .. fails .. " falhas"))
