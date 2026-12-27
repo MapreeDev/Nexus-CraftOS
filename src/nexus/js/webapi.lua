@@ -169,44 +169,59 @@ end)
 -- ===== MutationObserver: compares the observed tree with a snapshot, only while an observer exists =====
 local live, pending = {}, false
 local function copy(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
-local function shot(n, op, snap)
-  snap[n] = {kids = op.childList and n.children and copy(n.children), attrs = op.attributes and n.attrs and copy(n.attrs), text = n.text}
-  if op.subtree then for _, c in ipairs(n.children or {}) do shot(c, op, snap) end end
-end
 local function record(out, type_, n, t)
   local r = {type = type_, target = wrap(n), addedNodes = arr{}, removedNodes = arr{}, previousSibling = NULL,
     nextSibling = NULL, attributeName = NULL, attributeNamespace = NULL, oldValue = NULL}
   for k, v in pairs(t) do r[k] = v end
   out[#out + 1] = obj(r)
 end
-local function diff(n, op, old, out)
+local function sameList(a, b)
+  if #a ~= #b then return false end
+  for i = 1, #a do if a[i] ~= b[i] then return false end end
+  return true
+end
+-- one walk per delivery: compares each node with its snapshot, reports what changed (out, nil on the
+-- first one) and fills the next snapshot; an unchanged node keeps its entry, so nothing is allocated for it
+local function visit(n, op, old, snap, out)
   local was = old[n]
-  if not was then return end
-  if was.attrs then
+  local attrs = op.attributes and n.attrs
+  local kids = op.childList and n.children
+  local text = n.text
+  local keptAttrs, keptKids = was and was.attrs, was and was.kids
+  if was and keptAttrs then
     local function changedAttr(k)
+      attrs = n.attrs
+      keptAttrs = nil
       if op.filter and not op.filter[k] then return end
       record(out, "attributes", n, {attributeName = k, oldValue = op.attributeOldValue and was.attrs[k] or NULL})
     end
     for k, v in pairs(n.attrs) do if was.attrs[k] ~= v then changedAttr(k) end end
     for k in pairs(was.attrs) do if n.attrs[k] == nil then changedAttr(k) end end
   end
-  if op.characterData and n.text and n.text ~= was.text then
+  if was and op.characterData and text and text ~= was.text then
     record(out, "characterData", n, {oldValue = op.characterDataOldValue and was.text or NULL})
   end
-  if was.kids then
+  if was and keptKids and not sameList(keptKids, n.children) then
     local before, now, added, removed = {}, {}, {}, {}
     for _, c in ipairs(was.kids) do before[c] = true end
     for _, c in ipairs(n.children) do now[c] = true if not before[c] then added[#added + 1] = wrap(c) end end
     for _, c in ipairs(was.kids) do if not now[c] then removed[#removed + 1] = wrap(c) end end
     if #added + #removed > 0 then record(out, "childList", n, {addedNodes = arr(added), removedNodes = arr(removed)}) end
+    keptKids = nil
   end
-  if op.subtree then for _, c in ipairs(n.children or {}) do diff(c, op, old, out) end end
+  if was and was.text == text and keptAttrs == was.attrs and keptKids == was.kids
+    and (keptAttrs ~= nil) == (attrs ~= nil and attrs ~= false) and (keptKids ~= nil) == (kids ~= nil and kids ~= false) then
+    snap[n] = was
+  else
+    snap[n] = {kids = kids and (keptKids or copy(kids)), attrs = attrs and (keptAttrs or copy(attrs)), text = text}
+  end
+  if op.subtree then for _, c in ipairs(n.children or {}) do visit(c, op, old, snap, out) end end
 end
 local function collect(mo)
   for _, t in ipairs(mo.targets) do
-    diff(t.n, t.op, t.snap, mo.records)
-    t.snap = {}
-    shot(t.n, t.op, t.snap)
+    local snap = {}
+    visit(t.n, t.op, t.snap, snap, mo.records)
+    t.snap = snap
   end
 end
 local function take(mo) local r = mo.records mo.records = {} return arr(r) end
@@ -250,7 +265,7 @@ rawset(MO, R.CT, function(nt, cb)
     op.characterData = has("characterData") or op.characterDataOldValue
     if not (op.childList or op.attributes or op.characterData) then R.typeError("observe: nothing to observe") end
     local t = {n = n, op = op, snap = {}}
-    shot(n, op, t.snap)
+    visit(n, op, {}, t.snap)
     for i = #mo.targets, 1, -1 do if mo.targets[i].n == n then table.remove(mo.targets, i) end end
     if #mo.targets == 0 then live[#live + 1] = mo end
     mo.targets[#mo.targets + 1] = t
