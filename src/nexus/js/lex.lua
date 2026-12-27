@@ -1,7 +1,7 @@
--- fonte UTF-8 -> tokens (vetores paralelos) com pares de parenteses/chaves
+-- UTF-8 source -> tokens (parallel arrays) with paired parentheses/braces
 return function(R)
 local sub, find, byte, char = string.sub, string.find, string.byte, string.char
--- UTF-8 -> Latin-1 (codificacao da tela); fora disso vira "?"
+-- UTF-8 -> Latin-1 (the screen encoding); anything else becomes "?"
 function R.latin1(s)
   return (s:gsub("[\192-\255][\128-\191]*", function(u)
     local a, b = byte(u, 1, 2)
@@ -14,7 +14,7 @@ local PUNCT = {}
 for p in ([[>>>= === !== >>> <<= >>= **= ... &&= ||= ??= => == != <= >= && || ?? ?. ++ -- << >> += -= *= /= %= &= |= ^= **
 { } ( ) [ ] ; , < > + - * / % & | ^ ! ~ ? : = .]]):gmatch("%S+") do PUNCT[p] = true end
 local ESC = {n = "\n", t = "\t", r = "\r", b = "\b", f = "\f", v = "\v", ["0"] = "\0"}
--- decodifica escapes a partir de i (apos a barra)
+-- decodes escapes starting at i (after the backslash)
 local function escape(src, i, fail)
   local c = sub(src, i, i)
   if c == "x" then
@@ -40,16 +40,16 @@ local REGEX_KW = {["return"] = true, ["typeof"] = true, ["instanceof"] = true, [
   ["throw"] = true, ["case"] = true, ["do"] = true, ["else"] = true, ["yield"] = true, ["await"] = true}
 local SOLO = {}
 for p in ("(){}[];,:"):gmatch(".") do SOLO[p:byte()] = p end
--- strip: joga fora o miolo dos corpos de funcao (fica um token "lazy" com os nomes usados e a posicao,
--- e o parser le o trecho de novo se a funcao rodar); part: esse trecho
+-- strip: drops the body of each function (leaves a "lazy" token with the names used and the position;
+-- the parser re-reads that slice if the function runs); part: that slice
 function R.lex(src, tick, strip, part)
   local T, V, L, N, M, C = {}, {}, {}, {}, {}, {}
-  local at, bol = 1, part and part.bol or 1 -- inicio do token e da linha
+  local at, bol = 1, part and part.bol or 1 -- start of the token and of the line
   local n, i, line, nl = 0, part and part.from or 1, part and part.line or 1, false
   local stop = part and part.to or #src
-  local stack, depth = {}, 0 -- aberturas
-  local braces = strip and {} -- posicao no fonte de cada "{" aberta
-  local rxok = true -- uma barra aqui comeca regex?
+  local stack, depth = {}, 0 -- open brackets
+  local braces = strip and {} -- source position of each open "{"
+  local rxok = true -- does a slash here start a regex?
   local skip, high = nil, 0
   local function fail(msg) R.syntax(msg, line) end
   local function add(t, v)
@@ -86,7 +86,7 @@ function R.lex(src, tick, strip, part)
     end
   end
   local NOTFN = {["if"] = true, ["for"] = true, ["while"] = true, ["switch"] = true, ["catch"] = true, ["with"] = true}
-  -- a chave em o abre um corpo de funcao? (=>, function, metodo de objeto)
+  -- does the brace at o open a function body? (=>, function, object method)
   local function isbody(o)
     local b = V[o - 1]
     if b == "=>" then return "arrow" end
@@ -97,7 +97,7 @@ function R.lex(src, tick, strip, part)
     if before == "function" or (before == "*" and V[q - 3] == "function") then return true end
     return (before == "," or before == "{") and not NOTFN[w] and (T[q - 1] == "name" or T[q - 1] == "num" or T[q - 1] == "str")
   end
-  -- troca os tokens entre a chave em o e a que acabou de fechar por um so
+  -- replaces the tokens between the brace at o and the one just closed with one token
   function skip(o)
     local kind = isbody(o)
     if not kind then return end
@@ -110,11 +110,11 @@ function R.lex(src, tick, strip, part)
       elseif t == "lazy" then for k in pairs(V[j].refs) do refs[k] = true end
       elseif t == "priv" then return end
     end
-    -- precisam do escopo de fora na primeira passada
+    -- they need the outer scope on the first pass
     if refs.super or (kind == "arrow" and (refs.this or refs.arguments)) then return end
     local from, line1 = braces[o], L[o]
     local close = {T[n], V[n], L[n], N[n], C[n]}
-    -- as posicoes que sobram sao reescritas pelos proximos tokens (apagar e voltar a encher e quadratico no Cobalt)
+    -- the leftover slots are overwritten by the next tokens (clearing and refilling them is quadratic on Cobalt)
     if n > high then high = n end
     n = o + 1
     T[n], V[n], L[n], N[n], C[n] = "lazy", {refs = refs, from = from + 1, to = at - 1, line = line1, bol = from - C[o] + 1}, line1, false, C[o]
@@ -174,7 +174,7 @@ function R.lex(src, tick, strip, part)
         v = tonumber((s:gsub("_", "")))
       end
       i = i + #s
-      local big = byte(src, i) == 110 -- 123n vira BigInt("123"): o resto do motor nao muda
+      local big = byte(src, i) == 110 -- 123n becomes BigInt("123"): the rest of the engine is unchanged
       if big then i = i + 1 end
       if not v or find(src, "^[%a_$]", i) or big and s:find("^%d*[%.eE]") then fail("Invalid or unexpected token") end
       if big then add("name", "BigInt") add("p", "(") add("str", (s:gsub("_", ""))) add("p", ")")
@@ -219,7 +219,7 @@ function R.lex(src, tick, strip, part)
       depth = depth - 1
       template(i + 1, "tplm")
     else
-      -- a maioria da pontuacao minificada nunca e prefixo de outra
+      -- most minified punctuation is never a prefix of another token
       local p = SOLO[c]
       if not p then
         for len = 4, 1, -1 do
@@ -246,7 +246,7 @@ function R.lex(src, tick, strip, part)
         elseif p == ")" then
           local w = V[o - 1]
           rxok = T[o - 1] == "name" and (w == "if" or w == "while" or w == "for" or w == "with")
-        else -- "}" de bloco permite regex; de objeto literal nao
+        else -- a block's "}" allows a regex; an object literal's does not
           local b = V[o - 1]
           rxok = o == 1 or b == ")" or b == "{" or b == "}" or b == ";" or b == "=>" or b == "else" or b == "do" or b == "try" or b == "finally"
           if braces and n - o > R.stripBody and p == "}" then skip(o) end

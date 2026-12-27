@@ -1,5 +1,5 @@
--- biblioteca padrao, parte 2: console, Promise, timers, RegExp, Date, Reflect/Proxy, typed arrays.
--- Instala em R.global; usa o modelo de objetos de core.lua (lib.lua carrega antes).
+-- standard library, part 2: console, Promise, timers, RegExp, Date, Reflect/Proxy, typed arrays.
+-- Installs into R.global; uses the object model of core.lua (lib.lua loads first).
 return function(R)
 local type, tostring, tonumber, pairs, ipairs, select, pcall, error = type, tostring, tonumber, pairs, ipairs, select, pcall, error
 local floor, huge, min, max = math.floor, math.huge, math.min, math.max
@@ -17,7 +17,7 @@ local function obj() return newobj(R.ObjectProto) end
 local function arr(t, n) return R.newarr(t, n or #t) end
 local function plain(t) local o = obj() for i = 1, #t, 2 do S(o, t[i], t[i + 1]) end return o end
 local function host(o) return type(o) == "table" and rawget(o, HOST) or nil end
--- construtor: new -> ctor(nt, ...); chamada direta -> plainCall(this, ...)
+-- constructor: new -> ctor(nt, ...); direct call -> plainCall(this, ...)
 local function class(name, len, ctor, plainCall)
   local proto = obj()
   local f = FN(plainCall or function() R.typeError("Constructor " .. name .. " requires 'new'") end, name, len)
@@ -44,7 +44,7 @@ local function show(v)
   if type(v) == "string" then return v end
   if v == 0 and 1 / v < 0 then return "-0" end
   local ok, s = pcall(function()
-    -- erro: mostra a pilha em vez de "object"
+    -- error: show the stack instead of "object"
     if type(v) == "table" and v ~= NULL and R.HAS(v, "stack") then return R.TOS(v.name) .. ": " .. R.TOS(v.message) .. "\n" .. R.TOS(v.stack) end
     return R.inspect(v)
   end)
@@ -86,12 +86,12 @@ method(console, "group", 0, function(_, ...) if select("#", ...) > 0 then emit("
 method(console, "groupEnd", 0, function() indent = sub(indent, 3) end)
 
 local function report(e, prefix)
-  if R.uncaught then return R.uncaught(e) end -- o hospedeiro decide (no Node, encerra)
+  if R.uncaught then return R.uncaught(e) end -- the host decides (on Node, it exits)
   local v = R.CATCH(e)
   local s = type(v) == "table" and v ~= NULL and rawget(v, "stack") or show(v)
   emit("error", (prefix or "Uncaught ") .. tostring(s))
 end
--- chama um callback do usuario sem deixar o erro derrubar o programa
+-- calls a user callback without letting its error crash the program
 local function guard(f, ...)
   local ok, e = pcall(f, ...)
   if ok then return end
@@ -99,7 +99,7 @@ local function guard(f, ...)
   report(e)
 end
 
----------------------------------------------------------------- microtarefas e Promise
+---------------------------------------------------------------- microtasks and Promise
 local queue, head, tail, rejected = {}, 1, 0, {}
 local function enqueue(f) tail = tail + 1 queue[tail] = f end
 function R.jobs()
@@ -110,7 +110,7 @@ function R.jobs()
     head = head + 1
     guard(f)
     n = n + 1
-    if n > 100000 then emit("error", "microtarefas demais; interrompido") break end
+    if n > 100000 then emit("error", "too many microtasks; stopped") break end
   end
   if head > tail then head, tail = 1, 0 end
   local r = rejected
@@ -185,10 +185,10 @@ local function thenDo(p, onF, onR)
   return q
 end
 R.newPromise, R.resolve, R.reject, R.then_ = newPromise, resolved, rejectedP, thenDo
--- pwrap: cria promise e devolve resolve/reject em Lua
+-- pwrap: creates a promise and returns resolve/reject to Lua
 function R.deferred() local p = newPromise() return p, resolvers(p) end
 
--- async/await por corrotina: R.async(corpo, ...) -> Promise; dentro, R.await(v)
+-- async/await via coroutine: R.async(body, ...) -> Promise; inside, R.await(v)
 local AWAIT = {}
 function R.async(f, ...)
   local p = newPromise()
@@ -206,7 +206,7 @@ function R.async(f, ...)
       -- a primitive needs no wrapper promise: the same single microtask resumes the body
       if type(v) ~= "table" or v == NULL then enqueue(function() step(true, v) end)
       else subscribe(resolved(v), function(state, x) step(state == 1, x) end) end
-    else step(co.yield(unpack(r, 2))) end -- yield alheio (os.pullEvent etc.)
+    else step(co.yield(unpack(r, 2))) end -- foreign yield (os.pullEvent etc.)
   end
   step(...)
   return p
@@ -330,7 +330,7 @@ function R.runTimers()
   return #due
 end
 
----------------------------------------------------------------- RegExp: motor
+---------------------------------------------------------------- RegExp: engine
 local LIMIT = 2000000
 local steps, beat = 0, 0
 local function step()
@@ -346,13 +346,13 @@ local CLASS = {
 }
 for _, k in ipairs{"d", "w", "s"} do local f = CLASS[k] CLASS[k:upper()] = function(b) return not f(b) end end
 local ESC = {n = 10, t = 9, r = 13, f = 12, v = 11, ["0"] = 0}
--- \uXXXX: devolve a letra como ela fica na pagina (um byte) e o codigo original
+-- \uXXXX: returns the letter as it appears on the page (one byte) and the original code
 local function letter(c)
   local s = R.latin(c)
   return #s == 1 and s or "?", c
 end
 
--- \p{...}: so o que existe em Latin-1
+-- \p{...}: only what exists in Latin-1
 local PROP = {}
 local function prop(names, f) for k in names:gmatch("%S+") do PROP[k] = f end end
 prop("White_Space space", CLASS.s)
@@ -379,8 +379,8 @@ local function compile(src, flags)
   local function bad(msg) R.throw("SyntaxError", "Invalid regular expression: /" .. src .. "/: " .. msg) end
   local function peek() return sub(src, p, p) end
   local function eat(s) if sub(src, p, p + #s - 1) == s then p = p + #s return true end end
-  -- no: m(s, i, c, k) -> fim ou nil
-  local function single(test) -- um byte
+  -- node: m(s, i, c, k) -> end or nil
+  local function single(test) -- one byte
     return {one = test, m = function(s, i, c, k)
       local b = byte(s, i)
       if b and test(b) then return k(i + 1) end
@@ -408,7 +408,7 @@ local function compile(src, flags)
     local h = sub(src, p, p + n - 1)
     if #h == n and not h:find("%X") then p = p + n return tonumber(h, 16) end
   end
-  -- escape comum a classe e atomo: devolve predicado ou string
+  -- escape shared by class and atom: returns a predicate or a string
   local function escape()
     local ch = peek()
     p = p + 1
@@ -456,7 +456,7 @@ local function compile(src, flags)
           ca, cb = ca or byte(a), cb or byte(b)
           if cb < ca then bad("range out of order") end
           for x = ca, min(cb, 255) do set[x] = true end
-          -- acima do Latin-1 so contam as letras que a pagina guarda fora do ASCII (aspas curvas)
+          -- above Latin-1 only the letters the page stores outside ASCII count (curly quotes)
           for x = max(ca, 0x2010), min(cb, 0x2040) do local l = R.latin(x) if #l == 1 and byte(l) >= 128 then set[byte(l)] = true end end
         end
       else for j = 1, #a do set[byte(a, j)] = true end end
@@ -570,7 +570,7 @@ local function compile(src, flags)
     return lit(ch)
   end
   local function repeated(a, lo, hi, lazy, first, last)
-    if a.one then -- um byte: sem recursao por repeticao
+    if a.one then -- one byte: no recursion per repetition
       local test = a.one
       return {m = function(s, i, c, k)
         local n = 0
@@ -660,7 +660,7 @@ local function compile(src, flags)
   if p <= #src then bad("unmatched ')'") end
   for _, n in ipairs(backnames) do if not names[n] then bad("invalid named reference") end end
   local function done(e) return e end
-  -- casa em s a partir de i (1-based); devolve inicio, fim (exclusivo), capturas
+  -- matches in s from i (1-based); returns start, end (exclusive), captures
   local function exec(s, i, sticky)
     steps = 0
     for at = i, (sticky or anchored) and i or #s + 1 do
@@ -677,7 +677,7 @@ local function compile(src, flags)
   return exec, ncap, names
 end
 
----------------------------------------------------------------- RegExp: objetos
+---------------------------------------------------------------- RegExp: objects
 local RegExpProto, RegExp
 local cache = {}
 local function makeRegex(source, flags, proto)
@@ -711,7 +711,7 @@ local function result(h, s, a, e, c)
   S(m, "groups", groups)
   return m
 end
--- exec respeitando lastIndex
+-- exec honoring lastIndex
 local function run(re, s)
   local h = isRegex(re) or R.typeError("Receiver is not a RegExp")
   local moves = h.global or h.sticky
@@ -746,7 +746,7 @@ end
 getter(RegExpProto, "source", function(this) local h = isRegex(this) return h and h.source or "(?:)" end)
 getter(RegExpProto, "flags", function(this) local h = isRegex(this) return h and h.flags or "" end)
 
----------------------------------------------------------------- String com regex
+---------------------------------------------------------------- String with regex
 local SP = R.StringProto
 local function str(this)
   if this == nil or this == NULL then R.typeError("String.prototype method called on null or undefined") end
@@ -756,7 +756,7 @@ local function toRegex(v, flags)
   if isRegex(v) then return v end
   return makeRegex(v == nil and "" or TOS(v), flags)
 end
--- todas as ocorrencias {a, e, c} de um regex global
+-- all occurrences {a, e, c} of a global regex
 local function allMatches(h, s, from)
   local out, i = {}, from or 1
   while i <= #s + 1 do
@@ -848,7 +848,7 @@ local function replacer(all)
         end
         out[#out + 1] = TOS(call(rep, nil, unpack(args, 1, n)))
       elseif find(rep, "$", 1, true) then
-        -- expande um "$x" por vez
+        -- expands one "$x" at a time
         local parts, j = {}, 1
         while true do
           local d = find(rep, "$", j, true)
@@ -933,7 +933,7 @@ local function civil(z)
   local m = mp < 10 and mp + 3 or mp - 9
   return yoe + era * 400 + (m <= 2 and 1 or 0), m, d
 end
--- campos: ano, mes 0.., dia, hora, min, seg, ms
+-- fields: year, month 0.., day, hour, min, sec, ms
 local function split(t)
   local z = floor(t / DAY)
   local y, m, d = civil(z)
@@ -1102,11 +1102,11 @@ do
 local function nop() end
 local function obj(t) local o = newobj(R.ObjectProto) for k, v in pairs(t or {}) do S(o, k, v) end return o end
 local function arr(t) return R.newarr(t, #t) end
--- ===== eval indireto (sempre no escopo global) =====
+-- ===== indirect eval (always in the global scope) =====
 method(global, "eval", 1, function(_, src)
   if type(src) ~= "string" then return src end
   local function try(code) local ok, f = pcall(R.compile, code, "eval") if ok then return f end return nil, f end
-  -- valor do eval: a fonte inteira como expressao, ou o que vem depois do ultimo ";"
+  -- eval value: the whole source as an expression, or what follows the last ";"
   local main
   if not src:find("^%s*{") and not src:find("^%s*function%f[%W]") then
     main = try("globalThis.__eval = (" .. src:gsub("[;%s]+$", "") .. "\n)")
@@ -1128,7 +1128,7 @@ method(global, "eval", 1, function(_, src)
   return v
 end)
 
--- ===== Iterator e auxiliares =====
+-- ===== Iterator and helpers =====
 local IP = R.IteratorProto
 local Helper = newobj(IP)
 local function stepper(it)
@@ -1222,7 +1222,7 @@ method(IP, "toArray", 0, function(this)
   local step, out = stepper(this), {}
   while true do local d, v = step() if d then return arr(out) end out[#out + 1] = v end
 end)
--- percorre ate test devolver algo
+-- walks until test returns something
 local function each(name, test, last)
   method(IP, name, 1, function(this, f)
     local step = stepper(this)
@@ -1269,7 +1269,7 @@ method(Iterator, "from", 1, function(_, x)
 end)
 hidden(global, "Iterator", Iterator)
 
--- sem estado fraco no Lua: a referencia e forte e o finalizador nunca roda (a norma permite)
+-- no weak state in Lua: the reference is strong and the finalizer never runs (the spec allows it)
 class("WeakRef", 1, function(nt, v)
   if not isobj(v) then R.typeError("WeakRef: invalid target") end
   local o = create(nt, R.ObjectProto)
@@ -1284,7 +1284,7 @@ method(registry, "register", 2, nop)
 method(registry, "unregister", 1, function() return false end)
 end
 
----------------------------------------------------------------- Reflect e Proxy
+---------------------------------------------------------------- Reflect and Proxy
 local function need(o) if not isobj(o) then R.typeError("Reflect method called on non-object") end return o end
 local function descObj(v, a, e)
   if a and (a.get or a.set) and not a.ro then return plain{"get", a.get, "set", a.set, "enumerable", e, "configurable", not a.nc} end
@@ -1496,7 +1496,7 @@ local function bytesFloat(t, ebits, mbits)
   return sign * (1 + m / 2 ^ mbits) * 2 ^ (e - bias)
 end
 local function toByte8(v) v = TN(v) if not (v > 0) then return 0 end if v >= 255 then return 255 end local f = floor(v) if v - f > 0.5 or (v - f == 0.5 and f % 2 == 1) then f = f + 1 end return f end
--- tipo -> tamanho, leitura(bytes little endian), escrita(valor)
+-- type -> size, read (little-endian bytes), write (value)
 local function intType(size, signed)
   local mod = 256 ^ size
   return {size = size,
@@ -1545,7 +1545,7 @@ local function view(proto, ty, bufobj, off, len)
   end, __index = function(_, k)
     local i = index(k)
     if i then if i >= 0 and i < len and i % 1 == 0 then return load(b, off + i * ty.size, ty) end return nil end
-    -- getters do prototipo precisam receber a visao, nao o prototipo
+    -- prototype getters must receive the view, not the prototype
     local p = proto
     while p do
       local ok, v, a = R.getown(p, k)
@@ -1687,8 +1687,8 @@ for _, n in ipairs{"Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32", "Float
   end)
 end
 
--- ===== texto <-> bytes UTF-8 =====
--- codigo de cada letra guardada fora do Latin-1: Windows-1252 e os desenhos da fonte do jogo (ver webnet.lua)
+-- ===== text <-> UTF-8 bytes =====
+-- code of each letter stored outside Latin-1: Windows-1252 and the game font's glyphs (see webnet.lua)
 local CODE = {[128] = 0x20AC, [133] = 0x2026, [139] = 0x2039, [145] = 0x2018, [146] = 0x2019, [147] = 0x201C, [148] = 0x201D,
   [150] = 0x2013, [151] = 0x2014, [153] = 0x2122, [155] = 0x203A, [1] = 0x1F600, [3] = 0x2665, [4] = 0x1F539, [5] = 0x2663, [6] = 0x2660,
   [7] = 0x2022, [14] = 0x266A, [16] = 0x25B6, [17] = 0x25C0, [24] = 0x2191, [25] = 0x2193, [26] = 0x2192, [27] = 0x2190, [30] = 0x25B2, [31] = 0x25BC}
@@ -1722,12 +1722,12 @@ local function raw(a)
   for i = 1, h.len * (h.ty and h.ty.size or 1) do t[i] = char(h.b and h.b[h.off + i] or host(h.buf).b[h.off + i]) end
   return concat(t)
 end
--- para webapi.lua: bytes numa string do Lua
+-- for webapi.lua: bytes in a Lua string
 R.bytes = {utf8 = utf8, text = text, pour = pour, raw = raw}
 local _, EncProto = class("TextEncoder", 0, function(nt) return create(nt, obj()) end)
 method(EncProto, "encode", 1, function(_, s) return pour(utf8(s == nil and "" or TOS(s))) end)
 local _, DecProto = class("TextDecoder", 0, function(nt) return create(nt, obj()) end)
-local half = setmetatable({}, {__mode = "k"}) -- letra partida entre dois pedacos ({stream: true})
+local half = setmetatable({}, {__mode = "k"}) -- letter split between two pieces ({stream: true})
 method(DecProto, "decode", 1, function(this, a, o)
   local s = (half[this] or "") .. (a == nil and "" or raw(a))
   half[this] = nil

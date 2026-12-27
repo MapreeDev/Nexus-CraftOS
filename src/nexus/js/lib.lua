@@ -1,4 +1,4 @@
--- biblioteca padrao JS sobre o modelo de core.lua. Strings em Latin-1 (1 byte por caractere).
+-- standard JS library built on the core.lua model. Strings are Latin-1 (1 byte per character).
 return function(R)
 local type, getmetatable, setmetatable, rawget, rawset, pairs, select, tostring, tonumber = type, getmetatable, setmetatable, rawget, rawset, pairs, select, tostring, tonumber
 local floor, ceil, abs, huge, fmod, sqrt, mlog, exp, format = math.floor, math.ceil, math.abs, math.huge, math.fmod, math.sqrt, math.log, math.exp, string.format
@@ -13,8 +13,8 @@ R.BOUND, R.BARGS, R.ISCLASS = R.BOUND or {}, R.BARGS or {}, R.ISCLASS or {}
 R.chunkNames = R.chunkNames or {}
 local BOUND, BARGS, CT = R.BOUND, R.BARGS, R.CT
 
----------------------------------------------------------------- prototipos base
--- init.lua pode ja ter criado ObjectProto e global
+---------------------------------------------------------------- base prototypes
+-- init.lua may already have created ObjectProto and global
 local ObjectProto = R.ObjectProto or {}
 if not getmetatable(ObjectProto) then setmetatable(ObjectProto, {__newindex = R.newkey, own = ObjectProto}) end
 R.ObjectProto = ObjectProto
@@ -29,7 +29,7 @@ local function def(o, name, len, f)
   return fn
 end
 
----------------------------------------------------------------- simbolos
+---------------------------------------------------------------- symbols
 local SymbolProto = newobj(ObjectProto)
 local symMT = {__index = SymbolProto, __newindex = function() end, proto = SymbolProto, sym = true,
   __tostring = function(s) return "Symbol(" .. (rawget(s, "description") or "") .. ")" end}
@@ -45,7 +45,7 @@ R.symIterator, R.symAsyncIterator, R.symHasInstance, R.symToPrimitive, R.symToSt
 local global = R.global or newobj(ObjectProto)
 R.global = global
 
--- construtor: fn(this, ...) quando chamado; ct(nt, ...) com new
+-- constructor: fn(this, ...) when called; ct(nt, ...) with new
 local function class(name, len, proto, fn, ct)
   local f = FN(fn, name, len)
   hidden(f, "prototype", proto)
@@ -55,7 +55,7 @@ local function class(name, len, proto, fn, ct)
   return f
 end
 
--- throw do codigo gerado (se core nao exportar)
+-- throw for generated code (used if core does not export one)
 R.THROW = R.THROW or function(v)
   local c, n = R.curline()
   error(setmetatable({v = v, c = c, n = n}, R.EXC), 0)
@@ -75,9 +75,9 @@ R.inspect = R.inspect or function(v)
   return getmetatable(v).arr and "array" or "object"
 end
 
--- fora do Latin-1 vira "?", como no lexer
+-- beyond Latin-1 becomes "?", as in the lexer
 local latin = R.latin
--- Latin-1 <-> UTF-8, so nas URIs
+-- Latin-1 <-> UTF-8, only for URIs
 local function toUtf8(c) c = byte(c) if c < 128 then return char(c) end return char(192 + floor(c / 64), 128 + c % 64) end
 local function fromUtf8(s)
   return (s:gsub("[\192-\255][\128-\191]*", function(u)
@@ -94,7 +94,7 @@ local function toInt(v, d)
   if v == INF or v == -INF then return v end
   return v < 0 and -floor(-v) or floor(v)
 end
--- indice relativo (negativo conta do fim), limitado a [0, n]
+-- relative index (negative counts from the end), clamped to [0, n]
 local function rel(v, n, d)
   local i = toInt(v, d)
   if i < 0 then i = n + i if i < 0 then i = 0 end elseif i > n then i = n end
@@ -106,7 +106,7 @@ local function newArray(t, n)
   return setmetatable(t, R.arrayMT)
 end
 
----------------------------------------------------------------- iteradores
+---------------------------------------------------------------- iterators
 local IteratorProto = newobj(ObjectProto)
 R.IteratorProto = IteratorProto
 def(IteratorProto, symIterator, 0, function(this) return this end)
@@ -360,8 +360,8 @@ def(ObjectProto, "toLocaleString", 0, function(this) return call(G(this, "toStri
 def(ObjectProto, "valueOf", 0, function(this) return toObject(this) end)
 
 ---------------------------------------------------------------- Function
-do -- escopo proprio: o Lua do jogo aceita ate 200 locais
--- new Function(a, b, corpo): compila pelo R.compile do init.lua
+do -- own scope: the game's Lua allows up to 200 locals
+-- new Function(a, b, body): compiles through R.compile from init.lua
 local function makeFunction(_, ...)
   if not R.compile then throw("EvalError", "Function constructor is not supported") end
   local n = select("#", ...)
@@ -417,7 +417,7 @@ R.defaultHasInstance = hasInstance
 
 end
 ---------------------------------------------------------------- Symbol
-do -- escopo proprio: o Lua do jogo aceita ate 200 locais
+do -- own scope: the game's Lua allows up to 200 locals
 local SymbolCtor = class("Symbol", 0, SymbolProto, function(_, d)
   if d ~= nil then d = TOS(d) end
   return newsym(d)
@@ -443,14 +443,14 @@ def(SymbolProto, "valueOf", 0, function(this) return thisSym(this) end)
 
 end
 ---------------------------------------------------------------- Array
-do -- escopo proprio: o Lua do jogo aceita ate 200 locais
+do -- own scope: the game's Lua allows up to 200 locals
 local ArrayProto = setmetatable({}, {__index = ObjectProto, __newindex = R.newkey, proto = ObjectProto})
 getmetatable(ArrayProto).own = ArrayProto
 R.ArrayProto = ArrayProto
 R.arrayMT = R.arrmt(ArrayProto)
 
--- this generico: devolve objeto, tamanho, e se e array
--- um laco nativo nao cede o tempo: acima disso o computador morreria nos 7 s
+-- generic this: returns the object, its length, and whether it is an array
+-- a native loop does not yield time: above this limit the computer would freeze for 7 s
 local function bounded(n) if n > 2000000 then throw("RangeError", "Invalid array length") end return n end
 local function arr(this)
   if type(this) ~= "table" or this == NULL then this = toObject(this) end
@@ -461,7 +461,7 @@ local function arr(this)
   return this, bounded(n), false
 end
 
--- proxy de array tem m.arr: R.setlen nao serve para ele
+-- an array proxy has m.arr: R.setlen does not work for it
 local function setLength(o, n) if getmetatable(o).proxy then o.length = n else S(o, "length", n) end end
 local function get(o, i, a) if a then return o[i] end return G(o, i) end
 local function put(o, i, v, a) if a then o[i] = v else S(o, numstr(i), v) end end
@@ -543,7 +543,7 @@ def(ArrayProto, "pop", 0, function(this)
   return v
 end)
 
--- remove `dc` itens em `start` e insere os dados; devolve os removidos
+-- removes `dc` items at `start` and inserts the data; returns the removed ones
 local function splice(o, n, a, start, dc, items, ic)
   frozenCheck(o)
   local removed = {}
@@ -658,14 +658,14 @@ def(ArrayProto, "reverse", 0, function(this)
   return o
 end)
 
--- forEach e afins: pula buracos
+-- forEach and friends: skip holes
 local function iterating(name, body)
   def(ArrayProto, name, 1, function(this, fn, that)
     local o, n, a = arr(this)
     return body(o, n, a, checkfn(fn), that, a and not getmetatable(o).slow)
   end)
 end
--- array simples: o elemento sai da tabela sem has() e get()
+-- plain array: read the element from the table directly, without has() and get()
 iterating("forEach", function(o, n, a, f, t, fast)
   for i = 0, n - 1 do
     local v
@@ -805,7 +805,7 @@ iterating("flatMap", function(o, n, a, f, t)
   return newArray(r, flatten(r, 0, o, n, a, 1, f, t))
 end)
 
--- merge sort estavel; less(b, a) decide se b passa na frente
+-- stable merge sort; less(b, a) decides whether b goes first
 local function msort(t, n, before)
   local src, dst = t, {}
   for lo = 1, n, 8 do
@@ -986,7 +986,7 @@ end
 def(StringProto, "toString", 0, function(this) return thisPrim(this, "string", "String") end)
 def(StringProto, "valueOf", 0, function(this) return thisPrim(this, "string", "String") end)
 smethod("charAt", 1, function(s, i) i = toInt(i, 0) return i >= 0 and sub(s, i + 1, i + 1) or "" end)
--- quente em lacos de texto: sem o embrulho do smethod
+-- hot in text loops: skips the smethod wrapper
 def(StringProto, "charCodeAt", 1, function(s, i)
   if type(s) ~= "string" then s = str(s) end
   if type(i) ~= "number" or i % 1 ~= 0 then i = toInt(i, 0) end
@@ -1055,7 +1055,7 @@ smethod("concat", 1, function(s, ...)
   for i = 1, select("#", ...) do s = R.CAT(s, TOS((select(i, ...)))) end
   return s
 end)
--- maiusculas/minusculas: ASCII e Latin-1
+-- upper/lower case: ASCII and Latin-1
 local upperL, lowerL = {}, {}
 for c = 192, 222 do
   if c ~= 215 then lowerL[char(c)] = char(c + 32) upperL[char(c + 32)] = char(c) end
@@ -1098,14 +1098,14 @@ end)
 smethod("localeCompare", 1, function(a, b, l, o)
   b = TOS(b)
   if a == b then return 0 end
-  -- so minusculas sem acento: a ordem dos bytes e a mesma
+  -- only unaccented lowercase: byte order is the same
   if not l and not o and a:find("^[a-z]*$") and b:find("^[a-z]*$") then return a < b and -1 or 1 end
   return R.intl().compare(a, b, l, o)
 end)
 smethod("normalize", 0, function(s) return s end)
 smethod("isWellFormed", 0, function() return true end)
 
--- metodo do protocolo de RegExp (instalado por outro modulo)
+-- RegExp protocol method (installed by another module)
 local function hook(x, sym)
   if type(x) == "table" and x ~= NULL then
     local f = x[sym]
@@ -1205,7 +1205,7 @@ def(StringProto, symIterator, 0, function(this)
   end)
 end)
 
----------------------------------------------------------------- Number e Boolean
+---------------------------------------------------------------- Number and Boolean
 local NumberProto, BooleanProto = newobj(ObjectProto), newobj(ObjectProto)
 R.NumberProto, R.BooleanProto = NumberProto, BooleanProto
 local function wrapperCt(conv)
@@ -1241,7 +1241,7 @@ def(NumberProto, "toFixed", 1, function(this, d)
   d = digitsArg(d, 0, 100, "toFixed")
   if not finite(n) or abs(n) >= 1e21 then return numstr(n) end
   if n == 0 then n = 0 end
-  -- C limita a precisao a 99
+  -- C limits the precision to 99
   return format("%." .. (d > 99 and 99 or d) .. "f", n)
 end)
 local function expo(s)
@@ -1320,13 +1320,13 @@ for k, v in pairs{MAX_SAFE_INTEGER = MAXSAFE, MIN_SAFE_INTEGER = -MAXSAFE, EPSIL
 end
 
 ---------------------------------------------------------------- Math
-do -- escopo proprio: o Lua do jogo aceita ate 200 locais
+do -- own scope: the game's Lua allows up to 200 locals
 local M = newobj(ObjectProto)
 hidden(global, "Math", M)
 hidden(M, symTag, "Math")
 for k, v in pairs{PI = math.pi, E = exp(1), LN2 = mlog(2), LN10 = mlog(10), LOG2E = 1 / mlog(2), LOG10E = 1 / mlog(10), SQRT2 = sqrt(2), SQRT1_2 = sqrt(0.5)} do hidden(M, k, v) end
 local function m1(name, f) def(M, name, 1, function(_, x) if type(x) ~= "number" then x = TN(x) end return f(x) end) end
--- preserva -0 e NaN
+-- keeps -0 and NaN
 local function keep(f) return function(x) if x == 0 or x ~= x then return x end return f(x) end end
 local function trunc(x) if x < 0 then return -floor(-x) end return floor(x) end
 local function flo(x) if x == 0 or not finite(x) then return x end return floor(x) end
@@ -1438,7 +1438,7 @@ end)
 
 end
 ---------------------------------------------------------------- JSON
-do -- escopo proprio: o Lua do jogo aceita ate 200 locais
+do -- own scope: the game's Lua allows up to 200 locals
 local JSON = newobj(ObjectProto)
 hidden(global, "JSON", JSON)
 hidden(JSON, symTag, "JSON")
@@ -1683,7 +1683,7 @@ end)
 
 end
 ---------------------------------------------------------------- Error
-do -- escopo proprio: o Lua do jogo aceita ate 200 locais
+do -- own scope: the game's Lua allows up to 200 locals
 R.errorProtos = {}
 local function errorClass(name, parent, proto, ctorParent)
   proto = proto or newobj(parent)
@@ -1729,8 +1729,8 @@ def(ErrorCtor, "captureStackTrace", 1, function(_, o)
 end)
 
 end
----------------------------------------------------------------- Map e Set
-do -- escopo proprio: o Lua do jogo aceita ate 200 locais
+---------------------------------------------------------------- Map and Set
+do -- own scope: the game's Lua allows up to 200 locals
 local STORE = {}
 local DEL, UNDEF, NANK = {}, {}, {}
 local function mkey(k)
@@ -1757,7 +1757,7 @@ local function mset(o, s, k, v)
   end
   s.v[i] = v
 end
--- compacta deixando um rastro para os iteradores vivos
+-- compacts, leaving a trail for the live iterators
 local function compact(o, s)
   local ns = newStore()
   ns.kind = s.kind
@@ -1795,7 +1795,7 @@ local function mclear(o, s)
   rawset(o, STORE, ns)
   rawset(o, "size", 0)
 end
--- cursor: devolve a proxima chave/valor
+-- cursor: returns the next key/value
 local function cursor(s)
   local i = 0
   return function()
@@ -1954,8 +1954,8 @@ weakLike("WeakMap", true)
 weakLike("WeakSet", false)
 
 end
----------------------------------------------------------------- URI, base64, globais
-do -- escopo proprio: o Lua do jogo aceita ate 200 locais
+---------------------------------------------------------------- URI, base64, globals
+do -- own scope: the game's Lua allows up to 200 locals
 local function pct(c) return format("%%%02X", byte(c)) end
 local function pct8(c) return (toUtf8(c):gsub(".", pct)) end
 local function encoder(name, keep, enc)
@@ -1969,7 +1969,7 @@ local function decoder(name, reserved)
   def(global, name, 1, function(_, s)
     s = TOS(s)
     if find((s:gsub("%%%x%x", "")), "%", 1, true) then throw("URIError", "URI malformed") end
-    -- decodifica sequencias UTF-8 escapadas para Latin-1
+    -- decodes escaped UTF-8 sequences to Latin-1
     local raw = s:gsub("%%(%x%x)", function(h)
       local c = char(tonumber(h, 16))
       if reserved and find(reserved, c, 1, true) then return "%" .. h end

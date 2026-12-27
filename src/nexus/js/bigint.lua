@@ -1,14 +1,14 @@
--- BigInt: inteiro de qualquer tamanho. Cada valor e um objeto unico (o mesmo numero da sempre o
--- mesmo objeto), entao ===, Map e switch funcionam sem ajuda; os algarismos ficam numa tabela ao lado.
+-- BigInt: an integer of any size. Each value is one unique object (the same number always gives
+-- the same object), so ===, Map and switch work as they are; the digits live in a side table.
 return function(R)
 local getmetatable, setmetatable, tonumber, type = getmetatable, setmetatable, tonumber, type
 local floor, format, sub = math.floor, string.format, string.sub
 local TOPRIM, TN, throw = R.TOPRIM, R.TN, R.throw
-local B = 10000000              -- base 1e7: o produto de dois cabe exato num double
-local MAXLIMBS = 3000           -- ~21 mil algarismos: um expoente enorme nao trava o computador
+local B = 10000000              -- base 1e7: the product of two fits exactly in a double
+local MAXLIMBS = 3000           -- ~21k digits: a huge exponent must not freeze the computer
 
-local data = setmetatable({}, {__mode = "k"})   -- objeto -> {neg, limbs do menor para o maior}
-local made = setmetatable({}, {__mode = "v"})   -- texto decimal -> objeto
+local data = setmetatable({}, {__mode = "k"})   -- object -> {neg, limbs from least to most significant}
+local made = setmetatable({}, {__mode = "v"})   -- decimal text -> object
 local proto = R.newobj(R.ObjectProto)
 local meta = {__index = proto, __newindex = function() end, proto = proto, big = true}
 meta.__tostring = function(v) return data[v].text end
@@ -29,7 +29,7 @@ local function new(neg, a)
   return v
 end
 
----------------------------------------------------------------- contas sem sinal
+---------------------------------------------------------------- unsigned arithmetic
 local function cmp(a, b)
   if #a ~= #b then return #a < #b and -1 or 1 end
   for i = #a, 1, -1 do if a[i] ~= b[i] then return a[i] < b[i] and -1 or 1 end end
@@ -54,7 +54,7 @@ local function minus(a, b) -- a >= b
   end
   return trim(r)
 end
-local function scale(a, k, plus) -- a * k + plus, com k e plus menores que B
+local function scale(a, k, plus) -- a * k + plus, with k and plus both below B
   local r, c = {}, plus or 0
   for i = 1, #a do
     local s = a[i] * k + c
@@ -79,7 +79,7 @@ local function mul(a, b)
   end
   return trim(r)
 end
-local function short(a, d) -- divide por um numero pequeno
+local function short(a, d) -- divide by a small number
   local q, rem = {}, 0
   for i = #a, 1, -1 do
     local s = rem * B + a[i]
@@ -94,7 +94,7 @@ local function divide(a, b)
   for i = #a, 1, -1 do
     table.insert(rem, 1, a[i])
     trim(rem)
-    local lo, hi = 0, B - 1 -- o algarismo do quociente, por busca binaria
+    local lo, hi = 0, B - 1 -- the quotient digit, found by binary search
     while lo < hi do
       local mid = floor((lo + hi + 1) / 2)
       if cmp(scale(b, mid), rem) <= 0 then lo = mid else hi = mid - 1 end
@@ -105,7 +105,7 @@ local function divide(a, b)
   return trim(q), rem
 end
 
----------------------------------------------------------------- conversoes
+---------------------------------------------------------------- conversions
 local function parse(s)
   local t = s:match("^%s*(.-)%s*$")
   local sign, digits = t:match("^([+-]?)(%d+)$")
@@ -127,7 +127,7 @@ local function parse(s)
 end
 local function integer(n) return n == n and n - n == 0 and n == floor(n) end
 local function isbig(v) local m = type(v) == "table" and getmetatable(v) return m and m.big end
--- valor primitivo -> BigInt, como a funcao BigInt()
+-- primitive value -> BigInt, like the BigInt() function
 local function from(v)
   if isbig(v) then return v end
   if type(v) == "number" then
@@ -139,7 +139,7 @@ local function from(v)
   throw("TypeError", "Cannot convert " .. R.TOS(v) .. " to a BigInt")
 end
 
----------------------------------------------------------------- operadores
+---------------------------------------------------------------- operators
 local function sum(x, y, flip)
   local yneg = y.neg
   if flip then yneg = not yneg end
@@ -202,12 +202,12 @@ OPS["~"] = function(x) return sum(data[from(-1)], x, true) end
 OPS["<<"] = function(x, y) return shift(x, tonumber(y.text)) end
 OPS[">>"] = function(x, y) return shift(x, -tonumber(y.text)) end
 OPS[">>>"] = function() throw("TypeError", "BigInts have no unsigned right shift, use >> instead") end
--- operador JS com pelo menos um lado BigInt (os dois ja primitivos)
+-- JS operator with at least one BigInt side (both sides already primitive)
 function R.big(op, a, b)
   if not (isbig(a) and isbig(b)) then throw("TypeError", "Cannot mix BigInt and other types, use explicit conversions") end
   return OPS[op](data[a], data[b])
 end
--- -1, 0 ou 1; nil quando nao ha ordem (NaN, texto que nao e inteiro)
+-- -1, 0 or 1; nil when there is no order (NaN, text that is not an integer)
 function R.bigcmp(a, b)
   local x, y = a, b
   if not isbig(x) then x = type(x) == "string" and parse(x) or x end
@@ -218,12 +218,12 @@ function R.bigcmp(a, b)
     local c = cmp(p.a, q.a)
     return p.neg and -c or c
   end
-  x, y = TN(x), TN(y) -- contra numero quebrado ou infinito: compara como numero
+  x, y = TN(x), TN(y) -- fractional number or infinity: compare as numbers
   if x ~= x or y ~= y then return nil end
   return x < y and -1 or x > y and 1 or 0
 end
 
--- contas diretas do Lua que o compilador emite quando achou que eram numeros (e o ++/--)
+-- plain Lua arithmetic the compiler emits when it thinks the operands are numbers (and ++/--)
 local function wrap(op) return function(a, b) return OPS[op](data[from(a)], data[from(b)]) end end
 meta.__add, meta.__sub, meta.__mul, meta.__div, meta.__mod, meta.__pow = wrap("+"), wrap("-"), wrap("*"), wrap("/"), wrap("%"), wrap("**")
 meta.__unm = function(v) return new(not data[v].neg, data[v].a) end
