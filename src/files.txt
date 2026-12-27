@@ -55,6 +55,7 @@ nexus/node/services.lua
 nexus/node/url.js
 nexus/node/util.js
 nexus/node/ws.js
+nexus/peripherals.lua
 nexus/players.lua
 nexus/screen.lua
 nexus/sitedata.lua

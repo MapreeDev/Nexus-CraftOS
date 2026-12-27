@@ -1230,7 +1230,7 @@ local function work(j)
       if why then html = errorHtml(j.url, why)
       else html, images, own = nav.mod("files").page(j.url) end
       for u, d in pairs(images or {}) do bytes[u] = d end
-    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/dados" then html = data.page() elseif j.url == "local/rede" then html = net.sites() else
+    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/dados" then html = data.page() elseif j.url == "local/rede" then html = net.sites() elseif j.url == "local/peripherals" then html = nav.mod("peripherals").page() else
       setStatus(i18n.t("web.opening"))
       -- page of the game network: says whether it came verified (net.verify)
       local b, kind, code, final
@@ -1278,7 +1278,7 @@ local function work(j)
       if told then drawBars() else done() end
       return
     end
-    if p.net or p.data or disk or j.url == "local/rede" then if told then drawBars() else done() end return end -- shows the current state: not saved
+    if p.net or p.data or disk or j.url == "local/rede" or j.url == "local/peripherals" then if told then drawBars() else done() end return end -- shows the current state: not saved
     local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
     local k = j.key .. "|" .. sizes()
@@ -1600,6 +1600,7 @@ local function click(v, x, y)
   if hit == "browser:nexusnet" and pg.home then go("local/nexusnet") return end
   if hit == "browser:doom" and pg.home then video = {doom = true} os.queueEvent("web_tv") return end
   if hit == "browser:arquivos" and pg.home then go("local/arquivos") return end
+  if hit == "browser:peripherals" and pg.home then go("local/peripherals") return end
   if hit == "browser:rede" and pg.home then go("local/rede") return end
   if hit == "browser:lang" and pg.home then nav.language() return end
   -- only the explorer's own pages reach the disk
@@ -1718,10 +1719,9 @@ local function ui()
       timer = os.startTimer(0.6)
     elseif k == "timer" and e[2] == timer then
       timer = nil
-      if detect() then
-        drawAll()
-        redraw()
-      else drawAll() end
+      local changed = detect()
+      drawAll()
+      if url == "local/peripherals" then go(url, true) elseif changed then redraw() end
     end
   end
 end

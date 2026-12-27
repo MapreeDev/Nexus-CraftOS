@@ -111,7 +111,7 @@ In the video player: Space pauses, Left / Right jump 10 seconds, Up / Down chang
 | Without the relay | The relay adds |
 |---|---|
 | Websites, pictures, forms, logins, JavaScript | Video with sound: YouTube, videos on sites, video files on your disk |
-| Monitors | Doom (the server owner turns it on) |
+| Monitors, and a list of every attached peripheral | Doom (the server owner turns it on) |
 | Files: pages, text, pictures, `.dfpwm`, `.bimg`, `.nfp` | A public internet address for a program on your computer (off by default) |
 | Sites between computers, `.local` names, NexusNet, Node | 3D graphics (WebGPU), if it also has a graphics card |
 

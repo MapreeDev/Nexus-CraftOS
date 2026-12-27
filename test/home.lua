@@ -4,7 +4,7 @@ if jit then jit.off() end
 dofile("test/sim.lua")
 http.get = function() return nil, "sem rede" end
 http.request = function() return true end
-local WANT = {"Nexus", "Buscar ou abrir um site", "V\237deo", "Arquivos", "NexusNet", "Doom", "Rede", "YouTube", "Wikip\233dia", "Minecraft Wiki", "CC: Tweaked", "Hacker News", "DuckDuckGo"}
+local WANT = {"Nexus", "Buscar ou abrir um site", "V\237deo", "Arquivos", "Perif\233ricos", "NexusNet", "Doom", "Rede", "YouTube", "Wikip\233dia", "Minecraft Wiki", "CC: Tweaked", "Hacker News", "DuckDuckGo"}
 local function text(m) local r = {} for y = 2, m.h - 1 do r[y - 1] = m.rows[y] and m.rows[y][1] or "" end return table.concat(r, "\n") end
 local function find(m, w) for y = 2, m.h - 1 do local x = m.rows[y] and m.rows[y][1]:find(w, 1, true) if x then return x, y end end end
 MON = nil MONS.right.w, MONS.right.h = 164, 52 PC.w, PC.h = 51, 19
