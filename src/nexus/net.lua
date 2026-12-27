@@ -300,8 +300,8 @@ local function internet(url, protocols, on)
   end
   function c:close(code, reason)
     if self.done then return end
-    web[key] = nil
-    if self.ws then pcall(self.ws.close) end
+    -- ainda conectando: a chave fica ate o evento chegar, para fechar o socket que vier
+    if self.ws then web[key] = nil pcall(self.ws.close) end
     closed(self, code or 1005, reason or "", self.ws ~= nil)
   end
   web[key] = c
@@ -329,7 +329,10 @@ end
 local function webEvent(e)
   local c = web[e[2]]
   if not c then return false end
-  if e[1] == "websocket_success" then
+  if c.done then
+    web[e[2]] = nil
+    if e[1] == "websocket_success" then pcall(e[3].close) end
+  elseif e[1] == "websocket_success" then
     c.ws, c.state = e[3], "open"
     if c.on.open then c.on.open("") end
   elseif e[1] == "websocket_message" then
