@@ -101,6 +101,11 @@ for _, e in pairs(reg) do e.up = false end
 go("local/rede")
 see("Nenhum site .local no ar")
 
+go("nada.local")
+see("nao existe na rede do jogo")
+go("ws://zap.local")
+see("pagina do zap")
+
 -- nome comprido: o aviso usa duas linhas e nao corta quem vai entrar
 go(long .. ".local")
 see("pagina do zap")

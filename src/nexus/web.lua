@@ -95,6 +95,9 @@ local function address(s)
   local q = s:match("^%s*[yY][tT] +(.-)%s*$")
   if q and q ~= "" then return "https://www.youtube.com/results?search_query=" .. W.urlencode(q) end
   if not s:find("://") and net.parse("http://" .. s) then return "http://" .. s end
+  -- ws://zap.local na barra abre o site: a conexao em si e a pagina quem faz
+  local ws = s:match("^%s*wss?(://.*)$")
+  if ws and net.parse("http" .. ws) then return "http" .. ws end
   return W.normalize(s)
 end
 
