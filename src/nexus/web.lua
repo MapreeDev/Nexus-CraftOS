@@ -823,8 +823,12 @@ function reply(e)
 end
 -- limits on a page's scripts, in bytes
 local SCRIPT_MAX, SCRIPTS_MAX = 400000, 1000000
-local function fits(s, code, u)
-  if #code > SCRIPT_MAX or s.total + #code > SCRIPTS_MAX then jslog("warn", "script too big: " .. tostring(u)) setStatus(i18n.t("web.js_too_big")) return false end
+local function fits(s, code, u, quiet)
+  if #code > SCRIPT_MAX or s.total + #code > SCRIPTS_MAX then
+    jslog("warn", "script too big: " .. tostring(u))
+    if not quiet then setStatus(i18n.t("web.js_too_big")) end
+    return false
+  end
   s.total = s.total + #code
   return true
 end
@@ -887,7 +891,7 @@ local function insertedResource(s, D, n)
       table.insert(s.p.sheets, {css = text, href = u, media = a.media})
       D.restyle()
     elseif ok then
-      ok = fits(s, text, u)
+      ok = fits(s, text, u, data.host(u) ~= data.host(s.url))
       if ok then run(s, D, n, text, u, (a.type or ""):lower() == "module") end
     end
     guard(D.fire, n, ok and "load" or "error", {bubbles = false})
