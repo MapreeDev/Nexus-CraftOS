@@ -46,4 +46,10 @@ function IDLE()
 end
 assert(loadfile("/nexus/web.lua"))()
 assert(n > #steps, "failed: stopped early at step " .. n)
+do -- the address bar searches the Wikipedia of the language
+  settings.set("nexus.lang", "en")
+  local W = assert(loadfile("src/nexus/webnet.lua"))()
+  local u = W.normalize("w moon")
+  assert(u == "https://en.wikipedia.org/w/index.php?search=moon", "failed: Wikipedia in English: " .. u)
+end
 print("EN OK")

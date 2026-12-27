@@ -92,7 +92,7 @@ function M.normalize(s)
   if s == "" or s == "home" then return "local/home" end
   if s:match("^https?://") or s:match("^local/") or s:match("^ee:") then return s end
   local w = s:match("^[wW] (.+)")
-  if w then return "https://pt.wikipedia.org/w/index.php?search=" .. urlencode(w) end
+  if w then return t("home.wikipedia_url") .. "/w/index.php?search=" .. urlencode(w) end
   if not s:find(" ") and s:match("^[%w%-]+%.[%w%.%-]+") then return "https://" .. s end
   return "https://html.duckduckgo.com/html/?q=" .. urlencode(s)
 end

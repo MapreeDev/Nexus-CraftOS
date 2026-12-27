@@ -1,8 +1,8 @@
--- modelo de objetos, operadores e erros. undefined = nil, null = NULL.
--- Objeto: tabela Lua; chaves string cruas; [false] = shape (ordem das chaves); __index = prototipo.
--- Funcao: objeto com [true] = impl(this, ...). Array: indices 0.. e "length" cru.
+-- object model, operators and errors. undefined = nil, null = NULL.
+-- Object: Lua table; raw string keys; [false] = shape (key order); __index = prototype.
+-- Function: object with [true] = impl(this, ...). Array: indices 0.. and a raw "length".
 return function(R)
--- letra de um codigo Unicode; fora do Latin-1 o hospedeiro decide (as mesmas letras da pagina)
+-- char for a Unicode code point; beyond Latin-1 the host decides (same glyphs as the page)
 function R.latin(n) if n < 256 then return string.char(n) end return R.cp and R.cp(n) or "?" end
 local type, getmetatable, setmetatable, rawget, rawset, error = type, getmetatable, setmetatable, rawget, rawset, error
 local floor, huge, fmod, format = math.floor, math.huge, math.fmod, string.format
@@ -11,19 +11,19 @@ local unpack = table.unpack or unpack
 local INF, NZ = huge, -1 / huge
 local NAN = -(0 / 0) NAN = 0 / 0
 R.INF, R.NZ, R.NAN = INF, NZ, NAN
--- chaves internas (nunca alcancaveis pelo JS)
+-- internal keys (never reachable from JS)
 local ACC, NE, HOLEY, NAME, LEN, NOEXT, HOST, PRIM, CT, NT = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 R.ACC, R.NE, R.HOLEY, R.NAME, R.LEN, R.NOEXT, R.HOST, R.PRIM, R.CT, R.NT = ACC, NE, HOLEY, NAME, LEN, NOEXT, HOST, PRIM, CT, NT
 
 local THROW, typeError, G, S, P, TOS, TN, call, ownKeys, newkey
 
----------------------------------------------------------------- erros
+---------------------------------------------------------------- errors
 local EXC = {__tostring = function(e) local v = e.v return type(v) == "table" and (tostring(rawget(v, "name") or v.name) .. ": " .. tostring(v.message)) or "Uncaught " .. tostring(v) end}
 local FATAL = {__tostring = function(e) return e.m end}
 local RET = {}
 R.EXC, R.FATAL, R.RET = EXC, FATAL, RET
-function R.pulse() end -- init.lua: cede o tempo e cobra o orcamento
--- linha JS do quadro atual (marcadores --L no codigo gerado)
+function R.pulse() end -- init.lua: yields time and charges the budget
+-- JS line of the current frame (--L markers in the generated code)
 R.sources, R.strictName, R.jssrc = {}, {}, {}
 function R.jsline(chunk, n)
   local src = R.sources[chunk]
@@ -37,7 +37,7 @@ function R.jsline(chunk, n)
   end
   return line, col, code
 end
--- coluna do nome da propriedade no fonte JS, a partir do comando
+-- column of the property name in the JS source, searched from the statement
 local function column(js, line, col, key)
   local pos = 1
   for _ = 2, line do pos = (js:find("\n", pos, true) or #js) + 1 end
@@ -51,7 +51,7 @@ local function column(js, line, col, key)
   end
   return col
 end
--- "arquivo:linha:coluna" do ponto n do codigo gerado
+-- "file:line:column" of point n of the generated code
 function R.at(chunk, n, msg)
   local line, col = R.jsline(chunk, n)
   local name = R.chunkNames[chunk] or chunk
@@ -61,12 +61,12 @@ function R.at(chunk, n, msg)
   if key and js then col = column(js, line, col, key) end
   return name .. ":" .. line .. ":" .. col
 end
--- nome de quem foi chamado, lido do Lua gerado (so no caminho do erro)
+-- name of the callee, read from the generated Lua (error path only)
 local function demangle(n)
   if n:find("^j_") then n = n:sub(3):gsub("_S", "$"):gsub("__", "_") end
   return (n:gsub("\\(%d%d%d)", function(d) return string.char(tonumber(d)) end))
 end
--- inicio da expressao que termina na posicao e
+-- start of the expression that ends at position e
 local function exprStart(s, e)
   local i, depth = e, 0
   while i > 0 do
@@ -79,7 +79,7 @@ local function exprStart(s, e)
   end
   return i + 1
 end
--- expressao Lua -> como estava no JS; raw = o nome que a mensagem do Lua usaria
+-- Lua expression -> as it was in JS; raw = the name the Lua message would use
 local function pretty(x, c, n, depth)
   if depth > 8 then return nil end
   while x:find("^%b()$") do x = x:sub(2, -2) end
@@ -124,7 +124,7 @@ local function pretty(x, c, n, depth)
   if x:find('^"') then return x, nil end
   if x:find("^[%a_][%w_]*$") then return demangle(x), x end
 end
--- chamada na linha n que falhou: var = nome citado pela mensagem do Lua (ou nil)
+-- call on line n that failed: var = name quoted by the Lua message (or nil)
 local function callee(c, n, var)
   local _, _, code = R.jsline(c, n)
   local from = 1
@@ -137,7 +137,7 @@ local function callee(c, n, var)
     from = at + 1
   end
 end
--- a mensagem do Lua nao diz a propriedade: acha no codigo gerado
+-- the Lua message does not name the property: find it in the generated code
 local function luaAccess(c, n, msg)
   local _, _, code = R.jsline(c, n)
   local var = msg:match("index %a+ '([%w_]+)'") or msg:match("index field '([%w_]+)'")
@@ -175,7 +175,7 @@ function R.throw(class, msg) THROW(mkerr(class, msg)) end
 function typeError(msg) THROW(mkerr("TypeError", msg)) end
 R.typeError = typeError
 
--- erro Lua (ou excecao JS) -> valor JS do catch
+-- Lua error (or JS exception) -> JS value for catch
 function R.CATCH(e)
   if type(e) == "table" then
     local m = getmetatable(e)
@@ -206,7 +206,7 @@ function R.catchable(e)
   return not (e == RET or (type(e) == "table" and getmetatable(e) == FATAL))
 end
 
----------------------------------------------------------------- nulo e shapes
+---------------------------------------------------------------- null and shapes
 local function nullAccess(_, k) typeError("Cannot read properties of null (reading '" .. tostring(k) .. "')") end
 local NULL = setmetatable({}, {__index = nullAccess, __newindex = nullAccess, null = true})
 R.NULL = NULL
@@ -250,7 +250,7 @@ local function delkey(o, k)
   if s.dead > 16 and s.dead > s.n / 2 then rawset(o, false, copyShape(s)) end
 end
 R.addkey, R.delkey = addkey, delkey
--- define propriedade de dados nao enumeravel (builtins, metodos de classe)
+-- defines a non-enumerable data property (builtins, class methods)
 function R.hidden(o, k, v)
   addkey(o, k)
   local ne = rawget(o, NE)
@@ -259,7 +259,7 @@ function R.hidden(o, k, v)
   rawset(o, k, v)
 end
 
----------------------------------------------------------------- metatabelas e prototipos
+---------------------------------------------------------------- metatables and prototypes
 local function protoOf(o)
   local m = getmetatable(o)
   return m and m.proto
@@ -283,7 +283,7 @@ function slowindex(o, k)
     cur = m.proto
   end
 end
--- setter/somente-leitura na cadeia
+-- setter / read-only along the chain
 local function findAcc(o, k)
   while o do
     local a = rawget(o, ACC)
@@ -292,7 +292,7 @@ local function findAcc(o, k)
     o = protoOf(o)
   end
 end
--- escrita barrada num objeto congelado: erro so quando o codigo que escreve e estrito
+-- write blocked on a frozen object: throws only when the writing code is strict
 local function refuse(o, k)
   if rawget(o, NOEXT) ~= "frozen" then return end
   local c = R.curline()
@@ -305,7 +305,7 @@ function newkey(o, k, v)
   if m.slow then
     local a = findAcc(o, k)
     if a then
-      -- somente leitura: ignorado, como em codigo nao estrito
+      -- read-only: ignored, as in non-strict code
       if a.set then a.set[true](o, v) else refuse(o, k) end
       return
     end
@@ -319,7 +319,7 @@ function newkey(o, k, v)
   rawset(o, k, v)
 end
 R.newkey = newkey
--- array: indice novo atualiza length
+-- array: a new index updates length
 local function arrnew(a, k, v)
   if type(k) == "number" then
     local m = getmetatable(a)
@@ -370,7 +370,7 @@ local function mslow(m)
   m.__index = slowindex
   if m.kids then for k in pairs(m.kids) do mslow(k) end end
 end
--- da ao objeto metatabela propria antes de acrescentar acessores
+-- give the object its own metatable before adding accessors
 function R.slow(o)
   local m = getmetatable(o)
   if m.proxy then return end
@@ -378,17 +378,17 @@ function R.slow(o)
     local c = {}
     for k, v in pairs(m) do if k ~= "kids" then c[k] = v end end
     c.own = o
-    -- herdeiros ja criados passam a depender desta metatabela
+    -- existing children now depend on this metatable
     if instmts[o] then c.kids = {[instmts[o]] = true} end
     if arrmts[o] then c.kids = c.kids or {} c.kids[arrmts[o]] = true end
     setmetatable(o, c)
     m = c
   end
-  m.slow = nil -- marca de novo, e os herdeiros junto
+  m.slow = nil -- mark again, along with the children
   mslow(m)
 end
 
----------------------------------------------------------------- funcoes
+---------------------------------------------------------------- functions
 local FunctionProto = {}
 local FM
 local function lazyfun(f, k)
@@ -437,7 +437,7 @@ function R.setproto(o, p)
   return setmetatable(o, c)
 end
 
----------------------------------------------------------------- conversoes
+---------------------------------------------------------------- conversions
 local function isbig(v) local m = type(v) == "table" and getmetatable(v) return m and m.big end -- bigint.lua
 local function numstr(n, radix)
   if n ~= n then return "NaN" elseif n == INF then return "Infinity" elseif n == -INF then return "-Infinity" end
@@ -452,7 +452,7 @@ local function numstr(n, radix)
     end
     return neg and "-" .. s or s
   end
-  -- ate 2^53 todo digito e exato; acima, o JS mostra os digitos mais curtos e completa com zeros
+  -- up to 2^53 every digit is exact; above that JS prints the shortest digits and pads with zeros
   if n == floor(n) and n < 2^53 and n > -2^53 then return n == 0 and "0" or format("%.0f", n) end
   if n == floor(n) and n < 1e21 and n > -1e21 then
     local d
@@ -538,7 +538,7 @@ function R.toObject(v)
   return o
 end
 
----------------------------------------------------------------- acesso a propriedades
+---------------------------------------------------------------- property access
 function P(o, k)
   local t = type(o)
   if t == "table" then return o[k]
@@ -553,15 +553,15 @@ function P(o, k)
   end
   typeError("Cannot read properties of " .. TOS(o) .. " (reading '" .. tostring(k) .. "')")
 end
--- "o.x" de um primitivo sem chamar P no caminho dos objetos: BX(v).x == P(v, "x")
+-- "o.x" on a primitive without calling P on the object path: BX(v).x == P(v, "x")
 local boxed
 local BOXED = setmetatable({}, {__index = function(_, k)
-  -- metodo de texto (o caso quente) sem passar por P
+  -- string method (the hot case) without going through P
   if type(boxed) == "string" then local v = R.StringProto[k] if v ~= nil and k ~= "length" then return v end end
   return P(boxed, k)
 end})
 function R.BX(v) if v == nil then return nil end boxed = v return BOXED end
--- chave JS -> chave crua; arrays usam numeros
+-- JS key -> raw key; arrays use numbers
 local function propkey(k)
   local t = type(k)
   if t == "string" then return k elseif t == "number" then return numstr(k) end
@@ -576,8 +576,8 @@ local function index(k)
     if k == "0" or k:find("^[1-9]%d*$") then local n = tonumber(k) if n < 4294967295 then return n end end
   end
 end
--- numero em cima de numero e o caso quente: cada chamada a mais pesa no jogo (sem JIT).
--- So array tem chave crua numerica: rawget acha o elemento sem passar por getter nem proxy
+-- a number on a number is the hot case: every extra call costs in the game (no JIT).
+-- Only arrays have numeric raw keys: rawget finds the element without a getter or proxy
 function G(o, k)
   if type(o) ~= "table" then return P(o, type(k) == "number" and k or propkey(k)) end
   if type(k) == "number" then
@@ -622,8 +622,8 @@ function R.setlen(o, v)
 end
 R.G, R.S, R.P = G, S, P
 
----------------------------------------------------------------- reflexao
--- existe propriedade propria? devolve valor, acessor, enumeravel
+---------------------------------------------------------------- reflection
+-- own property exists? returns value, accessor, enumerable flag
 function R.getown(o, k)
   local m = getmetatable(o)
   if m.getown then return m.getown(o, k) end
@@ -720,7 +720,7 @@ function R.DEL(o, k)
   rawset(o, rk, nil)
   return true
 end
--- define propriedade por descritor {value,get,set,writable,enumerable,configurable}
+-- defines a property from a descriptor {value,get,set,writable,enumerable,configurable}
 function R.define(o, k, d)
   local m = getmetatable(o)
   if m.proxy then return m.define(o, k, d) end
@@ -728,7 +728,7 @@ function R.define(o, k, d)
   local exists, v, a, e = R.getown(o, k)
   if rawget(o, NOEXT) and not exists then return false end
   if a and a.nc then
-    -- nao configuravel: so vale repetir o que ja esta la, ou mudar valor de propriedade gravavel
+    -- non-configurable: only repeating what is already there, or changing a writable value, is allowed
     if d.configurable or d.enumerable ~= nil and (not d.enumerable) ~= (not e) then return false end
     if a.get or a.set and a.ro == nil then return not d.hasValue and d.writable == nil and (not d.get or d.get == a.get) and (not d.set or d.set == a.set) end
     if d.get or d.set then return false end
@@ -769,7 +769,7 @@ function R.define(o, k, d)
       else ne = ne or {} ne[k] = true rawset(o, NE, ne) end
     end
   else
-    -- somente leitura ou nao configuravel: vira acessor sem setter
+    -- read-only or non-configurable: becomes an accessor without a setter
     R.slow(o)
     acc = acc or {}
     rawset(o, ACC, acc)
@@ -812,7 +812,7 @@ function R.ADD(a, b)
   if isbig(a) or isbig(b) then return R.big("+", a, b) end
   return TN(a) + TN(b)
 end
--- operandos primitivos; o terceiro valor diz se algum e BigInt
+-- primitive operands; the third value says whether either one is a BigInt
 local function operands(a, b)
   a, b = TOPRIM(a, "number"), TOPRIM(b, "number")
   if isbig(a) or isbig(b) then return a, b, true end
@@ -848,7 +848,7 @@ function R.POW(a, b)
   if b ~= b or ((a == 1 or a == -1) and (b == INF or b == -INF)) then return NAN end
   return a ^ b
 end
--- ToNumeric, para o ++ e o --
+-- ToNumeric, for ++ and --
 function R.NUMERIC(v) v = TOPRIM(v, "number") if isbig(v) then return v end return TN(v) end
 -- unary plus must reject BigInt instead of converting it
 function R.PLUS(v)
@@ -870,7 +870,7 @@ local function less(a, b)
   if a ~= a or b ~= b then return nil end
   return a < b
 end
--- dois numeros ou dois textos comparam como no Lua (NaN da falso nos quatro)
+-- two numbers or two strings compare as in Lua (NaN gives false in all four)
 function R.LT(a, b) local t = type(a) if t == type(b) and (t == "number" or t == "string") then return a < b end return less(a, b) == true end
 function R.GT(a, b) local t = type(a) if t == type(b) and (t == "number" or t == "string") then return a > b end return less(b, a) == true end
 function R.LE(a, b) local t = type(a) if t == type(b) and (t == "number" or t == "string") then return a <= b end return less(b, a) == false end
@@ -905,7 +905,7 @@ local function int(v)
 end
 local function signed(r) r = r % 4294967296 if r >= 2147483648 then return r - 4294967296 end return r end
 R.toUint, R.toInt = int, function(v) return signed(int(v)) end
--- caminho direto para inteiros (mascaras e "|0"): no jogo cada chamada a mais pesa
+-- fast path for integers (masks and "|0"): in the game every extra call costs
 local function bitop(f, op)
   return function(a, b)
     if type(a) ~= "number" or a % 1 ~= 0 then
@@ -927,7 +927,7 @@ function R.BOR(a, b)
   if b == 0 and type(a) == "number" and a % 1 == 0 and a >= -2147483648 and a < 2147483648 then return a end
   return bor(a, b)
 end
--- o teste "inteiro finito" (a % 1 == 0) dispensa int(); NaN e Infinity nao passam
+-- the "finite integer" test (a % 1 == 0) skips int(); NaN and Infinity do not pass
 local bnot, lshift, rshift, arshift = B.bnot, B.lshift, B.rshift, B.arshift
 function R.BNOT(a)
   if type(a) ~= "number" or a % 1 ~= 0 then if isbig(a) then return R.big("~", a, a) end a = int(a) end
@@ -955,8 +955,8 @@ function R.USHR(a, b)
   return rshift(a % 4294967296, b % 32) % 4294967296
 end
 
----------------------------------------------------------------- literais
--- "{constructor: undefined}" tem de ler undefined, nao o Object herdado (o Preact depende disso)
+---------------------------------------------------------------- literals
+-- "{constructor: undefined}" must read undefined, not the inherited Object (Preact depends on this)
 function R.ownUndefined(o)
   local function put(this, v) R.define(this, "constructor", {value = v, hasValue = true, writable = true, enumerable = true, configurable = true}) end
   R.define(o, "constructor", {get = FN(function() end, "constructor", 0), set = FN(put, "constructor", 1), enumerable = true, configurable = true})
@@ -981,9 +981,9 @@ function R.newarr(list, n)
   return setmetatable(a, R.arrayMT)
 end
 
----------------------------------------------------------------- iteracao
+---------------------------------------------------------------- iteration
 local function iterError(v) typeError(R.inspect(v) .. " is not iterable") end
--- devolve iterador Lua: for i, v in ITER(x)
+-- returns a Lua iterator: for i, v in ITER(x)
 function R.ITER(x)
   if type(x) == "string" then
     local i, n = 0, #x
@@ -1009,7 +1009,7 @@ function R.ITER(x)
     return i, r.value
   end, it
 end
--- lista {n=} para spread/destructuring
+-- {n=} list for spread/destructuring
 function R.LIST() return {n = 0} end
 function R.APP(l, ...) local n = l.n for i = 1, select("#", ...) do l[n + i] = (select(i, ...)) end l.n = n + select("#", ...) return l end
 function R.SPREAD(l, x)
@@ -1026,7 +1026,7 @@ function R.UNP(l) if l.n > 7000 then R.throw("RangeError", "Too many arguments")
 function R.LARR(l) return R.newarr(l, l.n) end
 function R.PACK(...) return R.newarr({...}, select("#", ...)) end
 function R.ARGS(...) return R.newarr({...}, select("#", ...)) end
--- primeiros n valores de um iteravel; all: todos
+-- first n values of an iterable; all: every value
 function R.TAKE(x, n, all)
   if x == nil or x == NULL then iterError(x) end
   local l = {n = 0}
@@ -1048,7 +1048,7 @@ function R.REQ(v)
   if v == nil or v == NULL then typeError("Cannot destructure '" .. TOS(v) .. "' as it is undefined or null") end
   return v
 end
--- copia propriedades enumeraveis proprias (spread de objeto e rest)
+-- copies own enumerable properties (object spread and rest)
 function R.COPY(to, from, skip)
   if from == nil or from == NULL then return to end
   if type(from) == "string" then
@@ -1064,9 +1064,43 @@ function R.COPY(to, from, skip)
   end
   return to
 end
+-- true when no prototype on the chain has an enumerable key
+local function bareChain(o)
+  while o do
+    if getmetatable(o).proxy or rawget(o, ACC) then return false end
+    local s = rawget(o, false)
+    if s then
+      local ne = rawget(o, NE)
+      if not ne then return false end
+      for i = 1, s.n do local k = s[i] if k and not ne[k] then return false end end
+    end
+    o = protoOf(o)
+  end
+  return true
+end
+local function none() end
+-- a plain object enumerates its shape, which only ever grows by switching to another table
+-- (dictionary shapes excepted): the same shape at a step means nothing was deleted
+local function shapeKeys(o)
+  local m = getmetatable(o)
+  if m.arr or m.fun or m.proxy or m.getown or rawget(o, ACC) or rawget(o, NE) then return nil end
+  local s = rawget(o, false)
+  if s and (s.dict or s.int) or not bareChain(protoOf(o)) then return nil end
+  if not s then return none end
+  local i = 0
+  return function()
+    while true do
+      i = i + 1
+      local k = s[i]
+      if k == nil then return nil end
+      if type(k) == "string" and (rawget(o, false) == s or R.HAS(o, k)) then return i, k end
+    end
+  end
+end
 function R.FORIN(x)
-  if x == nil or x == NULL then return function() end end
+  if x == nil or x == NULL then return none end
   if type(x) == "string" then x = R.toObject(x) end
+  if type(x) == "table" then local f = shapeKeys(x) if f then return f end end
   local keys, seen, o = {}, {}, x
   while type(o) == "table" do
     for _, k in ipairs(ownKeys(o)) do if not seen[k] then seen[k] = true keys[#keys + 1] = k end end
@@ -1084,10 +1118,10 @@ function R.FORIN(x)
   end
 end
 
----------------------------------------------------------------- new e classes
+---------------------------------------------------------------- new and classes
 local function isobj(v) return type(v) == "table" and v ~= NULL and not getmetatable(v).sym and not isbig(v) end
 R.isobj = isobj
--- constroi f com o new.target nt
+-- constructs f with new.target nt
 function R.construct(f, nt, ...)
   if type(f) ~= "table" or not rawget(f, true) then typeError(R.newName(f) .. " is not a constructor") end
   local c = rawget(f, CT)
@@ -1113,7 +1147,7 @@ function R.newName(f)
   local c, n = R.curline()
   local _, _, code = R.jsline(c, n or 0)
   local args = code and code:match("NEW(%b())")
-  -- so o primeiro argumento
+  -- only the first argument
   local x = args and (args:sub(2, -2):match("^[%w_]*%b()") or args:match("^%(([^,%)]+)"))
   return x and pretty(x, c, n, 0) or R.inspect(f)
 end
@@ -1126,7 +1160,7 @@ function R.CREATE(nt)
   local p = nt.prototype
   return R.newobj(isobj(p) and p or R.ObjectProto)
 end
--- cria a classe; ctor(nt, ...) devolve o objeto
+-- creates the class; ctor(nt, ...) returns the object
 function R.CLASS(parent, ctor, name, len)
   local protoParent, fparent = R.ObjectProto, nil
   if parent ~= false then
@@ -1156,7 +1190,7 @@ function R.METH(o, k, f, kind)
   if kind == "get" or kind == "set" then R.define(o, k, {[kind] = f, enumerable = false, configurable = true})
   else R.hidden(o, k, f) end
 end
--- metodo de objeto literal (enumeravel)
+-- object literal method (enumerable)
 function R.ACCESSOR(o, k, f, kind) R.define(o, propkey(k), {[kind] = f, enumerable = true, configurable = true}) end
 function R.DEFF(o, k, v)
   R.define(o, k, {value = v, hasValue = true, writable = true, enumerable = true, configurable = true})

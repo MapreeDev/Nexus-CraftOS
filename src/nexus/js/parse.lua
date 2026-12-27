@@ -1,4 +1,4 @@
--- tokens -> AST. Corpos grandes de funcao ficam "lazy" (so as referencias sao colhidas)
+-- tokens -> AST. Large function bodies become "lazy" (only their references are collected)
 return function(R)
 local LAZY_MIN = 20
 local ASSIGN = {}
@@ -7,7 +7,7 @@ local PREC = {["??"] = 1, ["||"] = 2, ["&&"] = 3, ["|"] = 4, ["^"] = 5, ["&"] = 
   ["<"] = 8, [">"] = 8, ["<="] = 8, [">="] = 8, ["instanceof"] = 8, ["in"] = 8, ["<<"] = 9, [">>"] = 9, [">>>"] = 9,
   ["+"] = 10, ["-"] = 10, ["*"] = 11, ["/"] = 11, ["%"] = 11, ["**"] = 12}
 
--- analisa o trecho de tokens a partir de "from"; fc = contexto da funcao
+-- parses the token range starting at "from"; fc = function context
 function R.parser(K, tick)
   local T, V, L, N, M = K.T, K.V, K.L, K.N, K.M
   local function use(k) K, T, V, L, N, M = k, k.T, k.V, k.L, k.N, k.M end
@@ -59,14 +59,14 @@ function R.parser(K, tick)
     fail("Invalid destructuring assignment target")
   end
 
-  -- chave de propriedade: nome estatico ou expressao
+  -- property key: static name or expression
   local function propName()
     local t = T[p]
     if (t == "name" or t == "str") and not (V[p] == "BigInt" and V[p + 1] == "(" and V[p + 4] == ":") then p = p + 1 return V[p - 1]
     elseif t == "num" then p = p + 1 return R.numstr(V[p - 1])
     elseif t == "priv" then p = p + 1 return V[p - 1], nil, true
     elseif V[p] == "BigInt" and V[p + 1] == "(" and T[p + 2] == "str" and V[p + 4] == ":" then p = p + 4 return V[p - 2] -- key 1n
-    elseif V[p] == "?" and V[p + 1] == ":" then p = p + 1 return "?" -- nome fora do Latin-1
+    elseif V[p] == "?" and V[p + 1] == ":" then p = p + 1 return "?" -- name outside Latin-1
     elseif eat("[") then
       local saved = noIn
       noIn = false
@@ -78,7 +78,7 @@ function R.parser(K, tick)
     fail()
   end
 
-  -- nomes referenciados entre os tokens a e b
+  -- names referenced between tokens a and b
   local function collect(a, b, set)
     local special = false
     for i = a, b do
@@ -119,26 +119,26 @@ function R.parser(K, tick)
 
   local function strictBody() return T[p] == "str" and V[p] == "use strict" end
 
-  -- corpo "{...}": lazy quando grande; start = primeiro token da funcao
+  -- body "{...}": lazy when large; start = first token of the function
   local function body(fn, start)
     local close = M[p]
     if not close then fail() end
     need("{")
     local saved = fc
-    -- miolo que o lexico nao guardou: so da para ler depois
+    -- middle part the lexer did not keep: it can only be read later
     local part = T[p] == "lazy" and V[p]
     local lazy = part or inClass == 0 and close - p > LAZY_MIN
     if lazy then
       local refs = {}
       local special = collect(start, close, refs)
-      -- todo uso do nome de um parametro, aqui dentro, e do parametro e nao de uma variavel de fora
+      -- every use of a parameter's name in here belongs to the parameter, not to an outer variable
       for _, x in ipairs(fn.params or {}) do if x.t == "Id" then refs[x.name] = nil end end
       if fn.params and fn.params.rest and fn.params.rest.t == "Id" then refs[fn.params.rest.name] = nil end
-      -- arrows com this/arguments e metodos com super precisam do escopo do pai
+      -- arrows using this/arguments and methods using super need the parent's scope
       if special and fn.arrow and not part then lazy = false
       elseif refs["super"] then lazy = false
       else
-        -- os tokens vao numa funcao: quem percorre a arvore nao pode passar por eles
+        -- the tokens go into a function: whoever walks the tree must not pass through them
         local toks = K
         fn.lazy = {from = p, to = close, refs = refs, part = part, toks = function() return toks end}
         for k in pairs(refs) do saved.lz[k] = true end
@@ -261,7 +261,7 @@ function R.parser(K, tick)
     return {t = "Arr", els = els, n = n}
   end
 
-  local function arguments() -- depois do "("
+  local function arguments() -- after the "("
     local args, saved = {}, noIn
     noIn = false
     while not eat(")") do
@@ -400,7 +400,7 @@ function R.parser(K, tick)
     return {t = "Id", name = v, line = line}
   end
 
-  -- member/call, com cadeia opcional
+  -- member/call, with optional chaining
   function lhs()
     local e = primary()
     local chain = false
@@ -426,7 +426,7 @@ function R.parser(K, tick)
         p = p + 1
         chain = true
         if is("(") or is("[") then
-          -- o proximo laco trata a chamada/indice
+          -- the next loop handles the call/index
           local save = e
           if eat("[") then e = {t = "Member", o = save, e = expression(), opt = true, line = line} need("]")
           else
@@ -776,7 +776,7 @@ function R.parser(K, tick)
         need("(")
         local obj = expression()
         need(")")
-        -- sem corpo preguicoso: toda funcao de dentro enxerga o escopo do "with"
+        -- no lazy body: every function inside sees the scope of the "with"
         inClass = inClass + 1
         local body = statement()
         inClass = inClass - 1
@@ -788,7 +788,7 @@ function R.parser(K, tick)
     return {t = "Expr", e = e, line = line}
   end
 
-  -- programa inteiro
+  -- whole program
   function P.program(module)
     fc.top, fc.async = module, module
     local strict = module or strictBody()
@@ -796,7 +796,7 @@ function R.parser(K, tick)
     while T[p] ~= "eof" do list[#list + 1] = statement() end
     return {t = "Fn", body = list, params = {}, strict = strict, lz = fc.lz, async = module and fc.awaited, program = true}
   end
-  -- corpo lazy, na primeira chamada
+  -- lazy body, on the first call
   function P.lazy(fn)
     local part = fn.lazy.part
     use(part and R.lex(P.js, tick, true, part) or fn.lazy.toks())

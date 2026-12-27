@@ -3,7 +3,6 @@ local floor, max, min = math.floor, math.max, math.min
 local i18n = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))((NEXUS_DIR or "/nexus"))
 local t = i18n.t
 local HALF = 48000 -- samples per audio part (1 s)
-local PADRAO = "http://craft-tv:8791"
 local RELEASE = "https://github.com/MapreeDev/Nexus-CraftOS/releases/latest"
 
 -- a relay has request(path[, body]) and read(event) -> path, status, body (no status: it failed)
@@ -41,13 +40,11 @@ local function mod(api)
     end,
   }
 end
--- the mod; else nexus.tv if set; else the default address if it answers; else nothing
+-- the mod; else nexus.tv if set; else nothing
 local function find()
   if nexus_relay then return mod(nexus_relay) end
   local url = settings.get("nexus.tv")
   if url then return web(url) end
-  local r = http.get({url = PADRAO .. "/ok", timeout = 3})
-  if r then r.close() return web(PADRAO) end
 end
 -- request that waits for the reply: status, body
 local function get(relay, path)

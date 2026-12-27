@@ -1,0 +1,177 @@
+# Nexus
+
+[English](README.md) · **Português**
+
+O Nexus é um navegador de internet para os computadores do [CC: Tweaked](https://tweaked.cc), o mod de computadores do Minecraft. Ele é feito em Lua e roda no computador do jogo.
+
+É portátil: você instala num computador e usa. Existe também um mod de servidor, o relay. **O relay é opcional**, e uma placa de vídeo para ele também.
+
+## O que dá para fazer
+
+- Abrir sites de verdade, com cores, colunas, títulos grandes e fotos (JPEG, PNG, SVG, WebP).
+- Ver no computador e nos monitores ao mesmo tempo. Cada tela ganha o seu desenho.
+- Preencher formulários e entrar com login nos sites.
+- Rodar páginas que usam JavaScript (nem todas funcionam).
+- Abrir arquivos do computador e de disquetes.
+- Visitar sites que outros computadores hospedam no jogo.
+- Compartilhar uma pasta entre computadores ([NexusNet](nexusnet/README.md)).
+- Rodar programas em JavaScript, parecido com o Node ([guia em inglês](docs/node.md)).
+- Com o relay: ver vídeos com som, jogar Doom, conversar pelo [Zap](apps/zap/README.md).
+
+## Instalar
+
+Você precisa de:
+
+- um **computador avançado** (o dourado), para ter cores e mouse;
+- a API HTTP ligada nas configurações do servidor.
+
+Digite isto no computador do jogo:
+
+```
+wget run https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/install.lua
+```
+
+O instalador pergunta até duas coisas:
+
+1. **Idioma**: inglês ou português.
+2. **Onde instalar**: neste computador ou num disco dentro de um leitor. Ele só pergunta quando há um leitor com disco ligado.
+
+Um disquete comum é pequeno demais. Se instalar num disco maior, deixe o disco no leitor.
+
+Para responder no próprio comando, acrescente `--lang pt` ou `--lang en`, e `--to computer` (computador) ou `--to disk` (disco). Com qualquer um deles, o instalador não pergunta nada.
+
+### Espaço
+
+Um computador costuma ter 1 MB. O Nexus ocupa cerca de 360 KB. O resto é baixado na primeira vez que você usa:
+
+| Parte | Baixa quando | Tamanho (cerca de) |
+|---|---|---|
+| JavaScript | uma página tem scripts | 360 KB |
+| Node | você roda `node` ou `zap` | 95 KB, mais o JavaScript |
+| Zap | você roda `zap` | 37 KB |
+| Placa de vídeo (WebGPU) | uma página usa | 37 KB |
+| Fotos WebP | uma página tem uma | 33 KB |
+| Doom | você abre o Doom | 13 KB |
+| Player de vídeo | você abre um vídeo | 11 KB |
+| Explorador de arquivos | você abre "Arquivos" | 10 KB |
+| Verificação da rede do jogo | você aprova um site da rede do jogo | 3 KB |
+| Textos em português | você escolhe português | 3 KB |
+
+Se faltar rede ou espaço, a tela avisa e nada fica pela metade.
+
+### Atualizar
+
+Quando sai versão nova, a página inicial mostra o botão **Atualizar**. Rodar o comando de instalar de novo também atualiza. As partes que você já tem continuam.
+
+## Primeiros passos
+
+1. Digite `nexus` e aperte Enter. A página inicial abre.
+2. Clique em **Buscar ou abrir um site** (ou só comece a digitar), escreva um endereço ou umas palavras e aperte Enter.
+3. Clique nos links para seguir. Role com a roda do mouse.
+4. Ponha um monitor avançado ao lado do computador se quiser uma tela maior. Toque nele para clicar.
+5. Aperte **Ctrl+T** para sair.
+
+Dá para ir direto a um site: `nexus tweaked.cc`.
+
+O link **Idioma/Language**, no fim da página inicial, troca o idioma.
+
+## Atalhos
+
+| Para | Aperte |
+|---|---|
+| Escrever um endereço ou buscar | clique na barra de cima, ou só digite |
+| Voltar / avançar | `<` `>` na barra, Backspace ou seta esquerda / direita |
+| Recarregar | `R` na barra, ou F5 |
+| Rolar | roda do mouse, setas para cima / baixo, Page Up / Down, Home / End |
+| Zoom | Ctrl com `+`, `-` ou `0`, ou `-` `+` no pé da tela |
+| Próximo campo / anterior | Tab / Shift+Tab |
+| Limpar um campo | Ctrl+U |
+| Enviar um formulário | Enter |
+| Sair | Ctrl+T |
+
+No player de vídeo: espaço pausa, setas esquerda / direita pulam 10 segundos, setas para cima / baixo mudam o volume, Backspace sai.
+
+## O que digitar na barra de endereço
+
+| Digite | Resultado |
+|---|---|
+| `tweaked.cc` | abre o site |
+| quaisquer palavras | busca no DuckDuckGo |
+| `yt gatos` | busca no YouTube (precisa do relay) |
+| `play gatos` ou `play <endereço>` | abre o player de vídeo (precisa do relay) |
+| `nexusnet` | página da pasta compartilhada |
+| `local/dados` | o que os sites guardaram neste computador |
+| `local/rede` | sites `.local` no ar no jogo |
+| `nome.local`, `pc3:8080` | site hospedado por outro computador |
+| `home` | página inicial |
+
+## Com e sem o relay
+
+| Sem o relay | O relay acrescenta |
+|---|---|
+| Sites, fotos, formulários, login, JavaScript | Vídeo com som: YouTube, vídeos de sites, arquivos de vídeo do seu disco |
+| Monitores | Doom (o dono do servidor liga) |
+| Arquivos: páginas, texto, fotos, `.dfpwm`, `.bimg`, `.nfp` | Um endereço público na internet para um programa do seu computador (vem desligado) |
+| Sites entre computadores, nomes `.local`, NexusNet, Node | Gráficos 3D (WebGPU), se ele também tiver placa de vídeo |
+
+Algumas coisas só funcionam com o relay instalado **como mod** no servidor do jogo:
+
+- nomes `.local` que ninguém consegue falsificar;
+- saber qual jogador está no computador, e conexões verificadas;
+- o [Zap](apps/zap/README.md), o mensageiro (ele usa isso para saber quem é você);
+- jogos salvos do Doom.
+
+## Para donos de servidor
+
+1. Baixe o `nexus-relay.jar` na [página de releases](https://github.com/MapreeDev/Nexus-CraftOS/releases/latest).
+2. Ponha na pasta `mods` de um servidor NeoForge 1.21.1 com CC: Tweaked.
+3. Reinicie o servidor.
+
+Quem joga não instala nada a mais. O relay também pode rodar fora do jogo. Opções, Doom, endereços públicos, placa de vídeo e segurança estão em [relay/README.md](relay/README.md) (em inglês).
+
+## Vídeo e som
+
+Encoste um speaker no computador para ouvir. Numa página com vídeo, o Nexus mostra um botão para tocar. Um arquivo de vídeo aberto em **Arquivos** pode ter até 8 MB.
+
+## Seus dados guardados
+
+O Nexus guarda no arquivo `/.nexus-dados` os logins que você pediu para "lembrar".
+
+**Quem usa este computador, ou tem acesso aos arquivos do mundo, consegue ler.** Ele não é cifrado. Em computador compartilhado, não marque "lembrar" e apague os dados quando terminar (`local/dados`).
+
+## Rede do jogo: o que é verificado
+
+Os computadores conversam por modem (rednet). Qualquer um com modem pode escutar e se passar por outro computador. Por isso, um site de outro computador aparece como **não verificado**.
+
+Com o relay como mod, o Nexus consegue conferir. Quando um site pede para você entrar e você aprova, as páginas dele abertas depois aparecem como **verificadas**: vêm mesmo daquele computador, e ninguém mudou no caminho.
+
+Isso **não** esconde nada: os outros continuam podendo ler. A página vista antes de aprovar não foi conferida, então recarregue. A verificação vale até você fechar o navegador.
+
+## Problemas e soluções
+
+| Problema | O que fazer |
+|---|---|
+| O `wget` falha | Pergunte ao dono do servidor se a API HTTP está ligada. |
+| "Falta espaço" | Apague arquivos que não usa, ou instale num disco maior. |
+| Sem cores, o clique não funciona | Use computador avançado e monitor avançado. |
+| O vídeo mostra só a capa e o título | O servidor não tem o relay. |
+| Vídeo sem som | Encoste um speaker no computador. |
+| Página vazia ou quebrada | Ela pode precisar de mais JavaScript do que o Nexus roda. Tente `set nexus.js false` antes do `nexus`. |
+| A barra diz que o JavaScript é grande demais | Os scripts da página passam do limite (400 KB cada, 1 MB no total). |
+| Doom ou endereço público dizem que estão desligados | O dono do servidor precisa ligar. |
+| O Nexus está num disco e não abre | Ponha o disco de volta no leitor. |
+
+Para ligar o JavaScript de novo: `set nexus.js true`.
+
+## Limites honestos
+
+- A tela tem **16 cores** por vez, e tudo é desenhado com letras. Fotos e páginas ficam grosseiras.
+- **Alguns sites não abrem** ou aparecem incompletos: páginas muito grandes, sites feitos com muito JavaScript e sites que bloqueiam navegadores desconhecidos.
+- **Sem DRM.** Vídeo protegido não toca. Vídeo atrás de login ou captcha também não. O Nexus não contorna bloqueio nenhum.
+- O YouTube pode recusar um vídeo.
+- Formulários não enviam arquivos.
+- O computador do jogo é lento. Páginas pesadas demoram.
+
+## Para quem programa
+
+Veja [CONTRIBUTING.md](CONTRIBUTING.md) (em inglês). O jar do relay é distribuído sob GPL-3.0-or-later ([relay/LICENSE](relay/LICENSE)).

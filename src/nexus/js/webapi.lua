@@ -1,5 +1,5 @@
--- APIs web que sites reais esperam, por cima de js/dom.lua. return function(R, D)
--- O que e pesado e escrito em JS so e compilado quando o nome e lido pela primeira vez.
+-- web APIs that real sites expect, on top of js/dom.lua. return function(R, D)
+-- Heavy parts written in JS are compiled only when their name is first read.
 return function(R, D)
 local NULL, G, S, FN, call, newobj, hidden = R.NULL, R.G, R.S, R.FN, R.call, R.newobj, R.hidden
 local global = R.global
@@ -14,8 +14,8 @@ local function nop() end
 local function str(v) return R.TOS(v) end
 local function here() return str(call(G(global, "__url"), nil)) end
 
--- ===== sob demanda =====
--- o global vira um acessor; o primeiro acesso roda o fonte, que devolve um objeto {nome: valor}
+-- ===== on demand =====
+-- the global becomes an accessor; the first access runs the source, which returns an object {name: value}
 local function lazy(names, src)
   local old = {}
   for _, k in ipairs(names) do old[k] = G(global, k) end
@@ -25,7 +25,7 @@ local function lazy(names, src)
     if done then return end
     done = true
     for _, k in ipairs(names) do put(k, old[k]) end
-    -- R.compile, nao R.run: o acesso pode vir no meio de um script, e R.run roda as microtarefas
+    -- R.compile, not R.run: the access can come in the middle of a script, and R.run runs the microtasks
     R.compile("globalThis.__lazy = (function(g){\n" .. src .. "\n})(window)", "webapi")()
     local made = G(global, "__lazy")
     R.DEL(global, "__lazy")
@@ -38,7 +38,7 @@ local function lazy(names, src)
   end
 end
 
--- ===== propriedades dos nos (D.ext[nome](no, eDocumento); nil deixa o dom.lua responder) =====
+-- ===== node properties (D.ext[name](node, doc); nil lets dom.lua answer) =====
 local ext = {}
 D.ext = ext
 local function url(n)
@@ -82,7 +82,7 @@ local function attrNode(n, k)
   if v == nil then return NULL end
   return obj{name = k, localName = k, nodeName = k, value = v, nodeValue = v, specified = true, nodeType = 2, ownerElement = wrap(n)}
 end
--- a lista e viva: quem a guardou ve cada mudanca (o React esvazia <html> e <body> assim)
+-- the list is live: whoever kept it sees every change (React empties <html> and <body> this way)
 local lists = setmetatable({}, {__mode = "k"})
 local function refill(n)
   local a, keys = lists[n], {}
@@ -112,7 +112,7 @@ method(P.Element, "setAttributeNode", 1, function(this, a)
   return old
 end)
 method(P.Document, "createAttribute", 1, function(_, k) k = str(k):lower() return obj{name = k, localName = k, nodeName = k, value = "", nodeType = 2} end)
--- ===== medida de um traco SVG =====
+-- ===== measuring an SVG stroke =====
 local function trace(n, at)
   local len, last = 0, nil
   for _, p in ipairs(D.flatten(n.attrs.d or "", 1)) do
@@ -145,9 +145,9 @@ method(P.Node, "getRootNode", 0, function(this)
   return wrap(n)
 end)
 
--- ===== janela e documento =====
+-- ===== window and document =====
 method(P.Document, "hasFocus", 0, function() return true end)
--- vazios: nao ha selecao, impressao nem carga a interromper, e nao ha plano B melhor (rolagem: js/dom.lua)
+-- empty: there is no selection, print or load to interrupt, and no better fallback (scrolling: js/dom.lua)
 for _, k in ipairs{"print", "stop", "focus", "blur"} do fn(k, 0, nop) end
 local selection
 local function getSelection()
@@ -160,13 +160,13 @@ local function getSelection()
 end
 fn("getSelection", 0, getSelection)
 method(P.Document, "getSelection", 0, getSelection)
--- abre na propria pagina; devolve null, como um popup bloqueado
+-- opens in the same page; returns null, like a blocked popup
 fn("open", 3, function(_, u)
   if u ~= nil and u ~= NULL and str(u) ~= "" and str(u) ~= "about:blank" then call(G(global, "__go"), nil, str(u)) end
   return NULL
 end)
 
--- ===== MutationObserver: compara a arvore observada com uma foto, so enquanto ha observador =====
+-- ===== MutationObserver: compares the observed tree with a snapshot, only while an observer exists =====
 local live, pending = {}, false
 local function copy(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
 local function shot(n, op, snap)
@@ -294,8 +294,8 @@ p.clearResourceTimings = p.setResourceTimingBufferSize = function(){};
 return {performance: p}
 ]==])
 
--- ===== erros e imagem =====
--- AudioContext so com o que toca notas; quem faz o som e o hospedeiro (__tone e __audible, de sound.lua)
+-- ===== errors and image =====
+-- AudioContext only with what plays notes; the host makes the sound (__tone and __audible, from sound.lua)
 lazy({"AudioContext", "webkitAudioContext"}, [==[
 var born = Date.now();
 class AudioContext {
@@ -336,7 +336,7 @@ Image.prototype = g.__protos.HTMLImageElement;
 return {DOMException: DOMException, Image: Image, reportError: function(e){ console.error(e) }}
 ]==])
 
--- ===== fluxos =====
+-- ===== streams =====
 lazy({"ReadableStream", "WritableStream", "TransformStream", "TextDecoderStream", "TextEncoderStream"}, [==[
 function done(){ return {value: undefined, done: true} }
 class Reader {
@@ -449,9 +449,9 @@ do
   for k, f in pairs(R.bytes) do hidden(b, k, FN(function(_, v) return f(v) end, k, 1)) end
   hidden(global, "__bytes", b)
 end
--- ===== dados: Blob, File, FileReader, FormData, Response, fetch =====
+-- ===== data: Blob, File, FileReader, FormData, Response, fetch =====
 lazy({"Blob", "File", "FileReader", "FormData", "Response", "fetch"}, [==[
-// Blob e Response guardam bytes (UTF-8) numa string
+// Blob and Response keep bytes (UTF-8) in a string
 var http = g.__http, resolve = g.__resolve, raw = g.__bytes.raw, utf8 = g.__bytes.utf8, text = g.__bytes.text, pour = g.__bytes.pour;
 function bytes(p){
   if (p instanceof Blob) return p.b;
@@ -490,7 +490,7 @@ class FormData {
       l.push([name, String(e.value)]) })
   }
   append(k, v, n){ this.l.push([String(k), value(v, n)]) }
-  // como o corpo vai pela rede (fetch e XHR): multipart
+  // how the body goes over the network (fetch and XHR): multipart
   __encode(){
     var b = "----nexus" + Math.random().toString(36).slice(2);
     var q = function(s){ return s.replace(/"/g, "%22").replace(/\r/g, "%0D").replace(/\n/g, "%0A") };
@@ -570,7 +570,7 @@ function fetch(input, init){
 return {Blob: Blob, File: File, FileReader: FileReader, FormData: FormData, Response: Response, fetch: fetch}
 ]==])
 
--- ===== eventos antigos =====
+-- ===== legacy events =====
 local init = [==[
 (function(g){
 var E = g.__protos.Event;
@@ -590,7 +590,7 @@ g.__protos.Element.attachShadow = function(o){
 var X = g.XMLHttpRequest;
 ["UNSENT","OPENED","HEADERS_RECEIVED","LOADING","DONE"].forEach(function(k, i){ X[k] = X.prototype[k] = i });
 g.PerformanceObserver.supportedEntryTypes = [];
-// percurso da arvore
+// tree traversal
 var NodeFilter = g.NodeFilter = {FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 4294967295, SHOW_ELEMENT: 1, SHOW_TEXT: 4, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_FRAGMENT: 1024};
 function walker(root, show, filter){
   function test(n){
@@ -639,7 +639,7 @@ g.__protos.Document.createNodeIterator = function(root, show, filter){
   return {root: root, get referenceNode(){ return ref }, detach: function(){},
     nextNode: function(){ var n = ahead ? ref : x.after(ref, false); ahead = false; while (n) { ref = n; if (x.test(n) === 1) return n; n = x.after(n, false) } return null },
     previousNode: function(){ var n = ahead ? x.before(ref) : ref; ahead = true; while (n) { ref = n; if (x.test(n) === 1) return n; n = x.before(n) } return null }} };
-// observadores de tela: olham quando a pagina e refeita ou rola (D.view)
+// screen observers: they look when the page is laid out again or scrolls (D.view)
 var live = [];
 function observer(measure, entry){
   return function(cb, options){

@@ -1,169 +1,177 @@
-# Nexus-CraftOS
+# Nexus
 
-Navegador de internet para computadores do CC: Tweaked (CraftOS), com motor próprio de HTML e CSS em Lua. Mostra páginas com cores, colunas, títulos grandes e fotos (JPEG, PNG e SVG), no computador e nos monitores ligados a ele.
+**English** · [Português](README.pt.md)
 
-## Instalar
+Nexus is a web browser for computers in [CC: Tweaked](https://tweaked.cc), the Minecraft computer mod. It is written in Lua and runs on the in-game computer.
 
-No computador do jogo:
+It is portable: you install it on a computer and use it. There is also a server mod, the relay. **The relay is optional**, and so is a graphics card for it.
+
+## What you can do
+
+- Open real websites, with colours, columns, big titles and pictures (JPEG, PNG, SVG, WebP).
+- Read them on the computer and on monitors at the same time. Each screen gets its own drawing.
+- Fill in forms and log in to sites.
+- Run pages that use JavaScript (not all of them work).
+- Open files from the computer and from floppy disks.
+- Visit sites that other computers host in the game.
+- Share a folder between computers ([NexusNet](nexusnet/README.md)).
+- Run JavaScript programs, much like Node ([guide](docs/node.md)).
+- With the relay: watch videos with sound, play Doom, chat with [Zap](apps/zap/README.md).
+
+## Install
+
+You need:
+
+- an **Advanced Computer** (the gold one), for colours and mouse;
+- the HTTP API turned on in the server settings.
+
+Type this on the in-game computer:
 
 ```
 wget run https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/install.lua
 ```
 
-Depois digite `nexus`, ou `nexus neotrip.ai`. Quando sai versão nova, a página inicial mostra o botão "Atualizar"; rodar o instalador de novo também atualiza. Precisa de computador avançado para ter cores.
+The installer asks up to two things:
 
-A instalação grava o navegador (cerca de 350 KB; o disco padrão de um computador tem 1 MB). O que só alguns usam é baixado na primeira vez, com aviso na tela:
+1. **Language**: English or Portuguese.
+2. **Where to install**: this computer, or a disk in a drive. It only asks when a drive with a disk is connected.
 
-| parte | quando baixa | tamanho gravado |
+A standard floppy is too small. If you install on a bigger disk, keep the disk in the drive.
+
+To answer in the command itself, add `--lang en` or `--lang pt`, and `--to computer` or `--to disk`. With any of these, the installer asks nothing.
+
+### Space
+
+A computer usually has 1 MB. Nexus takes about 360 KB. The rest is downloaded the first time you use it:
+
+| Part | Downloaded when | Size (about) |
 |---|---|---|
-| JavaScript | primeira página com scripts | cerca de 360 KB |
-| Node | `node` ou `zap` | cerca de 90 KB, mais o JavaScript |
-| Zap | `zap` | cerca de 30 KB |
-| WebP | primeira imagem `.webp` | cerca de 35 KB |
-| player de vídeo | primeiro vídeo ou endereço do YouTube | cerca de 10 KB |
-| placa de vídeo (WebGPU) | página que usa `navigator.gpu` | cerca de 40 KB |
-| Doom | `doom` ou o botão | cerca de 15 KB |
-| explorador de arquivos | botão "Arquivos" | cerca de 8 KB |
-| verificação da rede do jogo | ao aprovar um site da rede | cerca de 3 KB |
+| JavaScript | a page has scripts | 360 KB |
+| Node | you run `node` or `zap` | 95 KB, plus JavaScript |
+| Zap | you run `zap` | 37 KB |
+| Graphics card (WebGPU) | a page uses it | 37 KB |
+| WebP pictures | a page has one | 33 KB |
+| Doom | you open Doom | 13 KB |
+| Video player | you open a video | 11 KB |
+| File explorer | you open "Files" | 10 KB |
+| Game network check | you approve a site in the game network | 3 KB |
+| Portuguese texts | you choose Portuguese | 3 KB |
 
-As partes vêm sempre da versão instalada: o instalador anota em `/nexus/manifest` a soma de cada arquivo publicado. Se a publicada mudou, o Nexus inteiro é atualizado junto. Sem rede ou sem espaço, nada fica pela metade e a tela diz o que faltou. A atualização mantém as partes que já estão no computador (quem tinha tudo continua com tudo) e apaga o que saiu do projeto, só entre os arquivos que o próprio Nexus instalou.
+If there is no network or no space, the screen says so and nothing is left half installed.
 
-## Usar
+### Update
 
-| Ação | Como |
+When a new version is out, the home page shows an **Update** button. Running the install command again also updates. The parts you already have stay.
+
+## First steps
+
+1. Type `nexus` and press Enter. The home page opens.
+2. Click **Search or open a site** (or just start typing), write an address or some words, press Enter.
+3. Click links to follow them. Scroll with the mouse wheel.
+4. Put an Advanced Monitor next to the computer if you want a bigger screen. Touch it to click.
+5. Press **Ctrl+T** to quit.
+
+You can also go straight to a site: `nexus tweaked.cc`.
+
+The link **Idioma/Language** at the bottom of the home page changes the language.
+
+## Keys
+
+| To do this | Press |
 |---|---|
-| Abrir site ou buscar | toque na barra de cima, escreva e aperte Enter (o endereço vem selecionado; setas para editar) |
-| Voltar, avançar, recarregar | `<` `>` `R` |
-| Rolar | roda do mouse, setas, Page Up/Down, `^` `v` |
-| Buscar vídeo | `yt nome do vídeo` |
-| Abrir o player | botão "Player de vídeo" ou `play endereço` / `play busca` |
-| Arquivos do computador e disquetes | botão "Arquivos" (só leitura) |
-| Mensagens entre jogadores | no computador que serve: `zap`; nos outros, o botão "Zap" da página inicial |
-| Escrever num campo | toque nele e digite no teclado do computador; Tab e Shift+Tab trocam de campo, Ctrl+U limpa, Enter envia |
-| Sair | Ctrl+T |
+| Write an address or search | click the top bar, or just type |
+| Go back / forward | `<` `>` on the bar, Backspace or Left / Right |
+| Reload | `R` on the bar, or F5 |
+| Scroll | mouse wheel, Up / Down, Page Up / Down, Home / End |
+| Zoom | Ctrl with `+`, `-` or `0`, or `-` `+` at the bottom of the screen |
+| Next / previous field | Tab / Shift+Tab |
+| Clear a field | Ctrl+U |
+| Send a form | Enter |
+| Quit | Ctrl+T |
 
-Com monitor avançado, o site aparece nele e no computador, cada um com o seu desenho. Monitores podem ser ligados ou retirados com o navegador aberto.
+In the video player: Space pauses, Left / Right jump 10 seconds, Up / Down change the volume, Backspace leaves.
 
-JavaScript básico: scripts simples funcionam; sites que dependem de módulos ou de frameworks grandes ainda aparecem incompletos.
-Formulários são enviados por GET ou POST. Não envia arquivos.
+## Things to type in the address bar
 
-### Login e dados dos sites
+| Type | Result |
+|---|---|
+| `tweaked.cc` | opens the site |
+| any words | searches on DuckDuckGo |
+| `yt cats` | searches YouTube (needs the relay) |
+| `play cats` or `play <address>` | opens the video player (needs the relay) |
+| `nexusnet` | shared folder page |
+| `local/dados` | what sites saved on this computer |
+| `local/rede` | `.local` sites that are online in the game |
+| `name.local`, `pc3:8080` | a site hosted by another computer |
+| `home` | home page |
 
-O login comum funciona: cookies, `localStorage`, redirecionamentos e a proteção CSRF dos sites. O que o site marca com validade (o "lembrar de mim") e o `localStorage` ficam no arquivo `/.nexus-dados` e valem depois de fechar; cookies de sessão somem ao sair.
+## With and without the relay
 
-**Quem usa este computador consegue ler esse arquivo** (e quem tiver acesso ao mundo do jogo também). Ele não é cifrado. Em computador compartilhado, não marque "lembrar" e apague os dados depois de usar.
+| Without the relay | The relay adds |
+|---|---|
+| Websites, pictures, forms, logins, JavaScript | Video with sound: YouTube, videos on sites, video files on your disk |
+| Monitors | Doom (the server owner turns it on) |
+| Files: pages, text, pictures, `.dfpwm`, `.bimg`, `.nfp` | A public internet address for a program on your computer (off by default) |
+| Sites between computers, `.local` names, NexusNet, Node | 3D graphics (WebGPU), if it also has a graphics card |
 
-O que um site `.local` guarda vale para o nome junto com o computador dono: se o nome passar para outro computador, ele começa do zero.
+Some things work only when the relay is installed **as a mod** on the game server:
 
-Para ver e apagar por site, digite `local/dados` na barra de endereço. No disco há teto: 16 KB de `localStorage` por origem e 48 KB no total.
+- `.local` names that nobody else can fake;
+- knowing which player is at a computer, and verified connections;
+- [Zap](apps/zap/README.md), the messenger (it uses that to know who you are);
+- saved Doom games.
 
-## Vídeo com som
+## For server owners
 
-O CraftOS não decodifica vídeo, então o `nexus-relay.jar` converte antes. Sem ele o Nexus continua funcionando: um vídeo do YouTube mostra a capa e o título.
+1. Download `nexus-relay.jar` from the [releases page](https://github.com/MapreeDev/Nexus-CraftOS/releases/latest).
+2. Put it in the `mods` folder of a NeoForge 1.21.1 server with CC: Tweaked.
+3. Restart the server.
 
-Baixe o jar na [página de releases](https://github.com/MapreeDev/Nexus-CraftOS/releases/latest) e use de um dos dois jeitos:
+Players install nothing extra. The relay can also run outside the game. Options, Doom, public addresses, the graphics card and security are in [relay/README.md](relay/README.md).
 
-- **No servidor** (NeoForge 1.21.1 com CC: Tweaked): coloque o jar na pasta `mods` e reinicie. Nada de `set` nem de regra HTTP; quem joga não precisa do mod.
-- **Fora do jogo** (Java 21): `java -Xmx320m -jar nexus-relay.jar [porta] [endereço]` (padrão: 8791 em 127.0.0.1) e, no computador, `set nexus.tv http://endereco-do-servico:8791`. O serviço não tem senha: deixe-o numa rede interna e libere só ele no `computercraft-server.toml`, antes da regra `$private`.
+## Videos and sound
 
-Para ter som, encoste um speaker no computador. O YouTube pode recusar vídeos; os filmes livres da página inicial não dependem dele. Detalhes, medições e licenças em [`relay/README.md`](relay/README.md).
+Put a speaker next to the computer to hear them. On a page with a video, Nexus shows a button to play it. A video file opened in **Files** can be up to 8 MB.
 
-Em outros sites, o player da página vira um botão "Tocar vídeo" (`<video>`, `og:video`, JSON-LD, MP4/WebM/HLS direto e player em iframe): o relay baixa e converte. No player: espaço pausa, setas voltam/avançam 10 s e mudam o volume (ou `-` `+` no alto), Backspace volta à página. Não toca vídeo com DRM, ao vivo, atrás de login ou captcha, nem player que monta o vídeo por script dentro de outra página.
+## Your saved data
 
-Em "Arquivos" abrem páginas `.html`, texto, imagens, `.dfpwm` (no speaker), `.bimg` e `.nfp`, direto do disco. MP4 do disco não toca.
+Nexus keeps logins that you asked to "remember" in the file `/.nexus-dados`.
 
-## Servidor acessível de fora
+**Anyone who can use this computer, or has access to the world files, can read it.** It is not encrypted. On a shared computer, do not tick "remember me", and delete the data when you finish (`local/dados`).
 
-Um computador pode publicar um servidor HTTP na internet pelo `nexus-relay.jar` e pelo `cloudflared` instalado no servidor do jogo. Vem **desligado**: o dono liga com `tunnel.enabled=true` em `config/nexus-relay.properties` e desliga apagando a linha. Qualquer pessoa com o endereço acessa, sem senha. Configuração, limites e riscos em [`relay/README.md`](relay/README.md#túnel-servidor-do-jogo-aberto-para-fora).
+## Game network: what is verified
 
-## Doom
+Computers talk through modems (rednet). Anyone with a modem can listen, and can pretend to be another computer. So a site on another computer is marked as **not verified**.
 
-`doom` abre o Doom clássico no monitor avançado e no computador, se o dono do servidor ligar (segundo jar, `nexus-doom.jar`, e um WAD, como o Freedoom). Setas andam, Ctrl ou F atira, Backspace abre o menu, Q segurado sai. Instalação e teclas em [`relay/README.md`](relay/README.md#doom).
+With the relay as a mod, Nexus can check it. When a site asks to sign you in and you approve, later pages from it are marked as **verified**: they really come from that computer, and nobody changed them on the way.
 
-## Jogadores
+It does **not** hide anything: others can still read the traffic. The page you saw before approving was not checked, so reload it. The check lasts until you close the browser.
 
-Com o jar como mod no servidor, um programa pode saber quem está online, quem está perto e quem está com a tela daquele computador aberta (só nome e uuid, somente leitura). Vem ligado; `players.enabled=false` desliga. Detalhes em [`relay/README.md`](relay/README.md#jogadores-só-no-mod).
+## Problems and fixes
 
-## Rede do jogo: o que é verificado
+| Problem | What to do |
+|---|---|
+| `wget` fails | Ask the server owner if the HTTP API is on. |
+| "Not enough space" | Delete files you do not need, or install on a bigger disk. |
+| No colours, clicks do nothing | Use an Advanced Computer and Advanced Monitor. |
+| A video shows only a picture and a title | The server has no relay. |
+| Video without sound | Put a speaker next to the computer. |
+| A page looks empty or broken | It may need more JavaScript than Nexus can run. Try `set nexus.js false` before `nexus`. |
+| The bar says the JavaScript is too big | The page's scripts are over the limit (400 KB each, 1 MB in total). |
+| Doom or a public address says it is off | The server owner has to turn it on. |
+| Nexus is on a disk and does not start | Put the disk back in the drive. |
 
-No rednet, o número de quem envia é declarado por quem envia, e qualquer computador com modem escuta e injeta mensagens. Por isso, por padrão, **nada que vem de um `pcN` é garantido**, e a barra mostra `[não verificado]`.
+To turn JavaScript on again: `set nexus.js true`.
 
-Com o `nexus-relay` como mod no servidor do jogo, o navegador passa a verificar a conexão quando você aprova um site da rede ("Entrar em pc1 como ...?"). Ele sorteia uma chave, que vai até o computador `pc1` dentro do desafio de um [bilhete de identidade](relay/README.md#bilhete-de-identidade): quem a entrega é o servidor do jogo, e ela nunca passa pelo rednet. Dali em diante cada pedido, resposta e quadro de WebSocket leva um contador e um HMAC-SHA256, e a barra mostra `[verificado]` nas páginas abertas depois.
+## Honest limits
 
-O que fica garantido numa conexão verificada:
+- The screen has **16 colours** at a time, and everything is drawn with text characters. Pictures and pages look rough.
+- **Some sites do not open** or look incomplete: very large pages, sites built on heavy JavaScript, and sites that block unknown browsers.
+- **No DRM.** Protected videos do not play. Videos behind a login or captcha do not play either. Nexus does not get around any block.
+- YouTube may refuse to give a video.
+- Forms do not upload files.
+- A computer in the game is slow. Heavy pages take a while.
 
-- o outro lado é mesmo o computador do endereço (só ele pode ler o bilhete);
-- o servidor sabe quem estava na tela do seu computador quando você aprovou (`req.socket.player` no Node);
-- mensagem alterada, forjada ou repetida é descartada.
+## For programmers
 
-O que **não** fica:
-
-- **Sigilo**: tudo segue em claro; quem escuta lê.
-- O que veio antes da aprovação, inclusive a própria página que pediu. Um computador no meio, naquele momento, pode entregar uma página falsa, que pede um bilhete (com o mesmo aviso) e o usa em nome dele. Recarregue depois de aprovar e confira o `[verificado]`.
-- Disponibilidade: um intruso pode descartar mensagens ou derrubar a verificação. A conexão cai, e o que vier depois aparece como `[não verificado]`.
-- O servidor continua aceitando quem não se verifica (sem o mod, ou antes de aprovar), sem `req.socket.player`. Um programa que dependa da identidade tem de exigir esse campo.
-- A chave vale até o navegador fechar: quem usar o computador com ele aberto fala por você. Qualquer programa nos dois computadores consegue lê-la, e o dono do servidor do jogo também.
-- Só o navegador verifica; scripts de `node` como clientes e o NexusNet seguem como antes.
-
-Sem o mod em um dos lados, tudo funciona como antes, sempre como não verificado. Custo medido no Cobalt: 0,4 ms por mensagem pequena, 9 ms por pedaço de 8 KB.
-
-## Pasta compartilhada
-
-O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os computadores da base, por modem, e se atualiza sozinho. Abra pelo botão **NexusNet** da página inicial: um PC vira o LAB e os outros o encontram.
-
-## Nomes na rede do jogo (nome.local)
-
-Um computador que hospeda um site pode ter um nome: `http://zap.local`, `ws://zap.local` ou só `zap.local` na barra. A porta registrada vale quando o endereço não traz porta. A barra, a origem (cookies, localStorage, CORS) e o cabeçalho `Host` mostram o nome. A página `local/rede` lista os sites `.local` no ar.
-
-```js
-server.listen({ port: 80, name: 'zap' })              // falha com EEXIST se o nome for de outro
-const { dns } = require('craftos')
-await dns.register('zap', 80)                          // 'zap.local'
-await dns.lookup('zap')                                // { name: 'zap.local', id: 4, port: 80, host: 'pc4' }
-await dns.list()                                       // os mesmos campos, com up (no ar)
-await dns.unregister('zap')                            // solta o nome
-require('dns').lookup('zap.local', (e, address) => {}) // 'pc4'; também resolve4 e dns.promises
-```
-
-Nome: `a-z`, `0-9` e `-`, até 32, sem diferenciar maiúsculas; `pcN` e `localhost` são reservados.
-
-- **Com o `nexus-relay` como mod**: um registro só, no servidor do jogo. O número do computador vem do jogo, então ninguém registra em nome de outro. O nome é de quem registrou primeiro; fechar o programa ou desligar o computador só o marca fora do ar. Ele é solto com `unregister`, ou depois de 30 dias fora do ar. Até 8 nomes por computador e 512 no servidor.
-- **Sem o mod**: cada consulta pergunta na rede (rednet) e quem hospeda responde; o nome só existe enquanto o programa roda. **Nesse modo o nome pode ser forjado**: qualquer computador pode responder por ele. Se dois respondem, vale o que este computador já conhecia e o usuário é avisado; se só o impostor responde, é ele que abre (com aviso de troca, se o nome já era conhecido).
-
-Nos dois modos o rednet não é cifrado. Os dados guardados pela página (cookies, localStorage) são do nome: quem passar a ser o dono do nome os recebe.
-
-## Node
-
-`node arquivo.js [args]`, `node -e "código"` ou só `node` (REPL; `.exit` sai, Ctrl+T encerra) rodam JavaScript no computador, sem DOM. O motor é o mesmo do navegador.
-
-- `req.socket.player` (`{uuid, name}`) num servidor, quando a conexão foi [verificada](#rede-do-jogo-o-que-é-verificado); senão `undefined`.
-- `require` e `import`, `node_modules` e `package.json` (só `main` e `type`), módulos `events`, `path`, `fs`, `util`, `assert`, `url`, `querystring`, `os`, `timers`, `process`, `buffer`, `http`/`https` e `fetch`.
-- O CC: Tweaked não escuta TCP. `server.listen(8080)` atende pela rede do jogo (modem com ou sem fio): o endereço é `http://pcN:8080/`, com N = id do computador, e o navegador Nexus abre esse endereço. `localhost` funciona sem modem. Corpo de até 256 KB.
-- WebSocket: `WebSocket` global (no Node e nas páginas) e `require('ws')` com `new WebSocketServer({server})` ou `{port}`. Em `ws://pcN:porta` vai pela rede do jogo, em ordem, com reenvio, ping e queda detectada; na internet usa o `http.websocket` do CraftOS. Mensagem de até 256 KB; um servidor aceita até 16 conexões de cada computador e 64 no total.
-- Hardware: `require('craftos')` é uma ponte para todas as APIs Lua do computador (`peripheral`, `redstone`, `term`, `turtle`, `rednet`, `gps`, `os`, `settings`, `textutils`, `window`, `http`, `shell` e as demais). O que o computador não tem fica `undefined`.
-  - Valores: `nil` é `undefined`; sequência é Array (tabela vazia vira `[]`); outra tabela é objeto; `Buffer` vira string de bytes; vários retornos viram Array; erro Lua vira `Error`; `false, "motivo"` devolve `false` e o motivo fica em `craftos.lastError`.
-  - Devolvem Promise: `turtle.*`, `commands.*`, `peripheral.call`, os métodos de periféricos (menos monitores, que são síncronos), `sleep`, `read`, `os.sleep`, `os.run`, `os.pullEvent`, `shell.run`, `gps.locate`, `rednet.receive`, `rednet.lookup`, `http.get/post` e as escritas lentas de `textutils`. O resto é síncrono.
-  - `peripheral.find(tipo)` devolve o primeiro ou `undefined`; `findAll(tipo)` devolve Array. `craftos.speaker`, `monitor`, `printer`, `drive` e `modem` são atalhos.
-  - Eventos do jogo: `craftos.on('redstone', f)`, `on('monitor_touch', f)`, `await craftos.once('modem_message')` (devolve os argumentos em Array). Ter ouvinte mantém o programa vivo.
-- Jogadores (só com o `nexus-relay` como mod no servidor): `const {players} = require('craftos')`; `await players.list()`, `players.using()` (quem está com a tela deste computador aberta), `players.near(8)` (até 32 blocos, com distância) e `players.on('join'|'leave'|'using', p => …)`. Sem o mod, o erro tem `code` `ENOPLAYERS`.
-- Público (fora do jogo): `server.listen(3000, {public: true}, () => console.log(server.publicUrl))` pede um endereço ao túnel (`nexus/tunnel.lua`, com o `nexus-relay`). Sem `public: true` o servidor só existe na rede do jogo. Falha do túnel vira o evento `error` com `code` `ETUNNEL`. WebSocket pelo endereço público ainda não existe: responde 426.
-- Fora: `net`/`tls`, `child_process`, `cluster`, streams completos, `npm install`, WebAssembly, `import ... with {}`.
-
-## Desenvolver
-
-- `src/`: cópia exata do que vai para o computador. `nexus.lua` abre `nexus/web.lua`; o motor fica em `nexus/engine/`.
-- `test/run.sh`: testes no PC com LuaJIT, usando um simulador do CraftOS.
-- `relay/`: o `nexus-relay.jar` em Java 21. `relay/test.sh` compila e testa. Uma tag `v*` faz o CI publicar a release com o jar.
-- `luajit test/shots.lua neotrip.ai 79 38 20`: fotografa a página em `test/out/`.
-- Arquivo novo em `src/` precisa entrar em `src/files.txt`, de onde o `install.lua` tira a lista (o teste avisa).
-
-## Publicar uma versão
-
-A página inicial compara o número de `src/nexus/version.lua` publicado no `main` com o instalado; se for maior, mostra o botão "Atualizar".
-
-1. Suba o número em `src/nexus/version.lua` (o arquivo é só `return N`).
-2. Gere a lista: `cd src && find . -type f ! -name files.txt | sed 's|^\./||' | LC_ALL=C sort > files.txt`
-3. Rode `test/run.sh`.
-4. Faça o commit e o push.
-
-O GitHub pode levar alguns minutos para servir os arquivos novos.
+See [CONTRIBUTING.md](CONTRIBUTING.md). The relay jar is distributed under GPL-3.0-or-later ([relay/LICENSE](relay/LICENSE)).

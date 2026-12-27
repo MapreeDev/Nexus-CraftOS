@@ -35,6 +35,7 @@ local cases = {
   {"Iterator", "function*g(){yield 1;yield 2;yield 3};t([1,2].values().map(x=>x*2).toArray().join()==='2,4'&&g().filter(x=>x>1).take(1).toArray().join()==='2'&&g().drop(1).flatMap(x=>[x,x]).toArray().join()==='2,2,3,3'&&g().some(x=>x===2)&&g().every(x=>x>0)&&g().find(x=>x>1)===2&&g().reduce((a,b)=>a+b)===6&&Iterator.from([4]).toArray()[0]===4&&new Set([1]).values().map(x=>x+1).toArray()[0]===2&&(()=>{let s=0;g().forEach(x=>s+=x);return s===6})()&&g() instanceof Iterator)"},
   {"eval", "window.zz=1;const i=eval;t(eval('1+2')===3&&i('var yy=zz+1; yy')===2&&window.yy===2&&eval('({a:1})').a===1&&eval(5)===5&&eval('if(1){}')===undefined&&(()=>{try{eval('(')}catch(e){return e instanceof SyntaxError}})())"},
   {"sob demanda nao adianta microtarefas", "let o='';Promise.resolve().then(()=>o+='m');new Blob([]);o+='s';setTimeout(()=>t(o==='sm'),0)"},
+  {"selectors in long lists", "const u=document.createElement('ul');u.innerHTML='<li class=a>1</li>x<li>2</li><li class=a><b></b><i></i></li><li>4</li>';document.body.append(u);const q=s=>[...u.querySelectorAll(s)].map(e=>e.tagName+[...u.querySelectorAll('li')].indexOf(e.closest('li'))).join();const got=[q('li:nth-child(2)'),q('li.a ~ li'),q('li.a + li'),q('b + i'),q('li:last-child'),q('li.a b, li:first-child')].join(';');u.remove();t(got==='LI1;LI1,LI2,LI3;LI1,LI3;I2;LI3;LI0,B2')"},
   {"open navega", "setTimeout(()=>open('/nova'),2000);t(true)"},
 }
 local html, got = {"<body><p>x</p>"}, {}

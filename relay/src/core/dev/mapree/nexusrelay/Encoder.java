@@ -3,7 +3,7 @@ package dev.mapree.nexusrelay;
 import java.util.*;
 
 /**
- * Port of encode() from video/server.py. A frame is RGB at (w*2) x (h*3) dots;
+ * A frame is RGB at (w*2) x (h*3) dots;
  * each 2x3 dot cell becomes a block character with foreground and background.
  */
 final class Encoder {

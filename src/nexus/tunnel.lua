@@ -1,7 +1,6 @@
 -- tunnel: publishes an HTTP server of this computer at an outside address, through the nexus-relay
 --   local t, err = open{port = 3000, onRequest = function(req, reply) end}; t.url, t.run(), t.close()
 --   req = {method, path, headers, body}; reply{status, headers, body}, once per request
-local PADRAO = "http://craft-tv:8791"
 local count = 0
 local i18n = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))((NEXUS_DIR or "/nexus"))
 
@@ -33,14 +32,12 @@ local function web(base)
     end,
   }
 end
--- as in tv.lua: the mod; else nexus.tv; else the default address, if it answers
+-- as in tv.lua: the mod; else nexus.tv; else nothing
 -- name: the channel ("tunnel" or "doom"); api: the mod's global nexus_NAME, if any
 local function find(name, api)
   if api then return mod(api, "nexus_" .. name .. "_response") end
   local url = settings.get("nexus.tv")
   if url then return web(url) end
-  local r = http.get({url = PADRAO .. "/ok", timeout = 3})
-  if r then r.close() return web(PADRAO) end
 end
 -- the relay writes UTF-8; the game shows Latin-1
 local function latin(s)

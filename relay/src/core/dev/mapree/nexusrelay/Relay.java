@@ -10,7 +10,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.regex.Pattern;
 
-/** The same requests as video/server.py, over HTTP or the mod pipe. */
+/** The requests of the relay, over HTTP or the mod pipe. */
 public final class Relay {
     private static final int MAX_SESSIONS = 4, IDLE_SECONDS = 60;
     private static final Pattern CHUNK = Pattern.compile("/(c|close)/([0-9a-f]{12})(?:/(\\d{1,6}))?");

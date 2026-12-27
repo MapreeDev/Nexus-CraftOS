@@ -1,4 +1,4 @@
--- Intl para pt e en, carregado no primeiro uso (init.lua). Strings em Latin-1
+-- Intl for pt and en, loaded on first use (init.lua). Strings in Latin-1
 return function(R)
 local floor, format, abs, byte, char, sub = math.floor, string.format, math.abs, string.byte, string.char, string.sub
 local G, TOS, TN, NULL, fn, hidden, unpack = R.G, R.TOS, R.TN, R.NULL, R.FN, R.hidden, table.unpack or unpack
@@ -26,7 +26,7 @@ local function canon(tag)
   return lang:lower() .. rest:gsub("_", "-"):gsub("%-(%a%a)%f[^%a]", function(r) return "-" .. r:upper() end)
 end
 local function supports(tag) return tag:find("^[pe][tn]%f[^%a]") ~= nil end
--- "en-US" ou "pt-BR", e se e ingles
+-- "en-US" or "pt-BR", and whether it is English
 local function resolve(l)
   local t = tags(l)
   local nav = rawget(R.global, "navigator")
@@ -41,7 +41,7 @@ end
 local Intl = R.OBJ()
 hidden(Intl, R.symToStringTag, "Intl")
 hidden(Intl, "getCanonicalLocales", fn(function(_, l) local t = tags(l) for i = 1, #t do t[i] = canon(t[i]) end return list(t) end, "getCanonicalLocales", 1))
--- construtor com ou sem new; make(o, locale, en, opcoes) pendura os metodos no objeto
+-- constructor with or without new; make(o, locale, en, opcoes) attaches the methods to the object
 local function service(name, make)
   local proto = R.OBJ()
   local ctor
@@ -70,8 +70,8 @@ local function formatter(o, parts, resolved, extra)
   methods(o, t)
 end
 
----------------------------------------------------------------- numeros
--- digitos decimais mais curtos que voltam ao mesmo numero, e a posicao do ponto
+---------------------------------------------------------------- numbers
+-- shortest decimal digits that read back as the same number, and the position of the point
 local function digits(v)
   if v == 0 then return "0", 1 end
   local s
@@ -79,7 +79,7 @@ local function digits(v)
   local a, b, e = s:match("^(%d)%.(%d+)e([-+]%d+)$")
   return (a .. b):gsub("0+$", ""), tonumber(e) + 1
 end
--- arredonda (meio para cima, como o ICU) para n digitos significativos
+-- rounds (half up, as ICU does) to n significant digits
 local function round(d, point, n)
   if n >= #d then return d, point end
   if n < 0 then return "0", 1 end
@@ -128,7 +128,7 @@ local function numberParts(en, o)
     if x == x and x ~= math.huge then
       if big then local s = big:gsub("%-", "") d, point = s, #s else d, point = digits(x) end
       if compact then
-        -- duas casas significativas abaixo de 100 na escala; o arredondamento pode subir de escala
+        -- two significant digits below 100 on the scale; rounding can move the scale up
         while point - 3 * level > 3 and level < 4 do level = level + 1 end
         d, point = round(d, point, math.max(point - 3 * level, 2))
         if point - 3 * level > 3 and level < 4 then level = level + 1 end
@@ -181,7 +181,7 @@ service("NumberFormat", function(this, _, en, o)
   formatter(this, parts, resolved)
 end)
 
----------------------------------------------------------------- datas
+---------------------------------------------------------------- dates
 local MONTHS = {en = words("January|February|March|April|May|June|July|August|September|October|November|December"),
   pt = words("janeiro|fevereiro|mar\231o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro")}
 local DAYS = {en = words("Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday"),
@@ -190,7 +190,7 @@ local STYLES = {full = {weekday = "long", year = "numeric", month = "long", day 
   medium = {year = "numeric", month = "short", day = "numeric"}}
 local TSTYLES = {full = {timeZoneName = "long"}, long = {timeZoneName = "short"}, medium = {}, short = {}}
 local DATE_KEYS, TIME_KEYS = {"weekday", "year", "month", "day"}, {"hour", "minute", "second"}
--- deslocamento em minutos (sem horario de verao: UTC, Brasilia, +hh:mm; o resto e o local)
+-- offset in minutes (no daylight saving: UTC, Brasilia, +hh:mm; the rest is local)
 local function zone(name)
   if not name then
     local m = R.tz
@@ -228,7 +228,7 @@ local function dateParts(en, o, need)
       f.timeZoneName = TSTYLES[ts].timeZoneName
     end
   else
-    -- need: o que toLocaleDateString/TimeString completam quando as opcoes nao dizem
+    -- need: what toLocaleDateString/TimeString fill in when the options say nothing
     local date = f.weekday or f.year or f.month or f.day
     local time = f.hour or f.minute or f.second
     if need == "date" and not date or need == "any" and not date and not time or need == "all" and not date and not time then f.year, f.month, f.day = "numeric", "numeric", "numeric" end
@@ -305,7 +305,7 @@ service("DateTimeFormat", function(this, _, en, o)
     formatRange = function(_, a, b) local x, y = join(parts(a)), join(parts(b)) return x == y and x or x .. " - " .. y end})
 end)
 
----------------------------------------------------------------- plural, tempo relativo, listas
+---------------------------------------------------------------- plural, relative time, lists
 local function plural(en, v, ordinal)
   local n = abs(v)
   if ordinal then
@@ -335,7 +335,7 @@ quarter|quarters|qtr.|qtrs.|trimestre|trimestres|trim.|trim.
 year|years|yr.|yr.|ano|anos|ano|anos]]):gsub("\\(%d%d%d)", function(c) return char(tonumber(c)) end):gmatch("[^\n]+") do
   local w = words(line) REL[w[1]] = w
 end
--- numeric: "auto": as palavras para -1, 0 e 1 (e -2/2 dias em portugues)
+-- numeric: "auto": the words for -1, 0 and 1 (and for -2/2 days in Portuguese)
 local function auto(en, unit, n)
   if unit == "second" then return n == 0 and (en and "now" or "agora") or nil end
   if unit == "minute" or unit == "hour" then
@@ -402,7 +402,7 @@ service("ListFormat", function(this, locale, en, o)
         local sep = mid
         if i == #t then
           sep = last
-          -- o ingles usa a virgula antes do "e" quando sao tres ou mais
+          -- English uses a comma before "and" when there are three or more
           if en and #t > 2 and kind ~= "unit" and style ~= "narrow" or en and #t > 2 and kind == "disjunction" then sep = "," .. last end
           if en and kind == "unit" and #t == 2 and style ~= "narrow" then sep = ", " end
           if not en and kind == "unit" and style == "narrow" then sep = " " end
@@ -416,8 +416,8 @@ service("ListFormat", function(this, locale, en, o)
   formatter(this, parts, {"locale", locale, "type", kind, "style", style})
 end)
 
----------------------------------------------------------------- ordem de texto
--- peso primario: pontuacao < digitos < letras (sem acento nem caixa), como o ICU
+---------------------------------------------------------------- collation
+-- primary weight: punctuation < digits < letters (no accents or case), as ICU does
 local PRIMARY, ACCENT, UPPER = {}, {}, {}
 do
   local order = " \t\n\160_-,;:!\161?\191.\183'\"\171\187()[]{}\167\182@*/\\&#%`\180^\175\168\184\176+\177\247\215<=>\172|\166~\164\162$\163\165\128"
@@ -425,7 +425,7 @@ do
   local w = #order + 1
   for i = 48, 57 do PRIMARY[i] = w w = w + 1 end
   for i = 97, 122 do PRIMARY[i] = w w = w + 2 end
-  -- Latin-1 minusculo acentuado: letra base e ordem do acento
+  -- accented lowercase Latin-1: base letter, then the accent's order
   local base = "aaaaaa?ceeeeiiii?nooooo??uuuuy?y"
   local rank = {[224] = 3, [225] = 2, [226] = 4, [227] = 7, [228] = 6, [229] = 5, [231] = 8, [232] = 3, [233] = 2, [234] = 4, [235] = 6, [236] = 3, [237] = 2, [238] = 4, [239] = 6,
     [241] = 7, [242] = 3, [243] = 2, [244] = 4, [245] = 7, [246] = 6, [249] = 3, [250] = 2, [251] = 4, [252] = 6, [253] = 2, [255] = 6}
@@ -488,7 +488,7 @@ do
   end)
 end
 
--- usados por toLocaleString e localeCompare
+-- used by toLocaleString and localeCompare
 local function locnum(v, l, o) local _, en = resolve(l) return join((numberParts(en, o))(v)) end
 local function locdate(t, l, o, need) local _, en = resolve(l) return join((dateParts(en, o, need))(t)) end
 local function loccompare(a, b, l, o)

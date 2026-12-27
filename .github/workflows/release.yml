@@ -11,22 +11,26 @@ jobs:
   jar:
     runs-on: ubuntu-24.04
     permissions:
-      contents: write # criar a release
+      contents: write # create the release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "21"
-      - run: sudo apt-get update && sudo apt-get install -y luajit # a ponta a ponta do túnel
+          java-version: | # the last one is the default; nexus-gpu.jar needs 22 or newer
+            25
+            21
+      - run: sudo apt-get update && sudo apt-get install -y luajit # the end-to-end test of the tunnel
       - run: sh relay/test.sh
-      - name: Gerar o jar da versão e o SHA-256
+      - name: Build the jars of this version and their SHA-256
         run: |
           sh relay/build.sh "${GITHUB_REF_NAME#v}"
           sh relay/doom/build.sh "${GITHUB_REF_NAME#v}"
+          PATH="$JAVA_HOME_25_X64/bin:$PATH" sh relay/gpu/build.sh "${GITHUB_REF_NAME#v}"
+          (cd relay/gpu/build && sha256sum nexus-gpu.jar > nexus-gpu.jar.sha256)
           (cd relay/build && sha256sum nexus-relay.jar > nexus-relay.jar.sha256)
           cd relay/doom/build && sha256sum nexus-doom.jar nexus-doom-sources.jar > nexus-doom.sha256
-      - name: Publicar a release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" relay/build/nexus-relay.jar relay/build/nexus-relay.jar.sha256 relay/doom/build/nexus-doom.jar relay/doom/build/nexus-doom-sources.jar relay/doom/build/nexus-doom.sha256 --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" relay/build/nexus-relay.jar relay/build/nexus-relay.jar.sha256 relay/gpu/build/nexus-gpu.jar relay/gpu/build/nexus-gpu.jar.sha256 relay/doom/build/nexus-doom.jar relay/doom/build/nexus-doom-sources.jar relay/doom/build/nexus-doom.sha256 --verify-tag --generate-notes

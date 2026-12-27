@@ -1,5 +1,4 @@
 -- no Portuguese left in texts or comments outside the pt tables; accented letters and a few unmistakable words.
--- src/nexus/js is not scanned yet.
 local WORDS = {"nao", "voce", "tambem", "entao", "porque", "quando", "uma", "nenhum", "sem", "arquivo", "arquivos", "pasta", "senha", "rede",
   "computador", "servidor", "pagina", "endereco", "mensagem", "tela", "jogo", "para", "pedido", "resposta", "falta", "placa", "botao", "baixar", "agora"}
 -- names and values that code and saved data use, not text
@@ -7,7 +6,7 @@ local ALLOW = {"browser:arquivos", "browser:rede", "local/arquivos", "local/arqu
 local function plain(s, what) return (s:gsub(what:gsub("%p", "%%%0"), "")) end
 local found, files = {}, 0
 for path in io.popen("find src apps nexusnet relay/src install.lua -type f \\( -name '*.lua' -o -name '*.js' -o -name '*.html' -o -name '*.java' \\) | LC_ALL=C sort"):lines() do
-  if not path:find("^src/nexus/js/") and path ~= "src/nexus/lang/pt.lua" then
+  if path ~= "src/nexus/lang/pt.lua" and path ~= "src/nexus/js/intl.lua" then
     local f = assert(io.open(path, "rb"))
     local code = f:read("*a")
     f:close()

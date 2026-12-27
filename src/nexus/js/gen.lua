@@ -1,4 +1,4 @@
--- AST -> fonte Lua. Variaveis viram locais; as vistas por funcoes lazy (ou escopos grandes) vao para tabelas
+-- AST -> Lua source. Variables become locals; those seen by lazy functions (or in large scopes) go into tables
 return function(R)
 local format = string.format
 local INF = math.huge
@@ -37,7 +37,7 @@ local BITS = {["&"] = "BAND", ["|"] = "BOR", ["^"] = "BXOR", ["<<"] = "SHL", [">
 local CMP = {["<"] = "LT", [">"] = "GT", ["<="] = "LE", [">="] = "GE"}
 local MATH1 = {floor = true, ceil = true, abs = true, sqrt = true}
 
--- variaveis let/const sempre numericas (inferencia de ponto fixo por nome)
+-- let/const variables are always numeric (fixed-point inference by name)
 local function infer(fn)
   local cand, bad, uses = {}, {}, {}
   local function names(p)
@@ -110,7 +110,7 @@ local function patNames(p, out)
     if p.rest then patNames(p.rest, out) end
   end
 end
--- nomes "var" do corpo (sem entrar em funcoes)
+-- "var" names in the body (not entering functions)
 local function varNames(s, out)
   if not s then return end
   local t = s.t
@@ -127,11 +127,11 @@ local function varNames(s, out)
   end
 end
 
--- gera um chunk. C: {limit, flat, parser, sites, name, module}; flat: ajudantes pelo ambiente, sem upvalues
+-- generates a chunk. C: {limit, flat, parser, sites, name, module}; flat: helpers come from the environment, no upvalues
 local function generator(C)
   local used, shapes = {}, {}
   local ex, test, stmt, stmts, func, class, bind, lvalue
-  local F, scope -- funcao e escopo atuais
+  local F, scope -- current function and scope
   local boxn, tplsites = 0, 0
 
   local function H(name) used[name] = true return name end
@@ -139,14 +139,14 @@ local function generator(C)
   local function tname() F.tmp = F.tmp + 1 return "t" .. F.tmp end
   local function temp(code) local t = tname() emit("local " .. t .. (code and " = " .. code or "")) return t end
   local function tick() H("TK") emit("TC = TC + 1 if TC > 999 then TC = TK() end") end
-  -- guarda em temporario inserido na posicao "at"
+  -- stores into a temporary inserted at position "at"
   local function hoist(at, code) local t = tname() table.insert(F.out, at, "local " .. t .. " = " .. code) return t end
-  -- envolve em do...end o que usou temporarios desde a marca
+  -- wraps in do...end what used temporaries since the mark
   local function close(mark, tm)
     if F.tmp > tm then table.insert(F.out, mark + 1, "do") emit("end") F.tmp = tm end
   end
 
-  -- atravessando um "with" a variavel depende, em execucao, de o objeto ter o nome
+  -- across a "with", the variable depends at run time on whether the object has the name
   local function lookup(name, s)
     s = s or scope
     while s do
@@ -156,7 +156,7 @@ local function generator(C)
       s = s.parent
     end
   end
-  -- leitura de um identificador; soft: global ausente vale undefined (typeof)
+  -- reads an identifier; soft: a missing global is undefined (typeof)
   local function idRead(name, v, soft)
     if v and v.with then
       local t = temp()
@@ -192,7 +192,7 @@ local function generator(C)
   end
   local function push() scope = {vars = {}, parent = scope} end
   local function pop() scope = scope.parent end
-  -- declara nomes no escopo atual; escopo grande: todos em tabela
+  -- declares names in the current scope; large scope: all of them go in a table
   local function declare(list, const)
     local all = #list > C.limit
     local locals = {}
@@ -220,7 +220,7 @@ local function generator(C)
     end
   end
 
-  -- avalia n expressoes mantendo a ordem dos efeitos
+  -- evaluates n expressions, keeping the order of side effects
   local function ordered(n, gen)
     local codes, types = {}, {}
     for i = 1, n do
@@ -264,14 +264,14 @@ local function generator(C)
     return truth(c, t)
   end
 
-  -- leitura de propriedade estatica de um valor ja em Lua
+  -- static property read on a value already in Lua
   local function getName(o, ot, name)
     if name == "__proto__" then return H("GETPROTO") .. "(" .. o .. ")" end
-    if ot == "obj" then return field(o, name) end -- "this" pode ser um primitivo
+    if ot == "obj" then return field(o, name) end -- "this" may be a primitive
     if ot == "str" then
       if name == "length" then return "#" .. pre(o), "num" end
     elseif simple(o) then
-      -- uma leitura so: "o.x or P(o, x)" chamava duas vezes o getter que devolve falso
+      -- read once: "o.x or P(o, x)" called the getter twice when it returned false
       local base = "(" .. H("TY") .. "(" .. o .. ') == "table" and ' .. o .. " or " .. H("BX") .. "(" .. o .. "))"
       return isident(name) and base .. "." .. name or base .. "[" .. q(name) .. "]"
     end
@@ -287,7 +287,7 @@ local function generator(C)
     if n.name then return n.name end
     if n.e and n.e.t == "Str" and not n.e.v:find("^%d+$") then return n.e.v end
   end
-  -- chave computada depois do objeto: preserva o objeto se a chave tem efeitos
+  -- computed key after the object: keeps the object if the key has side effects
   local function keyOf(o, e)
     local mark = #F.out
     local k, kt = ex(e)
@@ -332,7 +332,7 @@ local function generator(C)
     return getKey(o, k, kt), ot == "str" and kt == "num" and "str" or nil
   end
 
-  -- alvo atribuivel: devolve leitura e funcao de escrita
+  -- assignable target: returns a read and a write function
   function lvalue(n, reread)
     if n.t == "Id" then
       local v = lookup(n.name)
@@ -452,7 +452,7 @@ local function generator(C)
     local mark = #F.out
     local a = args(n.args)
     if #F.out > mark then
-      -- os argumentos tem efeitos: fixa this e a funcao antes deles
+      -- the arguments have side effects: fixes this and the function before them
       if not stable(this) then
         mark = mark + 1
         local t = hoist(mark, this)
@@ -655,7 +655,7 @@ local function generator(C)
       local a, b, at, bt = two(l, r)
       if n.op == "instanceof" then return H("INSTOF") .. "(" .. a .. ", " .. b .. ")", "bool" end
       local c, t = binop(n.op, a, b, at, bt)
-      -- cadeias longas estouram os registradores
+      -- long chains overflow the registers
       F.depth = F.depth + 1
       if #c > 400 or F.depth > 25 then c = temp(c) F.depth = 0 end
       return c, t
@@ -710,7 +710,7 @@ local function generator(C)
         local at = #F.out
         local v, vt = ex(n.value, false, target.t == "Id" and target.name)
         if #F.out > at and target.t == "Member" then
-          -- fixa o alvo antes dos efeitos do valor
+          -- fixes the target before the value's side effects
           while #F.out > mark do F.out[#F.out] = nil end
           F.tmp = tm
           _, set = lvalue(target, true)
@@ -810,7 +810,7 @@ local function generator(C)
     end
   end
 
-  -- compila o corpo de uma funcao; devolve "function(...) ... end"
+  -- compiles a function body; returns "function(...) ... end"
   local function body(fn, o)
     local oldF, oldScope = F, scope
     local ps = fn.params
@@ -884,7 +884,7 @@ local function generator(C)
     return n
   end
 
-  -- analisa uso de this/arguments (sem entrar em funcoes comuns)
+  -- analyzes use of this/arguments (not entering ordinary functions)
   local function scanUses(fn)
     local function walk(n)
       local t = n.t
@@ -923,7 +923,7 @@ local function generator(C)
     if fn.lazy then C.parser.lazy(fn) end
     scanUses(fn)
     if fn.name and not fn.method and not o.declared then
-      -- expressao de funcao nomeada: o nome aponta para ela mesma
+      -- named function expression: the name points to itself
       local t = temp()
       local nm = mangle(fn.name)
       emit("do")
@@ -1043,7 +1043,7 @@ local function generator(C)
     return r
   end
 
-  ------------------------------------------------------------ comandos
+  ------------------------------------------------------------ statements
   local S = {}
   stmts = {}
   function stmt(s)
@@ -1071,7 +1071,7 @@ local function generator(C)
       end
     elseif not simple(c) and not stable(c) and c:find("[%(%[%.]") then temp(c) end
   end
-  -- declara o que e do bloco, ergue funcoes e compila
+  -- declares what belongs to the block, hoists functions and compiles
   function stmts.block(list)
     local lets, consts, fns = {}, {}, {}
     local top = scope == F.root
@@ -1161,7 +1161,7 @@ local function generator(C)
   S.Return = function(s)
     local v = s.arg and ex(s.arg) or (F.ctor and "this" or "nil")
     if F.ctor and s.arg then v = H("CRET") .. "(" .. v .. ", this)" end
-    -- sem chamada de cauda no acesso: o erro precisa achar esta linha
+    -- no tail call in the access: the error must find this line
     if v:find("^[PG]%(") then v = "(" .. v .. ")" end
     if F.try > 0 then
       F.signals[1] = true
@@ -1180,7 +1180,7 @@ local function generator(C)
     emit("end")
   end
 
-  -- saltos
+  -- jumps
   local jumpn = 0
   local function jump(kind, label)
     local J = F.jumps
@@ -1274,7 +1274,7 @@ local function generator(C)
     if n.t == "Fn" or n.t == "Class" or n.lazy then return true end
     for _, v in pairs(n) do if type(v) == "table" and hasFn(v) then return true end end
   end
-  -- for (let i = a; i < b; i++) vira for numerico
+  -- for (let i = a; i < b; i++) becomes a numeric for
   local function numericFor(s)
     local init, t, u = s.init, s.test, s.update
     if not (init and init.t == "Var" and init.kind == "let" and #init.decls == 1 and t and u and t.t == "Binary" and CMP[t.op]) then return end
@@ -1509,7 +1509,7 @@ local function generator(C)
     else emit(H("REEXP") .. "(" .. H("EXP") .. ", " .. m .. ")") end
   end
 
-  -- monta o chunk: locais para os ajudantes usados
+  -- assembles the chunk: locals for the helpers used
   local function finish(main)
     local head = {"local H, SITE = ..."}
     local names = {}
@@ -1537,13 +1537,13 @@ local function generator(C)
     F.root = scope
     local vars = {}
     for _, s in ipairs(prog.body) do varNames(s, vars) end
-    -- modulo: var sao locais; script: vao para o objeto global
+    -- module: var names are locals; script: they go to the global object
     if C.module then declare(vars)
     else for _, v in ipairs(vars) do emit(H("DECL") .. "(" .. q(v) .. ")") end end
     local list = prog.body
     local last = list[#list]
     if last and last.t == "Expr" and not C.module then
-      -- valor da ultima expressao
+      -- value of the last expression
       list[#list] = {t = "Return", arg = last.e, line = last.line, col = last.col}
     end
     stmts.block(list)
@@ -1571,7 +1571,7 @@ local function generator(C)
     fn.lazy = nil
     scanUses(fn)
     local f
-    -- numa expressao, o nome e dela mesma ainda que fora exista outro igual;
+    -- in an expression, the name is its own even if an outer one has the same name;
     -- in a declaration the name is the outer variable
     if fn.name and not fn.method and not site.declared then
       push()
