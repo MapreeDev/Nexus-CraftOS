@@ -14,17 +14,30 @@ import java.util.regex.Pattern;
  * /f?s=LxA[,LxA]&amp;f=1     o proximo quadro, so o que mudou desde o ultimo (f=1: tudo)
  * /k?t=13,173&amp;q=7       o conjunto de teclas apertadas; q cresce, pedido atrasado nao vale
  * </pre>
- * /f aceita tambem t e q. Resposta do /f: "seq bytes_de_som\n", o som em DFPWM e, por tamanho:
+ * /f aceita tambem t e q. Um tamanho com "t" no fim (40x18t) e de tela pequena: a imagem sai sem a barra do
+ * placar e a resposta leva placar e menu em texto. Resposta do /f: "seq bytes_de_som [bytes_de_texto]\n",
+ * o som em DFPWM, o texto em Latin-1 (1a linha: o placar; depois o menu, '*' no escolhido) e, por tamanho:
  * 1 byte (1: vem a paleta), 48 bytes de paleta, 1 byte de linhas e por linha: y, x, n, texto, frente, fundo.
  */
 final class DoomHost implements DoomGame.Io {
-    private static final int SW = 320, SH = 200, MAX_HELD = 16, MUSIC_KEY = 'm';
-    private static final Pattern SIZES = Pattern.compile("\\d{1,3}x\\d{1,3}(,\\d{1,3}x\\d{1,3}){0,2}");
+    private static final int SW = 320, SH = 200, BAR = 32, WHITE = 14, MAX_HELD = 16, MUSIC_KEY = 'm';
+    private static final Pattern SIZES = Pattern.compile("\\d{1,3}x\\d{1,3}t?(,\\d{1,3}x\\d{1,3}t?){0,2}");
+    /** os itens dos menus sao graficos: o nome de cada um em palavras */
+    private static final Map<String, String> ITEMS = Map.ofEntries(Map.entry("M_NGAME", "Novo jogo"), Map.entry("M_OPTION", "Op\u00e7\u00f5es"),
+            Map.entry("M_LOADG", "Carregar jogo"), Map.entry("M_SAVEG", "Salvar jogo"), Map.entry("M_RDTHIS", "Leia isto"),
+            Map.entry("M_QUITG", "Sair"), Map.entry("M_EPI1", "Epis\u00f3dio 1"), Map.entry("M_EPI2", "Epis\u00f3dio 2"),
+            Map.entry("M_EPI3", "Epis\u00f3dio 3"), Map.entry("M_EPI4", "Epis\u00f3dio 4"), Map.entry("M_JKILL", "Muito f\u00e1cil"),
+            Map.entry("M_ROUGH", "F\u00e1cil"), Map.entry("M_HURT", "Normal"), Map.entry("M_ULTRA", "Dif\u00edcil"),
+            Map.entry("M_NMARE", "Pesadelo"), Map.entry("M_ENDGAM", "Encerrar a partida"), Map.entry("M_MESSG", "Mensagens"),
+            Map.entry("M_DETAIL", "Detalhe"), Map.entry("M_SCRNSZ", "Tamanho da tela"), Map.entry("M_MSENS", "Sensibilidade"),
+            Map.entry("M_SVOL", "Volume do som"), Map.entry("M_SFXVOL", "Efeitos (\u00ab \u00bb)"),
+            Map.entry("M_MUSVOL", "M\u00fasica (\u00ab \u00bb)"), Map.entry("empty slot", "(vazio)"));
     private static final Pattern KEYS = Pattern.compile("(\\d{1,3}(,\\d{1,3})*)?");
 
     /** o que o computador tem na tela, por tamanho pedido */
     private static final class Sent {
         int w, h;
+        boolean small;
         byte[] cells;
     }
 
@@ -33,6 +46,8 @@ final class DoomHost implements DoomGame.Io {
     private final DoomMixer mixer = new DoomMixer();
     private long seq;
     private String ended;
+    private byte[] status = {'\n'};
+    private String shownMenu = "", shownText = "";
     private DoomSaves saves; // null: os jogos salvos somem com a partida
 
     // teclas (protegidas por this)
@@ -89,6 +104,29 @@ final class DoomHost implements DoomGame.Io {
     @Override
     public synchronized void soundParams(int channel, int volume, int separation) {
         mixer.volume(channel, volume);
+    }
+
+    @Override
+    public synchronized void status(byte[] text) {
+        status = text;
+    }
+
+    /** o texto do jogo como o computador mostra */
+    private static String words(byte[] status) {
+        var lines = new String(status, StandardCharsets.ISO_8859_1).split("\n", -1);
+        var score = lines[0].split(" ");
+        var out = new StringBuilder();
+        if (score.length == 3) {
+            out.append("Vida ").append(score[0]).append("%  Armadura ").append(score[1]).append("%  Muni\u00e7\u00e3o ")
+                    .append(score[2].equals("-1") ? "-" : score[2]);
+        }
+        out.append('\n');
+        for (int i = 1; i < lines.length; i++) {
+            if (lines[i].isEmpty()) continue;
+            var item = lines[i].substring(1);
+            out.append(lines[i].charAt(0)).append(ITEMS.getOrDefault(item, item)).append('\n');
+        }
+        return out.toString();
     }
 
     @Override
@@ -192,10 +230,11 @@ final class DoomHost implements DoomGame.Io {
         if (!SIZES.matcher(s).matches()) return null;
         var out = new ArrayList<int[]>();
         for (var one : s.split(",")) {
-            var p = one.split("x");
+            boolean small = one.endsWith("t");
+            var p = one.substring(0, one.length() - (small ? 1 : 0)).split("x");
             int w = Integer.parseInt(p[0]), h = Integer.parseInt(p[1]);
             if (w < 8 || w > 164 || h < 3 || h > 81) return null;
-            out.add(new int[] {w, h});
+            out.add(new int[] {w, h, small ? 1 : 0});
         }
         return out.toArray(int[][]::new);
     }
@@ -234,6 +273,7 @@ final class DoomHost implements DoomGame.Io {
                 if (wait > 0) Thread.sleep(wait);
                 byte[] pixels = new byte[SW * SH], colors = new byte[1024];
                 byte[] sound;
+                String text;
                 long now;
                 synchronized (this) {
                     while (!full && seq == sentSeq && ended == null && System.currentTimeMillis() < limit) wait(20);
@@ -246,14 +286,29 @@ final class DoomHost implements DoomGame.Io {
                     System.arraycopy(screen, 0, pixels, 0, pixels.length);
                     System.arraycopy(doomPalette, 0, colors, 0, colors.length);
                     now = seq;
+                    text = sent.stream().anyMatch(s -> s.small) ? words(status) : null;
                     var pcm = mixer.take();
                     sound = dfpwm.encode(pcm, pcm.length);
                 }
                 sentSeq = now;
                 var body = new ByteArrayOutputStream();
-                body.writeBytes((now + " " + sound.length + "\n").getBytes(StandardCharsets.UTF_8));
+                var written = text == null ? null : text.getBytes(StandardCharsets.ISO_8859_1);
+                body.writeBytes((now + " " + sound.length + (text == null ? "" : " " + written.length) + "\n").getBytes(StandardCharsets.UTF_8));
                 body.writeBytes(sound);
-                boolean news = encode(pixels, colors, sizes, full, body);
+                boolean news = false;
+                if (text != null) {
+                    body.writeBytes(written);
+                    // o menu mudou: o que estava por baixo do texto antigo vai de novo
+                    var menu = text.substring(text.indexOf('\n'));
+                    if (!menu.equals(shownMenu)) {
+                        shownMenu = menu;
+                        for (var s : sent) if (s.small) s.cells = null;
+                        news = true;
+                    }
+                    news |= !text.equals(shownText);
+                    shownText = text;
+                }
+                news |= encode(pixels, colors, sizes, full, body);
                 if (news || sound.length > 0 || full || System.currentTimeMillis() >= limit) {
                     sentAt = System.currentTimeMillis();
                     return new Reply(200, body.toByteArray(), "application/octet-stream");
@@ -266,13 +321,17 @@ final class DoomHost implements DoomGame.Io {
     /** tamanhos diferentes dos do pedido anterior: recomeca */
     private boolean changed(int[][] sizes) {
         boolean same = sizes.length == sent.size();
-        for (int i = 0; same && i < sizes.length; i++) same = sizes[i][0] == sent.get(i).w && sizes[i][1] == sent.get(i).h;
+        for (int i = 0; same && i < sizes.length; i++) {
+            var s = sent.get(i);
+            same = sizes[i][0] == s.w && sizes[i][1] == s.h && (sizes[i][2] == 1) == s.small;
+        }
         if (same) return false;
         sent.clear();
         for (var s : sizes) {
             var n = new Sent();
             n.w = s[0];
             n.h = s[1];
+            n.small = s[2] == 1;
             sent.add(n);
         }
         return true;
@@ -280,9 +339,14 @@ final class DoomHost implements DoomGame.Io {
 
     private boolean encode(byte[] pixels, byte[] colors, int[][] sizes, boolean full, ByteArrayOutputStream body) {
         var dots = new byte[sizes.length][];
-        for (int i = 0; i < sizes.length; i++) dots[i] = dots(pixels, colors, sizes[i][0] * 2, sizes[i][1] * 3);
+        boolean level = status[0] != '\n', text = false;
+        for (int i = 0; i < sizes.length; i++) {
+            boolean small = sizes[i][2] == 1;
+            text |= small;
+            dots[i] = dots(pixels, colors, sizes[i][0] * 2, sizes[i][1] * 3, small && level ? SH - BAR : SH);
+        }
         var before = palette == null ? null : palette.clone();
-        choose(dots[0], !Arrays.equals(colors, shownDoomPalette));
+        choose(dots[0], !Arrays.equals(colors, shownDoomPalette), text);
         System.arraycopy(colors, 0, shownDoomPalette, 0, colors.length);
         boolean newPalette = full || !Arrays.equals(before, palette), news = newPalette;
         for (int i = 0; i < sizes.length; i++) {
@@ -319,11 +383,11 @@ final class DoomHost implements DoomGame.Io {
         return news;
     }
 
-    /** a tela de 320x200 reduzida (media da area) para os pontos das letras */
-    static byte[] dots(byte[] pixels, byte[] colors, int w, int h) {
+    /** as linhas de cima (rows) da tela de 320x200 reduzidas (media da area) para os pontos das letras */
+    static byte[] dots(byte[] pixels, byte[] colors, int w, int h, int rows) {
         var out = new byte[w * h * 3];
         for (int y = 0; y < h; y++) {
-            int y0 = y * SH / h, y1 = Math.max(y0 + 1, (y + 1) * SH / h);
+            int y0 = y * rows / h, y1 = Math.max(y0 + 1, (y + 1) * rows / h);
             for (int x = 0; x < w; x++) {
                 int x0 = x * SW / w, x1 = Math.max(x0 + 1, (x + 1) * SW / w), r = 0, g = 0, b = 0, n = (y1 - y0) * (x1 - x0);
                 for (int sy = y0; sy < y1; sy++) {
@@ -347,12 +411,13 @@ final class DoomHost implements DoomGame.Io {
      * As 16 cores. Cena nova (ou a paleta do Doom mudando): na hora, senao o quadro sai nas cores erradas.
      * Deriva pequena: conferida de vez em quando e levada aos poucos, para a tela nao piscar.
      */
-    private void choose(byte[] rgb, boolean flash) {
+    private void choose(byte[] rgb, boolean flash, boolean text) {
+        int colors = text ? WHITE : 15; // com texto, uma cor fica reservada para o branco
         double now = palette == null || flash ? 0 : error(rgb, target);
         boolean cut = palette == null || flash || now > fit * 1.6 + 8;
         if (cut || ++age >= 10) {
             age = 0;
-            var candidate = sixteen(rgb);
+            var candidate = sixteen(rgb, colors);
             double better = error(rgb, candidate);
             if (cut || now > better * 1.25 + 3) {
                 target = candidate;
@@ -364,13 +429,14 @@ final class DoomHost implements DoomGame.Io {
             int from = palette[i] & 255, to = target[i] & 255;
             palette[i] = (byte) (from + Math.max(-24, Math.min(24, to - from)));
         }
+        if (text) Arrays.fill(palette, WHITE * 3, WHITE * 3 + 3, (byte) 255);
     }
 
     /**
-     * 15 cores da cena mais o preto (barras, contornos). Cada cor pesa a raiz de quanto aparece: senao o
+     * Ate 15 cores da cena mais o preto (barras, contornos). Cada cor pesa a raiz de quanto aparece: senao o
      * fundo leva quase todas e o detalhe pequeno (texto do menu, inimigo, item) some.
      */
-    private static byte[] sixteen(byte[] rgb) {
+    private static byte[] sixteen(byte[] rgb, int colors) {
         var found = new TreeMap<Integer, int[]>(); // cor em 15 bits -> {r, g, b, quantos}
         for (int at = 0; at < rgb.length; at += 3) {
             int r = rgb[at] & 255, g = rgb[at + 1] & 255, b = rgb[at + 2] & 255;
@@ -385,7 +451,7 @@ final class DoomHost implements DoomGame.Io {
             var color = new int[] {sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]};
             for (int i = (int) Math.ceil(Math.sqrt(sum[3])); i > 0; i--) sample.add(color);
         }
-        return Encoder.palette(sample.toArray(int[][]::new), 15);
+        return Encoder.palette(sample.toArray(int[][]::new), colors);
     }
 
     /** distancia media ate a cor mais proxima, numa amostra */

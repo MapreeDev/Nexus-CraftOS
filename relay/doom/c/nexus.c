@@ -11,6 +11,8 @@
 #include "w_wad.h"
 #include "z_zone.h"
 #include "deh_str.h"
+#include "doomstat.h"
+#include "d_items.h"
 #include "m_config.h"
 #include "m_misc.h"
 
@@ -22,6 +24,8 @@ HOST(key) int host_key(void); // -1: nenhuma; senao pressionada << 8 | codigo
 HOST(saved) void host_saved(void); // um jogo salvo acabou de ser gravado
 HOST(music_data) void host_music_data(int song, const void *lump, int size); // 0: GENMIDI; 1: uma musica
 HOST(music) void host_music(int op, int arg); // 0 parar, 1 tocar (repetindo), 2 pausar, 3 volume
+HOST(status) void host_status(const char *text, int size); // placar e menu, para a tela pequena
+int nexus_menu(char *out, int size); // menu_text.inc
 HOST(sound_start) void host_sound_start(int channel, const void *lump, int size, int vol, int sep);
 HOST(sound_stop) void host_sound_stop(int channel);
 HOST(sound_playing) int host_sound_playing(int channel);
@@ -37,7 +41,22 @@ void doomgeneric_Tick(void);
 
 void DG_Init(void) {}
 void DG_SetWindowTitle(const char *title) { (void)title; }
-void DG_DrawFrame(void) { host_frame(DG_ScreenBuffer, colors); }
+void DG_DrawFrame(void)
+{
+    char text[600];
+    int n = 0;
+    player_t *p = &players[consoleplayer];
+
+    if (gamestate == GS_LEVEL) // vida, armadura e municao da arma na mao (-1: nao gasta)
+    {
+        ammotype_t ammo = weaponinfo[p->readyweapon].ammo;
+        n = snprintf(text, sizeof(text), "%d %d %d", p->health, p->armorpoints, ammo == am_noammo ? -1 : p->ammo[ammo]);
+    }
+    text[n++] = '\n';
+    n += nexus_menu(text + n, sizeof(text) - n);
+    host_status(text, n);
+    host_frame(DG_ScreenBuffer, colors);
+}
 uint32_t DG_GetTicksMs(void) { return host_ticks(); }
 void DG_SleepMs(uint32_t ms) { host_sleep(ms); }
 

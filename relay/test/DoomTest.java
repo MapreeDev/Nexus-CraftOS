@@ -19,6 +19,7 @@ final class DoomTest {
         keys();
         sound();
         MusicTest.all();
+        small();
         refusals();
         pipe();
         sessions(Path.of(args[0]));
@@ -69,6 +70,7 @@ final class DoomTest {
     static final class Answer {
         long seq;
         byte[] sound;
+        String text;
     }
 
     static Answer decode(Reply r, View... views) throws IOException {
@@ -80,6 +82,7 @@ final class DoomTest {
         var a = new Answer();
         a.seq = Long.parseLong(h[0]);
         a.sound = in.readNBytes(Integer.parseInt(h[1]));
+        a.text = h.length > 2 ? new String(in.readNBytes(Integer.parseInt(h[2])), StandardCharsets.ISO_8859_1) : null;
         for (var v : views) {
             if (in.readUnsignedByte() == 1) {
                 v.palette = new int[16];
@@ -211,6 +214,38 @@ final class DoomTest {
         check(!host.soundPlaying(1), "parar");
         host.soundStart(2, new byte[] {1, 2, 3}, 127, 128); // lump estragado: mudo, sem cair
         check(!host.soundPlaying(2), "lump curto");
+    }
+
+    /**
+     * Tela pequena (tamanho com "t"): no jogo a imagem sai sem a barra do placar (as 32 linhas de baixo), o
+     * placar e o menu vao em texto, e a ultima cor livre e branca para escrever.
+     */
+    static void small() throws Exception {
+        var host = new DoomHost();
+        var s = screen(RED, RED);
+        Arrays.fill(s, 320 * 168, s.length, (byte) GREEN);
+        host.frame(s, PAL);
+        var v = new View(32, 10);
+        host.status("\n".getBytes(StandardCharsets.ISO_8859_1)); // tela de titulo: sem placar
+        var a = decode(host.handle("/f?s=32x10t&f=1"), v);
+        check(near(v.dot(0, 9), 0, 200, 0) && a.text.equals("\n"), "titulo inteiro: " + Integer.toHexString(v.dot(0, 9)));
+        check(v.palette[14] == 0xffffff && v.palette[15] == 0, "branco e preto para o texto: " + Integer.toHexString(v.palette[14]));
+        host.status("75 20 40\n".getBytes(StandardCharsets.ISO_8859_1));
+        a = decode(host.handle("/f?s=32x10t"), v);
+        check(a.text.equals("Vida 75%  Armadura 20%  Muni\u00e7\u00e3o 40\n"), a.text);
+        check(near(v.dot(0, 9), 200, 0, 0) && v.rows > 0, "sem a barra: " + Integer.toHexString(v.dot(0, 9)));
+        // placar muda: nao redesenha tudo
+        host.status("70 0 -1\n".getBytes(StandardCharsets.ISO_8859_1));
+        a = decode(host.handle("/f?s=32x10t"), v);
+        check(a.text.equals("Vida 70%  Armadura 0%  Muni\u00e7\u00e3o -\n") && v.rows == 0, a.text + v.rows);
+        // o menu: nomes dos graficos viram palavras; o que muda por baixo do texto e mandado de novo
+        host.status("70 0 -1\n*M_NGAME\n M_OPTION\n E1M1_\n empty slot\n".getBytes(StandardCharsets.ISO_8859_1));
+        a = decode(host.handle("/f?s=32x10t"), v);
+        check(a.text.endsWith("\n*Novo jogo\n Op\u00e7\u00f5es\n E1M1_\n (vazio)\n") && v.rows == 10, a.text + v.rows);
+        // no tamanho grande nada muda: sem texto e com a barra
+        var big = new View(32, 10);
+        a = decode(host.handle("/f?s=32x10&f=1"), big);
+        check(a.text == null && near(big.dot(0, 9), 0, 200, 0), "tela grande");
     }
 
     static void refusals() throws Exception {

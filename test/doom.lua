@@ -75,8 +75,8 @@ end
 -- uma resposta de quadro: por tamanho {palette=, rows={{y,x,texto,frente,fundo}}}
 local PAL = ""
 for i = 0, 15 do PAL = PAL .. string.char(i * 16, 255 - i * 16, 7) end
-local function frame(sound, blocks)
-  local s = "1 " .. #sound .. "\n" .. sound
+local function frame(sound, blocks, text)
+  local s = "1 " .. #sound .. (text and " " .. #text or "") .. "\n" .. sound .. (text or "")
   for _, b in ipairs(blocks) do
     s = s .. (b.palette and "\1" .. PAL or "\0") .. string.char(#b.rows)
     for _, r in ipairs(b.rows) do s = s .. string.char(r[1], r[2], #r[3]) .. r[3] .. r[4] .. r[5] end
@@ -103,21 +103,25 @@ start()
 answer("open", 200, "0123456789abcdef0123456789abcdef")
 check(MON.scale == 0.5, "escala")
 local f = assert(take("f"), "sem pedido de quadro")
-check(f.path == "/doom/f?k=0123456789abcdef0123456789abcdef&s=104x52,38x19&t=&q=1&f=1", f.path)
+check(f.path == "/doom/f?k=0123456789abcdef0123456789abcdef&s=104x52,40x18t&t=&q=1&f=1", f.path)
 feed("nexus_doom_response", f.id, 200, frame("", {
   {palette = true, rows = {{0, 0, ("\143"):rep(104), ("1"):rep(104), ("2"):rep(104)}}},
-  {palette = true, rows = {{18, 2, "ab", "34", "56"}}},
-}))
+  {palette = true, rows = {{17, 2, "ab", "34", "56"}}},
+}, "Vida 75%  Armadura 20%\n"))
 check(MON.rows[1][1] == (" "):rep(30) .. ("\143"):rep(104) .. (" "):rep(30), "imagem no centro do monitor")
 check(MON.rows[1][2]:sub(31, 134) == ("1"):rep(104) and MON.rows[1][3]:sub(1, 30) == ("f"):rep(30), "cores")
-check(PC.rows[19][1]:sub(9, 10) == "ab" and PC.rows[19][2]:sub(9, 10) == "34", "computador: " .. PC.rows[19][1])
+check(PC.rows[18][1]:sub(8, 9) == "ab" and PC.rows[18][2]:sub(8, 9) == "34", "computador: " .. PC.rows[18][1])
+-- a tela pequena: o placar em texto na ultima linha, branco no preto
+check(PC.rows[19][1] == "Vida 75%  Armadura 20%" .. (" "):rep(29), PC.rows[19][1])
+check(PC.rows[19][2] == ("e"):rep(51) and PC.rows[19][3] == ("f"):rep(51), "cor do placar")
+check(MON.rows[52][1]:find("Vida", 1, true) == nil, "placar no monitor grande")
 check(MON.pal[1] == 0x00ff07 and PC.pal[2] == 0x10ef07, "paleta")
 local all = ""
 for y = 1, 52 do all = all .. (MON.rows[y] and MON.rows[y][1] or "") end
 for _, label in ipairs{"Esc", "Enter", "Usar", "Arma", "<", ">"} do check(all:find(label, 1, true), "sem rotulo " .. label) end
 -- um pedido de quadro por vez, sem f=1
 f = assert(take("f"))
-check(f.path:find("&s=104x52,38x19&t=&q=%d+$") and not take("f"), f.path)
+check(f.path:find("&s=104x52,40x18t&t=&q=%d+$") and not take("f"), f.path)
 
 -- teclas: o conjunto vai na hora, com numero crescente; repeticao nao conta
 local function keys_of() local k = take("k") return k and k.path:match("&t=([%d,]*)&q=%d+$") end
@@ -164,9 +168,20 @@ local before = MON.blits
 feed("nexus_doom_response", f.id, 200, frame(("x"):rep(300), {{rows = {}}, {rows = {}}}))
 check(SPEAKER.plays[1] == 2400 and MON.blits == before, "som " .. tostring(SPEAKER.plays[1]))
 
+-- o menu em texto, no meio da tela pequena; o escolhido invertido
+feed("timer", -1)
+answer("f", 200, frame("", {{rows = {}}, {rows = {}}}, "\n*Novo jogo\n Op\231\245es\n"))
+check(PC.rows[9][1]:find("^%s+ Novo jogo %s*$") and PC.rows[10][1]:find(" Op\231\245es", 1, true), PC.rows[9][1] .. "|" .. PC.rows[10][1])
+local at = PC.rows[9][1]:find("Novo", 1, true)
+check(PC.rows[9][2]:sub(at, at) == "f" and PC.rows[9][3]:sub(at, at) == "e" and PC.rows[10][2]:sub(at, at) == "e", "escolhido")
+-- menu fechou: o que o texto cobria e apagado antes das linhas novas
+answer("f", 200, frame("", {{rows = {}}, {rows = {}}}, "\n"))
+check(not PC.rows[9][1]:find("Novo", 1, true), "menu ficou: " .. PC.rows[9][1])
+f = take("f")
+
 -- monitor mudou: a resposta a caminho e do desenho velho; o proximo pede tudo
 feed("monitor_resize", "right")
-answer("f", 200, frame("", {{rows = {}}, {rows = {}}}))
+feed("nexus_doom_response", f.id, 200, frame("", {{rows = {}}, {rows = {}}}))
 f = take("f")
 check(f.path:find("&f=1", 1, true), f.path)
 
@@ -194,8 +209,14 @@ answer("open", 200, "ab12")
 answer("f", 410, "o jogo fechou")
 check(result and result.why == "o jogo fechou" and palettes() == original, result and result.why)
 
+-- relay antigo recusa o tamanho com texto
+start()
+answer("open", 200, "ab12")
+answer("f", 400, "pedido inv\195\161lido")
+check(result and result.why:find("atualize"), result and result.why)
+
 -- quadro quebrado: nada de blit fora da tela, so uma mensagem
-for _, bad in ipairs{"lixo", "1 0\n\0\1\60\0\2abffff", "1 0\n\0\1\0\0\2ab" .. "zzzz", "1 0\n\0\1\0\0\9ab", "1 9\nx"} do
+for _, bad in ipairs{"lixo", "1 0\n\0\1\60\0\2abffff", "1 0\n\0\1\0\0\2ab" .. "zzzz", "1 0\n\0\1\0\0\9ab", "1 9\nx", "1 0 9\nx"} do
   start()
   answer("open", 200, "ab12")
   answer("f", 200, bad)

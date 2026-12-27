@@ -9,6 +9,9 @@ interface DoomGame {
         /** tela de 320x200 indices e a paleta de 256 cores em BGRA */
         void frame(byte[] screen, byte[] palette);
 
+        /** a cada quadro, antes dele: "vida armadura municao" (vazio fora do jogo) e uma linha por item do menu */
+        void status(byte[] text);
+
         /** -1: nenhuma tecla; senao pressionada << 8 | codigo do Doom */
         int key();
 

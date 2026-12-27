@@ -80,6 +80,10 @@ public final class WasmDoom implements DoomGame {
                         }
                         return null;
                     }),
+                    host("status", 2, false, (i, a) -> {
+                        io.status(i.memory().readBytes((int) a[0], (int) a[1]));
+                        return null;
+                    }),
                     host("saved", 0, false, (i, a) -> {
                         io.saved();
                         return null;

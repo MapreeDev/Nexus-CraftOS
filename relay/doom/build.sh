@@ -25,6 +25,7 @@ tar xzf "$(file source)" -C build/out
 cp build/out/doomgeneric-*/doomgeneric/*.[ch] $src/
 (cd $src && rm -f doomgeneric*.[ch] dummy.c icon.c config.h doom.h mus2mid.[ch] gusconf.c i_sound.c i_sdl*.c i_allegro*.c)
 cp c/* $src/
+cat c/menu_text.inc >> $src/m_menu.c
 # o teclado do computador nao escreve o nome do jogo salvo: sem isto um espaco vazio do menu nao salva
 sed -i 's|savegamestrings\[choice\]\[0\] = 0;|M_snprintf(savegamestrings[choice], SAVESTRINGSIZE, "E%dM%d", gameepisode, gamemap);|' $src/m_menu.c
 grep -q '"E%dM%d", gameepisode' $src/m_menu.c || { echo "nome do jogo salvo: m_menu.c mudou" >&2; exit 1; }

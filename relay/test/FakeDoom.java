@@ -26,6 +26,7 @@ public final class FakeDoom {
                     if (k >> 8 == 0) held.remove(code);
                     else if (held.add(code) && code == 163) io.soundStart(0, DoomTest.lump(5512), 127, 128);
                 }
+                io.status("75 20 40\n".getBytes());
                 io.frame(DoomTest.screen(!held.isEmpty() ? DoomTest.GREEN : Files.exists(save) ? DoomTest.BLUE : DoomTest.RED, DoomTest.BLUE), palette);
                 Thread.sleep(28);
             }
