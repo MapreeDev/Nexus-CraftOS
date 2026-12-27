@@ -167,7 +167,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, lang = 'en',
     const least = f => others.length ? Math.min(...others.map(u => u ? f(u) : 0)) : 0;
     const g = has(db.groups, key) ? db.groups[key] : null;
     return {
-      id: idFor(key, me), name: g ? g.name : nameOf(idFor(key, me)), group: !!g,
+      id: idFor(key, me), name: g ? g.name : nameOf(idFor(key, me)), group: !!g, members: g ? g.members.length : undefined,
       got: least(u => u.got), read: least(u => u.read[key] || 0), mine: db.users[me].read[key] || 0,
     };
   }
