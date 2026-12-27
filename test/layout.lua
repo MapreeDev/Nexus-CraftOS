@@ -193,3 +193,7 @@ print(fails==0 and "BGRATIO OK" or fails.." falhas")
 do local _, q = page("<style>body{margin:0}div{font-size:24px}</style><div>Milk</div>", 20)
 eq(q.text[1]:sub(1,4), "Milk", "24px body text stays plain") end
 print(fails==0 and "PLAIN24 OK" or fails.." falhas")
+-- <center> also centers a narrow table (Hacker News)
+do local _, q = page("<style>body{margin:0}td{padding:0}</style><center><table style='width:80px'><tr><td style='text-align:left'>item</td></tr></table></center>", 20)
+eq(q.text[1]:find("item"), 6, "table centered by <center>") end
+print(fails==0 and "CENTER OK" or fails.." falhas")
