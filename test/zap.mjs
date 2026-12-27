@@ -13,7 +13,9 @@ const ANA = { uuid: 'aaaa-1', name: 'Ana' }, BIA = { uuid: 'bbbb-2', name: 'Bia'
 
 function world(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zap-')), disk = fs) {
   const w = { dir, time: 1000000, timers: new Set(), out: [], online: [ANA, BIA, CAIO], here: [] };
-  const players = Object.assign(new EventEmitter(), { list: async () => w.online, using: async () => w.here });
+  w.tickets = new Map();
+  const players = Object.assign(new EventEmitter(), { list: async () => w.online, using: async () => w.here,
+    redeem: async t => { const i = w.tickets.get(t); w.tickets.delete(t); if (!i) throw Object.assign(new Error('bilhete invalido'), { code: 'ENOPLAYERS' }); return i; } });
   let wss;
   class WebSocketServer extends EventEmitter { constructor(o) { super(); wss = this; w.opts = o; } }
   let handler;
@@ -26,14 +28,14 @@ function world(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zap-')), disk = fs) 
   w.fire = ms => { for (const t of [...w.timers]) if (t.ms === ms) { w.timers.delete(t); t.f(); } };
   w.players = players;
   w.get = url => { const res = { headers: {}, writeHead(s, h) { this.status = s; Object.assign(this.headers, h); }, end(b) { this.body = String(b ?? ''); } }; handler({ url, method: 'GET' }, res); return res; };
-  w.connect = () => {
+  w.connect = (remote = 'pc7') => {
     const s = Object.assign(new EventEmitter(), { got: [], closed: false });
     s.send = d => s.got.push(JSON.parse(d));
     s.close = s.terminate = () => { if (!s.closed) { s.closed = true; s.emit('close'); } };
     s.say = async o => { s.emit('message', Buffer.from(typeof o === 'string' ? o : JSON.stringify(o))); await tick(); await tick(); };
     s.last = t => s.got.filter(m => m.t === t).at(-1);
     s.all = t => s.got.filter(m => m.t === t);
-    wss.emit('connection', s);
+    wss.emit('connection', s, { socket: { remoteAddress: remote } });
     return s;
   };
   // o jogador abre a tela do computador do servidor e le o codigo
@@ -71,6 +73,34 @@ const tests = {
     assert.equal(s3.last('ready').me.name, 'Ana', 'o token volta sem codigo');
     const s4 = w.connect(); await s4.say({ t: 'hello', token: 'chute' });
     assert.ok(s4.last('auth'));
+  },
+  async 'bilhete do jogo: entra sem codigo; desafio, computador e uso conferidos'() {
+    const w = world(); await tick();
+    const ticket = (s, t, over) => {
+      w.tickets.set(t, { uuid: ANA.uuid, name: 'Ana', from: 7, challenge: s.last('auth').challenge, ...over });
+      return s.say({ t: 'ticket', ticket: t });
+    };
+    const hello = async remote => { const s = w.connect(remote); await s.say({ t: 'hello' }); return s; };
+    const s = await hello();
+    assert.match(s.last('auth').challenge, /^[a-z0-9]{24}$/);
+    await ticket(s, 'bom');
+    assert.equal(s.last('ready')?.me.name, 'Ana');
+    assert.ok(s.last('ready').token);
+    const s2 = await hello();
+    assert.notEqual(s2.last('auth').challenge, s.last('auth').challenge, 'um desafio por conexao');
+    await ticket(s2, 'outro-desafio', { challenge: s.last('auth').challenge });
+    assert.deepEqual([s2.last('ready'), s2.last('error').code], [undefined, 'ticket']);
+    await ticket(s2, 'segunda-chance');
+    assert.equal(s2.last('ready'), undefined, 'o desafio vale uma tentativa');
+    const s3 = await hello('pc9');
+    await ticket(s3, 'de-outro-pc');
+    assert.equal(s3.last('ready'), undefined, 'o bilhete e do computador 7, a conexao diz ser o 9');
+    const s4 = await hello();
+    await s4.say({ t: 'ticket', ticket: 'inventado' });
+    assert.equal(s4.last('error').code, 'ticket');
+    const s5 = w.connect();
+    await s5.say({ t: 'ticket', ticket: 'sem-hello' });
+    assert.equal(s5.last('ready'), undefined);
   },
   async 'codigo: expira, cai apos 5 erros, e nao sai com duas pessoas na tela'() {
     const w = world(); await tick();

@@ -11,6 +11,7 @@ local function photo(name) shot(PC, "zap-" .. name .. tag) end
 
 -- o WebSocket falso manda cada quadro por POST /ws e recebe na resposta o que o roteiro enfileirou
 local FAKE = [==[<script>
+window.nexus = {ticket: function (c) { return Promise.resolve('bil-' + c) }};
 window.WebSocket = function (url) {
   var ws = this, dead = false, seq = 0;
   function post(d) {
@@ -173,6 +174,11 @@ local script = coroutine.wrap(function()
   see("Abra a tela")
   push('{"t":"ready","me":{"id":"c","name":"Caio"},"token":"tok999","people":[],"convs":[],"msgs":[]}')
   see("Zap Caio") gone("recado") gone("Mina") gone("Base") gone("guarde")
+
+  -- com desafio e navegador que da bilhete, entra sem codigo
+  local n = #sent
+  push('{"t":"auth","challenge":"abc"}')
+  got('"t":"ticket","ticket":"bil%-abc"', n + 1)
   DONE = true
 end)
 function IDLE()

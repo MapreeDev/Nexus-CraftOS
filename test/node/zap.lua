@@ -5,11 +5,25 @@ local S = require("test/node/sim")
 local function read(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
 
 local ANA, BIA = {uuid = "u-ana", name = "Ana"}, {uuid = "u-bia", name = "Bia"}
-local game = {online = {ANA, BIA}, here = {}} -- here[id]: quem esta com a tela daquele computador aberta
+local game = {online = {ANA, BIA}, here = {}, tickets = {}} -- here[id]: quem esta com a tela daquele computador aberta
 local PLAYERS = [[
 local M = {}
 function M.list() return GAME.online end
 function M.using() return GAME.here[os.getComputerID()] or {} end
+-- o contrato do bilhete: preso aos dois computadores e ao desafio, uma vez
+function M.ticket(server, challenge)
+  local here = M.using()
+  if #here ~= 1 then return nil, "ninguem na tela" end
+  GAME.n = (GAME.n or 0) + 1
+  GAME.tickets["t" .. GAME.n] = {uuid = here[1].uuid, name = here[1].name, from = os.getComputerID(), server = server, challenge = challenge}
+  return "t" .. GAME.n
+end
+function M.redeem(t)
+  local i = GAME.tickets[t]
+  if not i or i.server ~= os.getComputerID() then return nil, "bilhete invalido" end
+  GAME.tickets[t] = nil
+  return i
+end
 return M
 ]]
 local W = S.world()
@@ -146,5 +160,23 @@ click(b, "Desligar")
 see(a, "desligou")
 see(a, "Mensagem")
 
-for _, C in ipairs{a, b} do S.eq(C.text():find("error", 1, true), nil, "sem erro de script no computador " .. C.id .. ": " .. C.text()) end
+-- ===== bilhete: outro computador entra sem codigo, com a aprovacao de quem esta na tela =====
+local CAIO = {uuid = "u-caio", name = "Caio"}
+game.online[#game.online + 1] = CAIO
+game.here[4] = {CAIO}
+local c = computer(4)
+c.browser("pc1")
+do -- browser() troca o loadfile pelo do test/sim.lua
+  local lf = c.env.loadfile
+  c.env.loadfile = function(p, m, e)
+    if p == "/nexus/players.lua" then return load(PLAYERS, "=players", "t", c.env) end
+    return lf(p, m, e)
+  end
+end
+see(c, "Entrar em pc1 como Caio?")
+W.run(600)
+click(c, "Sim")
+see(c, "Zap Caio")
+
+for _, C in ipairs{a, b, c} do S.eq(C.text():find("error", 1, true), nil, "sem erro de script no computador " .. C.id .. ": " .. C.text()) end
 S.done("ZAP")
