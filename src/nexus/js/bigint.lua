@@ -213,7 +213,7 @@ method("toString", function(v, radix)
   radix = radix == nil and 10 or floor(TN(radix))
   if radix == 10 then return x.text end
   if not (radix >= 2 and radix <= 36) then throw("RangeError", "toString() radix must be between 2 and 36") end
-  local chunk, k = radix, 1 -- quantos algarismos saem de cada divisao
+  local chunk, k = radix, 1
   while chunk * radix <= B do chunk, k = chunk * radix, k + 1 end
   local a, t = x.a, {}
   repeat

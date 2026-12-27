@@ -99,7 +99,7 @@ local function bimg(s)
   assert(type(t) == "table" and type(t[1]) == "table", "bimg sem quadros")
   local out = {}
   for i, f in ipairs(t) do
-    for _, l in ipairs(f) do assert(type(l) == "table" and type(l[1]) == "string" and type(l[2]) == "string" and type(l[3]) == "string", "bimg: linha ruim") end
+    for _, l in ipairs(f) do assert(type(l) == "table" and type(l[1]) == "string" and type(l[2]) == "string" and type(l[3]) == "string") end
     out[i] = {lines = f, pal = palette(t.palette or {}, f.palette or {}), secs = #t > 1 and (f.duration or t.secondsPerFrame or 0.05) or 1}
   end
   return out

@@ -305,9 +305,8 @@ function R.slow(o)
     setmetatable(o, c)
     m = c
   end
-  m.slow = true
-  m.__index = slowindex
-  if m.kids then for k in pairs(m.kids) do mslow(k) end end
+  m.slow = nil -- marca de novo, e os herdeiros junto
+  mslow(m)
 end
 
 ---------------------------------------------------------------- funcoes

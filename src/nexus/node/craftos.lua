@@ -86,8 +86,7 @@ end
 local function result(async, ok, ...)
   if not ok then
     local why = ...
-    local e = R.mkerr("Error", tostring(why))
-    return false, e
+    return false, R.mkerr("Error", tostring(why))
   end
   local n, r = select("#", ...), {...}
   while n > 0 and r[n] == nil do n = n - 1 end

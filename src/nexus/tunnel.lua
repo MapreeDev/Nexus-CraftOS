@@ -32,7 +32,6 @@ local function web(base)
     end,
   }
 end
--- como em tv.lua: o mod; senão nexus.tv; senão o endereço padrão, se responder
 local function find()
   if nexus_tunnel then return mod(nexus_tunnel) end
   local url = settings.get("nexus.tv")

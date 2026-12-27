@@ -443,9 +443,7 @@ function M.listen(port, handler)
 end
 -- ws(conn, req) devolve true e o subprotocolo para aceitar; a porta ja precisa estar aberta
 function M.upgrade(port, ws)
-  if not servers[port] then return false end
-  servers[port].ws = ws
-  return true
+  if servers[port] then servers[port].ws = ws end
 end
 function M.close(port)
   if not servers[port] then return false end
