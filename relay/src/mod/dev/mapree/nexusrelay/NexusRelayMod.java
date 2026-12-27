@@ -19,6 +19,8 @@ public final class NexusRelayMod {
         var doom = new Doom(DoomConfig.load(TunnelConfig.FILE), System.out::println);
         ComputerCraftAPI.registerAPIFactory(computer -> ChannelApi.doom(computer::getID, computer::queueEvent, doom));
         Runtime.getRuntime().addShutdownHook(new Thread(doom::close));
+        var names = new Names(Path.of("nexus-relay-dns.txt"), System::currentTimeMillis);
+        ComputerCraftAPI.registerAPIFactory(computer -> new DnsApi(computer::getID, names));
         boolean players = PlayersApi.enabled(TunnelConfig.FILE);
         var tickets = new Tickets(System::currentTimeMillis);
         ComputerCraftAPI.registerAPIFactory(computer -> new PlayersApi(computer, computer::queueEvent, players, tickets));

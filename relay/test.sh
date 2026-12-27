@@ -8,6 +8,7 @@ javac --release 21 -encoding UTF-8 -proc:none -nowarn -d build/out/test -cp "$cp
 java -Dorg.bytedeco.javacpp.cachedir="$PWD/build/native" -cp "build/out/test:$cp" dev.mapree.nexusrelay.RelayTest test/fixtures build/nexus-relay.jar
 java -cp "build/out/test:$cp" dev.mapree.nexusrelay.TunnelTest
 java -cp "build/out/test:$cp" dev.mapree.nexusrelay.PlayersTest
+java -cp "build/out/test:$cp" dev.mapree.nexusrelay.DnsTest
 # o Doom de mentira: o mesmo host do de verdade, sem o jogo (CI nao baixa WAD nem o codigo do Doom)
 rm -rf build/out/fakedoom && mkdir build/out/fakedoom
 for d in jar/dev core/dev test/dev; do mkdir -p build/out/fakedoom/dev && cp -r build/out/$d/. build/out/fakedoom/dev/; done
