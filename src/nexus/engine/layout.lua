@@ -25,6 +25,14 @@ local INNER = {["inline-block"] = "block", ["inline-flex"] = "flex", ["inline-gr
   ["flow-root"] = "block", ["list-item"] = "block", ["-webkit-box"] = "block", ["-webkit-inline-box"] = "block", inline = "block"}
 local ATOM = {["inline-block"] = true, ["inline-flex"] = true, ["inline-grid"] = true, ["inline-table"] = true}
 local SIDE = {"top", "right", "bottom", "left"}
+-- line-height em px; numero solto (ou calc sem unidade) e um multiplo da letra
+local function lineHeight(v, fs)
+  if not v or v == "normal" then return nil end
+  local pc = v:match("^([%d%.]+)%%$")
+  local n = pc and pc / 100 or V.len(v, fs)
+  if type(n) ~= "number" then return nil end
+  return n < 5 and n * fs or n
+end
 local function typed(d)
   local fs = d.fs
   local function L(p) local v = d[p] return v and V.len(v, fs) or nil end
@@ -34,7 +42,7 @@ local function typed(d)
   if sticky then pos = "relative" end
   local s = {disp = disp, pos = pos, fl = d.float, clear = d.clear, w = L("width"), h = L("height"), fs = fs,
     minw = L("min-width"), maxw = L("max-width"), minh = L("min-height"), maxh = L("max-height"),
-    border = d["box-sizing"] == "border-box", ws = d["white-space"] or "normal", ta = d["text-align"], tt = d["text-transform"],
+    lh = lineHeight(d["line-height"], fs), border = d["box-sizing"] == "border-box", ws = d["white-space"] or "normal", ta = d["text-align"], tt = d["text-transform"],
     lst = d["list-style-type"], top = L("top"), right = L("right"), bottom = L("bottom"), left = L("left"), z = tonumber(d["z-index"]),
     dir = d["flex-direction"] or "row", wrap = d["flex-wrap"], jc = d["justify-content"], ai = d["align-items"], as = d["align-self"],
     ji = d["justify-items"], js = d["justify-self"], grow = tonumber(d["flex-grow"]) or 0, shrink = tonumber(d["flex-shrink"]) or 1,
@@ -779,7 +787,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
         end
         line[#line + 1] = {x = w, w = t.w, b = t.b, f = f, pad = t.pad, big = isBig and lv or false}
         w = w + tw
-        lh = max(lh, f and f.h or isBig and lv * CH or CH)
+        lh = max(lh, f and f.h or isBig and max(lv * CH, t.b.s.lh or 0) or CH) -- titulo: a altura de linha do site
         real = true
         i = i + 1
       end

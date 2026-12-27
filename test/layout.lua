@@ -104,3 +104,15 @@ eq(first(I.."<a href=/s title=Pesquisar><span class=i></span></a>"):sub(1,9),"Pe
 eq(first(I.."<a href=/s title=Pesquisar><span class=i></span>ir</a>"):find("Pesquisar"),nil,"com texto visivel fica como esta")
 eq(first(I.."<a href=/s title=Pesquisar><span class=i></span><span style=display:none>oculto</span><script>x()</script></a>"):sub(1,9),"Pesquisar","icone: sem display:none")
 print(fails==0 and "ICONE OK" or fails.." falhas")
+-- titulo: a altura de linha do CSS vale, como no navegador (o enfeite abaixo dele nao sobe)
+do
+  local H2 = "<style>body{margin:0;line-height:1.5}h1{margin:0;font-size:32px}p{margin:0}</style>"
+  local pg, s = page(H2 .. "<h1>Ola</h1><p>texto</p>")
+  eq(pg.h, 5, "h1 com line-height 1.5 herdado ocupa 48px") eq(s.text[5]:sub(1, 5), "texto", "p depois")
+  eq(blocks(s.text[2]) > 3 and blocks(s.text[3]) > 3, true, "letras no meio da linha")
+  pg = page(H2 .. "<h1 style='line-height:4.5rem'>Ola</h1>") eq(pg.h, 6, "em rem")
+  pg = page(H2 .. "<h1 style='font:32px/200% serif'>Ola</h1>") eq(pg.h, 6, "atalho font")
+  pg = page(H2 .. "<h1 style='line-height:1'>Ola</h1>") eq(pg.h, 3, "nunca menor que o desenho (32px)")
+  pg, s = page(H2 .. "<p>um</p><p>dois</p>") eq(s.text[2]:sub(1, 4), "dois", "texto comum continua uma letra por linha")
+  print(fails == 0 and "ALTURA OK" or fails .. " falhas")
+end
