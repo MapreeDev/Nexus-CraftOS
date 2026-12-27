@@ -435,7 +435,7 @@ function M.paint(root, cols, T0, T1, getimg)
         if s.grad then fill(x1, y1, x2, y2, clip, gradient(s.grad, x1, y1, x2 - x1, y2 - y1, op), s.grad.stops[1][1][4] > 0.5) end
       end
       local rad = s.radius and (type(s.radius) == "function" and s.radius(min(f.w, f.h)) or s.radius) or 0
-      if rad * Z >= 6 and (s.bg or s.grad) and x2 - x1 >= 2 and y2 > y1 then
+      if rad * Z >= 6 and (s.bg or s.grad) and x2 - x1 >= 2 and y2 - y1 >= 2 then
         roundBox(x1, y1, x2, y2, clip, rad * Z >= 14 and y2 - y1 >= 2 and 2 or 1, back)
       else back() end
       local bi = s.bgimg

@@ -154,3 +154,7 @@ print(fails==0 and "SVGSIZE OK" or fails.." falhas")
 do local _, q = page([[<style>body{margin:0}p{margin:0}</style><p><img width=64 height=28> <img width=64 height=28> <img width=64 height=28> <img width=64 height=28></p><p>fim</p>]], 17)
 eq(q.text[5]:sub(1,3),"fim","duas fileiras de 28px sao 4 linhas") end
 print(fails==0 and "FILEIRA OK" or fails.." falhas")
+-- botao de uma linha nao vira ponta: cantos redondos so com 2 linhas ou mais
+do local _, q = page([[<style>body{margin:0}div{background:#f00;border-radius:6px;height:12px;width:80px}</style><div></div>]], 20)
+eq(blocks(q.text[1]),0,"uma linha fica reta") end
+print(fails==0 and "PONTA OK" or fails.." falhas")
