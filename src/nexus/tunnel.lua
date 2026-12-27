@@ -53,7 +53,7 @@ local function parse(s)
       lines[#lines + 1] = line
     else
       local name, value = line:match("^([^:]+): (.*)$")
-      if name then headers[name] = value end -- um cabecalho sem nome nao derruba o tunel
+      if name then headers[name] = value end
     end
   end
   return lines[1], {method = lines[2], path = lines[3], headers = headers, body = s:sub(e + 2)}

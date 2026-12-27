@@ -23,8 +23,9 @@ class WebSocket extends EventEmitter {
   send(data, options, cb) {
     if (typeof options === 'function') { cb = options; options = {}; }
     const binary = options && options.binary !== undefined ? options.binary : typeof data !== 'string';
-    this._deliver(() => this._ws.send(binary ? payload(data) : String(data)), cb);
+    this._deliver(() => this._push(binary ? payload(data) : String(data), binary), cb);
   }
+  _push(data) { this._ws.send(data); }
   // como no ws: so lanca se ainda conectando; fechando ou fechado, o erro vai para o callback
   _deliver(push, cb) {
     const state = this.readyState;
@@ -47,12 +48,8 @@ class Peer extends WebSocket {
     this.protocol = '';
   }
   get readyState() { return this._state; }
-  send(data, options, cb) {
-    if (typeof options === 'function') { cb = options; options = {}; }
-    const binary = options && options.binary !== undefined ? options.binary : typeof data !== 'string';
-    this._deliver(() => {
-      if (!this._conn.send(binary ? payload(data) : String(data), binary)) throw new Error('mensagem grande demais ou fila de envio cheia');
-    }, cb);
+  _push(data, binary) {
+    if (!this._conn.send(data, binary)) throw new Error('mensagem grande demais ou fila de envio cheia');
   }
   terminate() {
     this._state = 2;
