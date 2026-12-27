@@ -53,4 +53,10 @@ x1, x2, y1, y2 = mirrored(shot(page("background:#fff;border-radius:9999px", "tra
 assert(x2 - x1 + 1 == 9 and y2 - y1 + 1 == 9, ("circle of 39px in points: %dx%d"):format(x2 - x1 + 1, y2 - y1 + 1))
 -- dark bars inside the light circle
 mirrored(shot(page("background:#fff;border-radius:9999px", "#000")), "button")
+-- a one-colour logo too dark for what is behind it is lifted to white, not to a tint of the background
+local st = E.strip(E.render(E.parse{html = '<style>body{margin:0;background:#283c6e}</style><svg width="80" height="24" viewBox="0 0 80 24" fill="#14285a"><path d="M0 0h80v24H0z"/></svg>',
+  entities = function(s) return s end, load = function() return {} end}, {cols = 14, rows = 7}), 1, 7, function(b, w, h, tw, th) return E.decode(b.svg, w, h, tw, th, b.s.color) end)
+local white = false
+for _, v in ipairs(st.pal) do white = white or v == 0xFFFFFF end
+assert(white, "lifted logo is not white")
 print("DOTS OK")

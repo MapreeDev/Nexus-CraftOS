@@ -170,7 +170,7 @@ function M.paint(root, cols, T0, T1, getimg)
     local X1, X2 = max(floor(gx / 2), clip[1], 0), min(math.ceil((gx + iw) / 2), clip[3], cols)
     local Y1, Y2 = max(floor(gy / 3), clip[2], T0 - 1), min(math.ceil((gy + ih) / 3), clip[4], T1)
     -- icon/logo with the same brightness as the background disappears: lightens or darkens the whole drawing
-    local tint
+    local tint, keep
     if icon then
       local mine, n, theirs, m = 0, 0, 0, 0
       local lo, hi = 255, 0
@@ -181,7 +181,7 @@ function M.paint(root, cols, T0, T1, getimg)
         end
       end
       for y = Y1 + 1, Y2 do for x = X1 + 1, X2 do theirs, m = theirs + lum(bg[y][x]), m + 1 end end
-      if n > 0 and m > 0 and hi - lo < 90 and math.abs(mine / n - theirs / m) < 60 then tint = theirs / m < 140 and 255 or 0 end
+      if n > 0 and m > 0 and hi - lo < 90 and math.abs(mine / n - theirs / m) < 60 then tint, keep = theirs / m < 140 and 255 or 0, hi - lo < 16 and 0 or 0.2 end -- a single shade becomes it exactly
     end
     local thr, small = hard(im), iw <= 10 and ih <= 10
     if not thr and sharp then thr = 0.3 end
@@ -236,7 +236,7 @@ function M.paint(root, cols, T0, T1, getimg)
             hit = true
             local v = px[o]
             local vr, vg, vb = floor(v / 65536), floor(v / 256) % 256, v % 256
-            if tint then vr, vg, vb = vr * 0.2 + tint * 0.8, vg * 0.2 + tint * 0.8, vb * 0.2 + tint * 0.8 end
+            if tint then local t = tint * (1 - keep) vr, vg, vb = vr * keep + t, vg * keep + t, vb * keep + t end
             if a < 0.99 then local z = 1 - a vr, vg, vb = vr * a + r * z, vg * a + g * z, vb * a + b * z end
             if dith then
               local d = BAYER[xx % 4 + yy % 4 * 4]
