@@ -219,8 +219,9 @@ local function styles(pg, roots)
 end
 -- so mudam a tinta; o resto muda tamanho ou lugar
 local PAINT = {color = true, visibility = true, ["background-color"] = true, ["-webkit-text-fill-color"] = true,
-  ["border-top-color"] = true, ["border-right-color"] = true, ["border-bottom-color"] = true, ["border-left-color"] = true}
-local TINT = {"color", "bg", "grad", "bc1", "bc2", "bc3", "bc4", "hid"}
+  ["border-top-color"] = true, ["border-right-color"] = true, ["border-bottom-color"] = true, ["border-left-color"] = true,
+  ["text-decoration-line"] = true}
+local TINT = {"color", "bg", "grad", "bc1", "bc2", "bc3", "bc4", "hid", "deco"}
 local function compare(a, b)
   local tint, size = false, false
   if a == b then return tint, size end

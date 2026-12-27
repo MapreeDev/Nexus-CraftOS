@@ -307,6 +307,7 @@ function M.paint(root, cols, T0, T1, getimg)
       for r = max(T0, top), min(T1, top + lv - 1) do links[r][#links[r] + 1] = {x1, x2, link} end
     end
   end
+  local unders = {} -- sublinhados: so no fim se sabe se a linha de baixo ficou livre
   local function text(x, y, t, s, link, clip, op)
     local r = rnd(y / CH) + 1
     if r < T0 or r > T1 or r <= clip[2] or r > clip[4] then return end
@@ -327,6 +328,7 @@ function M.paint(root, cols, T0, T1, getimg)
       end
     end
     if link and x1 then links[r][#links[r] + 1] = {x1, x2, link} end
+    if s.deco and x1 then unders[#unders + 1] = {r + 1, x1, x2, s.color, clip, op} end
   end
   local TOP, BOT, LEFT, RIGHT = {1, 2}, {16, 32}, {1, 4, 16}, {2, 8, 32}
   local function edge(x, y, set, col, clip, op, w)
@@ -557,6 +559,13 @@ function M.paint(root, cols, T0, T1, getimg)
         end
       end
     end
+    -- contorno de foco: em volta da caixa, sem mexer no que esta dentro dela
+    local at = s.ring and not s.hid and f.b.n and f.b.n.ust
+    if at and (at.focus or at["focus-visible"] or at["focus-within"]) then
+      local y9 = max(y2, y1 + 1)
+      for p = max(x1 + 1, 1), min(x2, cols) do edge(p, y1, BOT, s.ring, clip, op) edge(p, y9 + 1, TOP, s.ring, clip, op) end
+      for p = max(y1 + 1, T0), min(y9, T1) do edge(x1, p, RIGHT, s.ring, clip, op) edge(x2 + 1, p, LEFT, s.ring, clip, op) end
+    end
     for _, r in ipairs(f.runs) do
       if not r.b.s.hid then (r.big and bigText or text)(x + r.x, y + r.y, r.t, r.b.s, r.b.link, clip, op * (r.b.s.out == "inline" and r.b.s.op or 1), r.big) end
     end
@@ -584,6 +593,15 @@ function M.paint(root, cols, T0, T1, getimg)
   local cb = canvasBg(root)
   if cb then fill(0, T0 - 1, cols, T1, full, (flat(cb, 1)), true) end
   context(root, 0, 0, full, 1)
+  -- sublinhado na linha de baixo, so onde nao ha texto nem encostado nele
+  for _, u in ipairs(unders) do
+    local r, x1, x2 = u[1], u[2], u[3]
+    local free = r >= T0 and r <= T1
+    for p = max(1, x1 - 1), free and min(cols, x2 + 1) or 0 do
+      if ch[r][p] ~= " " or sub[r][p] then free = false break end
+    end
+    if free then for p = x1, x2 do edge(p, r, TOP, u[4], u[5], u[6]) end end
+  end
   -- bordas viram letras de blocos (2x3 pontos por letra)
   for y = T0, T1 do
     for x, v in pairs(bits[y]) do

@@ -33,6 +33,24 @@ local function lineHeight(v, fs)
   if type(n) ~= "number" then return nil end
   return n < 5 and n * fs or n
 end
+-- cor do contorno de foco: outline, ou um box-shadow que so desenha em volta
+local function ring(d, ink)
+  local o = d["outline-style"]
+  if o and o ~= "none" then
+    local c = d["outline-color"] and V.color(d["outline-color"])
+    return type(c) == "table" and c or ink
+  end
+  for _, layer in ipairs(d["box-shadow"] and split(d["box-shadow"], ",") or {}) do
+    local c, len, inset = ink, {}, false
+    for _, t in ipairs(split(trim(layer), " ")) do
+      if t == "inset" then inset = true
+      elseif t:find("^[%-%.%d]") or t:find("^calc%(") then len[#len + 1] = num(V.len(t, d.fs), 0) or 0
+      else c = V.color(t) or c end
+    end
+    local x, y, blur, spread = len[1], len[2], len[3] or 0, len[4] or 0
+    if not inset and x == 0 and y == 0 and blur + spread > 0 and type(c) == "table" and c[4] > 0 then return c end
+  end
+end
 local function typed(d)
   local fs = d.fs
   local function L(p) local v = d[p] return v and V.len(v, fs) or nil end
@@ -92,6 +110,7 @@ local function typed(d)
     end
   end
   s.color = V.color(d.color or "#000") or {0, 0, 0, 1}
+  s.ring, s.deco = ring(d, s.color), d["text-decoration-line"] == "underline"
   local bg = d["background-color"] and V.color(d["background-color"])
   if bg == "current" then bg = s.color end
   if bg and bg[4] > 0 then s.bg = bg end
@@ -234,6 +253,8 @@ function M.build(root, bk, tk)
     end
     return found
   end
+  -- o contorno (outline, box-shadow) so e desenhado no elemento com foco
+  local function focused(n) return n.ust and (n.ust.focus or n.ust["focus-visible"] or n.ust["focus-within"]) end
   -- o texto das caixas, para medir um inline
   local function plain(kids, out)
     local t = out or {}
@@ -374,7 +395,7 @@ function M.build(root, bk, tk)
               if t then b.kids = {{text = t, s = b.s, ord = ord, link = b.link}} end
             end
             -- fundo por imagem em inline (icone ao lado do link): curto, vira caixa como um inline-block
-            if cs.bgimg and cs.out == "inline" and #plain(b.kids) <= 40 then
+            if (cs.bgimg or cs.ring and focused(c)) and cs.out == "inline" and #plain(b.kids) <= 40 then
               b.s = copy(cs) cs = b.s
               b.deco = plain(b.kids):find("%S") ~= nil -- enfeite atras do texto, e nao icone
               cs.out, cs.inner, cs.w, cs.h = "atom", "block", nil, not b.deco and CH or nil -- vazio: a altura da linha

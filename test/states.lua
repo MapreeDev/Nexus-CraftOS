@@ -99,3 +99,26 @@ do
   eq(p.target.ust.target, true, ":target pelo #id")
   print(fails == 0 and "ESTADOS OK (motor)" or fails .. " falhas no motor")
 end
+-- teclas apertadas enquanto a pagina e remontada pelo :focus nao se perdem
+do
+  local page = "<title>T</title><style>input:focus{padding:6px}</style><form action=/get><input id=q name=q placeholder=busca></form>" .. ("<p>linha <b>de</b> texto</p>"):rep(400)
+  http.get = function() return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end, readAll = function() return page end,
+    getResponseCode = function() return 200 end, close = function() end} end
+  local n = 0
+  local steps = coroutine.wrap(function()
+    local x, y = at("busca")
+    Q[#Q + 1] = {"mouse_click", 1, x, y}
+    for c in ("oi"):gmatch(".") do Q[#Q + 1] = {"char", c} end
+    coroutine.yield({"mouse_up", 1, x, y})
+    coroutine.yield({"nada"})
+    eq(find("oi") ~= nil, true, "digitado durante a remontagem")
+    n = 1
+    coroutine.yield(nil)
+  end)
+  local t = os.clock()
+  function IDLE() if os.clock() - t < 0.5 then return {"nada"} end return steps() end
+  PC.rows = {}
+  assert(pcall(assert(loadfile("/nexus/web.lua")), "https://t.test/s"))
+  eq(n, 1, "chegou ao fim")
+  print(fails == 0 and "TECLAS OK" or fails .. " falhas")
+end

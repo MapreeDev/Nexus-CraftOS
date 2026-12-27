@@ -224,6 +224,7 @@ local last, light = 0, 0
 local CANCEL = {}
 local scripting    -- corrotina dos scripts: so ela pode ceder no meio do JS
 local reply
+local INPUT = {char = true, key = true, key_up = true, paste = true, mouse_click = true, mouse_up = true, mouse_drag = true, mouse_scroll = true, monitor_touch = true}
 local function tick(k)
   if k then light = light + 1 if light < 60 then return end light = 0 end
   local now = os.epoch("utc")
@@ -231,10 +232,14 @@ local function tick(k)
     if running and running.gen ~= gen then error(CANCEL, 0) end
     os.queueEvent("web_tick")
     -- na corrotina dos scripts (ela tambem remonta a tela) filtrar o evento jogaria fora as respostas
+    -- na corrotina da entrada (o foco remonta a pagina), o que foi digitado volta para a fila
+    local typed = {}
     repeat
       local e = {os.pullEvent()}
-      if coroutine.running() == scripting then reply(e) end
+      if coroutine.running() == scripting then reply(e)
+      elseif coroutine.running() == nav.ui and INPUT[e[1]] then typed[#typed + 1] = e end
     until e[1] == "web_tick"
+    for _, e in ipairs(typed) do os.queueEvent(table.unpack(e)) end
     last = os.epoch("utc")
   end
 end
@@ -1255,6 +1260,7 @@ local function click(v, x, y)
   end
 end
 local function ui()
+  nav.ui = coroutine.running()
   local timer, ctrl
   local ZKEY = {}
   for d, names in pairs{[1] = {"equals", "numPadAdd"}, [-1] = {"minus", "numPadSubtract"}, [0] = {"zero", "numPad0"}} do

@@ -15,7 +15,7 @@ ol{list-style-type:decimal}
 ul ul,ol ul,ul ol,ol ol{margin-top:0;margin-bottom:0}
 li{display:list-item}
 h1{font-size:2em;margin:16px 0}h2{font-size:1.5em;margin:16px 0}h3,h4,h5,h6{margin:16px 0}
-a[href]{color:#0000ee}
+a[href]{color:#0000ee;text-decoration:underline}
 pre,textarea{white-space:pre-wrap}
 nobr{white-space:nowrap}
 center{text-align:center}

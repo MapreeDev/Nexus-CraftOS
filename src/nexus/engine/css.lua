@@ -17,8 +17,9 @@ justify-items justify-self place-items place-content place-self order gap row-ga
 grid-column grid-column-start grid-column-end grid-row grid-row-start grid-row-end grid-auto-flow overflow overflow-x overflow-y
 visibility opacity z-index top right bottom left inset inset-inline inset-block inset-inline-start inset-inline-end inset-block-start
 inset-block-end transform translate scale transform-origin aspect-ratio box-sizing vertical-align inline-size block-size max-inline-size min-inline-size
-all content container container-type direction column-count column-width columns grid-template-rows grid-auto-rows grid-template-areas grid-area table-layout border-spacing border-collapse border-radius mask mask-image -webkit-mask -webkit-mask-image clip object-fit clip-path -webkit-line-clamp -ee-clearfix line-height]])
-local INHERIT = {"direction", "border-collapse", "border-spacing", "color", "visibility", "white-space", "text-align", "text-transform", "list-style-type", "line-height"}
+all content container container-type direction column-count column-width columns grid-template-rows grid-auto-rows grid-template-areas grid-area table-layout border-spacing border-collapse border-radius mask mask-image -webkit-mask -webkit-mask-image clip object-fit clip-path -webkit-line-clamp -ee-clearfix line-height
+outline outline-color outline-style box-shadow text-decoration text-decoration-line]])
+local INHERIT = {"direction", "border-collapse", "border-spacing", "color", "visibility", "white-space", "text-align", "text-transform", "list-style-type", "line-height", "text-decoration-line"} -- o sublinhado vale para o que esta dentro
 local ALIAS = {["inline-size"] = "width", ["block-size"] = "height", ["max-inline-size"] = "max-width", ["min-inline-size"] = "min-width",
   ["grid-gap"] = "gap", mask = "mask-image", ["-webkit-mask"] = "mask-image", ["-webkit-mask-image"] = "mask-image", ["-webkit-background-clip"] = "background-clip"}
 for _, p in ipairs({"margin", "padding"}) do
@@ -782,6 +783,14 @@ local EXP = {
   end,
   ["list-style"] = function(d, v) for _, t in ipairs(split(v, " ")) do if t ~= "inside" and t ~= "outside" then d["list-style-type"] = t end end end,
   overflow = function(d, v) two(d, v, "overflow-x", "overflow-y") end,
+  ["text-decoration"] = function(d, v) d["text-decoration-line"] = v:find("underline", 1, true) and "underline" or "none" end,
+  outline = function(d, v)
+    d["outline-color"], d["outline-style"] = nil, "solid"
+    for _, t in ipairs(split(v, " ")) do
+      if t == "none" or t == "0" or t == "0px" then d["outline-style"] = "none"
+      elseif V.color(t) then d["outline-color"] = t end
+    end
+  end,
   font = function(d, v) for _, t in ipairs(split(v, " ")) do local s, lh = t:match("^([%d%.]+[%a%%]+)/?(.*)$") if s then d["font-size"], d["line-height"] = s, lh ~= "" and lh or "normal" break end end end,
 }
 for _, p in ipairs({"width", "style", "color"}) do
