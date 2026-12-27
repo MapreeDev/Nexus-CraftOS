@@ -822,6 +822,34 @@ function nav.webgpu(s)
     raw = function(t) return s.raw and s.raw[t] end})
   return s.gpu
 end
+local function run(s, D, n, code, u, module)
+  guard(function()
+    D.current = not module and n or nil
+    local good, err = s.R.run(code, u, module)
+    D.current = nil
+    if not good then jslog("error", err) end
+    s.R.jobs()
+  end)
+end
+-- <script src> and <link rel=stylesheet> inserted by a script: fetched, then "load" or "error"
+local function insertedResource(s, D, n)
+  local a, sheet = n.attrs, n.tag == "link"
+  if sheet and (a.rel or ""):lower() ~= "stylesheet" or not sheet and not JSTYPE[(a.type or ""):lower()] then return end
+  local ref = sheet and a.href or not sheet and a.src
+  local u = ref and W.resolve(s.url, ref)
+  if not u then return end
+  request(u, "GET", nil, nil, function(code, text)
+    local ok = code >= 200 and code < 300
+    if ok and sheet then
+      table.insert(s.p.sheets, {css = text, href = u, media = a.media})
+      D.restyle()
+    elseif ok then
+      ok = fits(s, text, u)
+      if ok then run(s, D, n, text, u, (a.type or ""):lower() == "module") end
+    end
+    guard(D.fire, n, ok and "load" or "error", {bubbles = false})
+  end)
+end
 local function boot(s)
   -- not in the install: the first page with scripts downloads it
   local why = nav.part("js")
@@ -868,6 +896,7 @@ local function boot(s)
       scroll = function(n, y) nav.jump(n, y) end,
       scrollPos = function() local v = views[1] return v.page and floor(v.scroll * 12 / v.page.zoom) or 0 end,
       http = request, status = setStatus, rect = rect, sight = sight,
+      load = function(n) if s == js and s.D then insertedResource(s, s.D, n) end end,
       size = function()
         local v = views[1]
         E.viewport(v.w, max(3, v.h - 2), v.zoom / 100)
@@ -958,13 +987,7 @@ local function boot(s)
     i = i + 1
     local code = q.code or ""
     if code ~= "" and fits(s, code, q.url) then
-      guard(function()
-        D.current = not q.module and q.n or nil
-        local good, err = R.run(code, q.url or s.url, q.module)
-        D.current = nil
-        if not good then jslog("error", err) end
-        R.jobs()
-      end)
+      run(s, D, q.n, code, q.url or s.url, q.module)
     end
     s.tasks[#s.tasks + 1] = nextScript
   end

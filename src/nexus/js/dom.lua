@@ -1,6 +1,7 @@
 -- dom.js: the DOM as scripts see it. Wraps the nodes of engine/dom.lua (one object per node, no copy).
 -- return function(R, o) with o = {root, title, url, changed(), navigate(url), parse(html)->root, css,
---   http(url, method, body, headers, cb(status, text, type, url)), resolve(u), status(s), size() -> w,h}
+--   http(url, method, body, headers, cb(status, text, type, url)), resolve(u), status(s), size() -> w,h,
+--   load(node): a <script> or <link> the page inserted}
 return function(R, o)
 local NULL, unpack = R.NULL, table.unpack or unpack
 local C = o.css
@@ -152,7 +153,12 @@ local function insert(p, list, before)
   end
   touch(p)
   for _, c in ipairs(list) do
-    D.deep(c, function(e) if D.connected(e) then D.custom("connect", e) end end)
+    D.deep(c, function(e)
+      if not D.connected(e) then return end
+      D.custom("connect", e)
+      -- only what a script created loads; what comes from innerHTML stays inert
+      if e.created and o.load then e.created = nil o.load(e) end
+    end)
   end
   changed()
 end
@@ -507,6 +513,7 @@ method("getElementsByClassName", 1, function(n, s) return list(query(n, (" " .. 
 method("getElementsByName", 1, function(n, s) return list(query(n, '[name="' .. str(s) .. '"]', true)) end)
 method("createElement", 1, function(_, t)
   local n = element(str(t):lower())
+  n.created = n.tag == "script" or n.tag == "link" or nil
   local x = wrap(n)
   D.custom("born", n)
   return x
@@ -819,6 +826,8 @@ function wrap(n)
   return x
 end
 D.wrap, D.node = wrap, node
+-- the style sheets changed
+function D.restyle() book = nil changed() end
 
 -- ===== events coming from the screen =====
 function D.fire(n, type_, init)

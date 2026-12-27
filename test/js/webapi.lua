@@ -37,6 +37,10 @@ local cases = {
   {"on demand, microtasks do not help", "let o='';Promise.resolve().then(()=>o+='m');new Blob([]);o+='s';setTimeout(()=>t(o==='sm'),0)"},
   {"selectors in long lists", "const u=document.createElement('ul');u.innerHTML='<li class=a>1</li>x<li>2</li><li class=a><b></b><i></i></li><li>4</li>';document.body.append(u);const q=s=>[...u.querySelectorAll(s)].map(e=>e.tagName+[...u.querySelectorAll('li')].indexOf(e.closest('li'))).join();const got=[q('li:nth-child(2)'),q('li.a ~ li'),q('li.a + li'),q('b + i'),q('li:last-child'),q('li.a b, li:first-child')].join(';');u.remove();t(got==='LI1;LI1,LI2,LI3;LI1,LI3;I2;LI3;LI0,B2')"},
   {"client rects", "const p=document.querySelector('p'),d=document.createElement('div');setTimeout(()=>{const r=p.getClientRects();t(r.length===1&&r[0].width>0&&r.item(0)===r[0]&&r.item(1)===null&&d.getClientRects().length===0)},300)"},
+  {"inserted script", "const s=document.createElement('script');s.src='/extra.js';s.onload=()=>t(window.extra==='/extra.js'&&document.currentScript===null);s.onerror=()=>say('error');document.body.appendChild(s)"},
+  {"inserted script that fails", "const s=document.createElement('script');s.src='/missing.js';s.addEventListener('error',()=>t(true));s.onload=()=>say('load');document.body.appendChild(s)"},
+  {"script from innerHTML", "const d=document.createElement('div');d.innerHTML='<script src=/never.js></scr'+'ipt>';document.body.appendChild(d);setTimeout(()=>t(!window.never),500)"},
+  {"inserted stylesheet", "const e=document.createElement('em'),l=document.createElement('link');document.body.append(e);l.rel='stylesheet';l.href='/extra.css';l.onload=()=>t(getComputedStyle(e).display==='none');l.onerror=()=>say('error');document.body.appendChild(l)"},
   {"open navigates", "setTimeout(()=>open('/nova'),2000);t(true)"},
 }
 local html, got = {"<body><p>x</p>"}, {}
@@ -49,9 +53,11 @@ http.get = function(o)
   local i, s = o.url:match("^https://r%.test/(%d+)/(.*)")
   if i then got[tonumber(i)] = s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end) end
   if o.url:find("/nova") then went = true end
-  local b = o.url:find("/grande") and ("x"):rep(40000) or (i or o.url ~= "https://exemplo.test/") and "" or table.concat(html)
+  if o.url:find("/never.js") then got.never = true end
+  local extra = o.url:find("/extra%.js") and "window.extra=document.currentScript.getAttribute('src')" or o.url:find("/extra%.css") and "em{display:none}"
+  local b = extra or o.url:find("/grande") and ("x"):rep(40000) or (i or o.url ~= "https://exemplo.test/") and "" or table.concat(html)
   return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end, readAll = function() return b end,
-    getResponseCode = function() return 200 end, close = function() end}
+    getResponseCode = function() return o.url:find("/missing%.js") and 404 or 200 end, close = function() end}
 end
 MON, MONS.right = nil, nil
 local n = 0
