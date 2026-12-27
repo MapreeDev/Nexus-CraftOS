@@ -13,3 +13,12 @@ console.log(/\//.source, /[/]/.test("/"), /\u0041/.test("A"), /[\x41-\x43]+/.exe
 const y = /b/y; y.lastIndex = 1; console.log(y.test("abc"), y.lastIndex, y.test("abc"));
 console.log("aBc".replace(/b/i, (m, off, str) => `${m}:${off}:${str}`), "%s|%d".replace(/%([sd])/g, (_, t) => t));
 console.log("x".repeat(20000).match(/^.*$/)[0].length, "ab".repeat(3000).match(/^(?:ab)*$/)[0].length);
+// anchors and the required first character must not change which positions match
+{
+  const all = (re, s) => { const r = []; let m; re.lastIndex = 0; while ((m = re.exec(s))) { r.push(m.index + ':' + m[0]); if (!re.global || m[0] === '') break } return r.join() || '-' }
+  console.log(all(/^ab/, 'ab ab'), all(/^ab/, 'x ab'), all(/^ab/g, 'abab'), all(/^ab/gm, 'ab\nab'), all(/a|^b/, 'xxa'), all(/^a|b/g, 'abab'), all(/(^a)b/, 'ab'))
+  console.log(all(/key=(\w)/g, 'a key=1 key=2'), all(/abc/gi, 'xxABCabc'), all(/a*b/g, 'aab b'), all(/ab?c/g, 'ac abc'), all(/a{0}b/g, 'ab'), all(/x|y/g, 'axby'), all(/q/g, 'zzz'), all(/\.js/g, 'a.js b.js'))
+  console.log(all(/(a)b/g, 'ab cab'), all(/(?=a)a/g, 'baa'), all(/(?<=x)a/g, 'xa a'), all(/\ba/g, 'a ba a'), all(/[0-9]+/g, 'v1.22'), all(/z(?:a|b)/g, 'za zb zc'))
+  const s = /b/y; s.lastIndex = 1; console.log(s.test('ab'), s.lastIndex, s.test('ab'))
+  console.log('a,b;c'.split(/;|,/).join('|'), 'aXaX'.split(/x/i).join('|'), 'abab'.replace(/^ab/g, '_'), 'abab'.search(/b/))
+}

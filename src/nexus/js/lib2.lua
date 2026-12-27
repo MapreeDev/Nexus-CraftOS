@@ -393,7 +393,9 @@ local function compile(src, flags)
   local function lit(str)
     if #str == 1 then local a = byte(str) local o = fold(a) return single(function(b) return b == a or b == o end) end
     local n, low = #str, icase and str:lower() or str
-    return {m = function(s, i, c, k)
+    local a = byte(str)
+    local o = fold(a)
+    return {first = function(b) return b == a or b == o end, m = function(s, i, c, k)
       local x = sub(s, i, i + n - 1)
       if icase then x = x:lower() end
       if x == low then return k(i + n) end
@@ -475,7 +477,7 @@ local function compile(src, flags)
       local a, rest = list[j].m, m
       m = function(s, i, c, k) return a(s, i, c, function(e) return rest(s, e, c, k) end) end
     end
-    return {m = m}
+    return {m = m, first = list[1].one or list[1].first}
   end
   local disjunction
   local function look(body, ahead, neg)
@@ -632,30 +634,36 @@ local function compile(src, flags)
     repeat
       local list = {}
       while p <= #src and peek() ~= "|" and peek() ~= ")" do list[#list + 1] = term() end
-      alts[#alts + 1] = seq(list).m
+      alts[#alts + 1] = seq(list)
     until not eat("|")
-    if #alts == 1 then return {m = alts[1]} end
+    if #alts == 1 then return alts[1] end
     return {m = function(s, i, c, k)
       for j = 1, #alts do
         step()
-        local r = alts[j](s, i, c, k)
+        local r = alts[j].m(s, i, c, k)
         if r then return r end
       end
     end}
   end
-  local root = disjunction().m
+  local tree = disjunction()
+  -- start positions that cannot match: all but the first under ^, and those not holding a mandatory first byte
+  local root, first = tree.m, tree.one or tree.first
+  local anchored = not multi and sub(src, 1, 1) == "^" and not find(src, "|", 1, true)
   if p <= #src then bad("unmatched ')'") end
   for _, n in ipairs(backnames) do if not names[n] then bad("invalid named reference") end end
   local function done(e) return e end
   -- casa em s a partir de i (1-based); devolve inicio, fim (exclusivo), capturas
   local function exec(s, i, sticky)
     steps = 0
-    for at = i, sticky and i or #s + 1 do
+    for at = i, (sticky or anchored) and i or #s + 1 do
       beat = beat + 1
       if beat > 4000 then beat = 0 R.pulse() end
-      local c = {}
-      local e = root(s, at, c, done)
-      if e then return at, e, c end
+      local b = first and byte(s, at)
+      if not first or b and first(b) then
+        local c = {}
+        local e = root(s, at, c, done)
+        if e then return at, e, c end
+      end
     end
   end
   return exec, ncap, names
