@@ -490,6 +490,14 @@ class FormData {
       l.push([name, String(e.value)]) })
   }
   append(k, v, n){ this.l.push([String(k), value(v, n)]) }
+  // como o corpo vai pela rede (fetch e XHR): multipart
+  __encode(){
+    var b = "----nexus" + Math.random().toString(36).slice(2);
+    var q = function(s){ return s.replace(/"/g, "%22").replace(/\r/g, "%0D").replace(/\n/g, "%0A") };
+    return [this.l.map(function(p){ var file = p[1] instanceof Blob;
+      return "--" + b + "\r\nContent-Disposition: form-data; name=\"" + q(p[0]) + "\"" +
+        (file ? "; filename=\"" + q(p[1].name) + "\"\r\nContent-Type: " + (p[1].type || "application/octet-stream") : "") +
+        "\r\n\r\n" + (file ? text(p[1].b) : p[1]) + "\r\n" }).join("") + "--" + b + "--\r\n", "multipart/form-data; boundary=" + b] }
   delete(k){ this.l = this.l.filter(function(p){ return p[0] !== k }) }
   get(k){ var p = this.l.find(function(p){ return p[0] === k }); return p ? p[1] : null }
   getAll(k){ return this.l.filter(function(p){ return p[0] === k }).map(function(p){ return p[1] }) }
@@ -546,7 +554,7 @@ function fetch(input, init){
   return new Promise(function(ok, fail){
     if (signal && signal.aborted) return fail(signal.reason);
     headers = new g.Headers(headers);
-    if (body instanceof FormData) { body = Array.from(body).map(function(p){ return encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1] instanceof Blob ? text(p[1].b) : p[1]) }).join("&"); headers.set("content-type", "application/x-www-form-urlencoded") }
+    if (body instanceof FormData) { var m = body.__encode(); body = m[0]; headers.set("content-type", m[1]) }
     else if (body !== undefined && body !== null) {
       var kind = body instanceof g.URLSearchParams ? "application/x-www-form-urlencoded;charset=UTF-8" : body instanceof Blob && body.type;
       if (kind && !headers.has("content-type")) headers.set("content-type", kind);

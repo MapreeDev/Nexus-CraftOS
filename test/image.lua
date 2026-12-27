@@ -1,5 +1,6 @@
 -- endereco que devolve imagem vira pagina com a imagem, em vez de erro
-local W = dofile("src/nexus/webnet.lua")
+os.epoch = os.epoch or function() return os.time() * 1000 end
+local W = assert(loadfile("src/nexus/webnet.lua"))(nil, assert(loadfile("src/nexus/sitedata.lua"))())
 local kind
 http = {checkURL = function() return true end}
 local function reply() return {getResponseHeaders = function() return {["Content-Type"] = kind} end, getResponseCode = function() return 200 end,
@@ -20,7 +21,7 @@ kind = "application/zip"
 assert(not W.get("https://a.com/x.zip"))
 print("IMAGE OK")
 -- video: pelo nome nem baixa; pelo tipo nao le o corpo
-local W2 = dofile("src/nexus/webnet.lua")
+local W2 = assert(loadfile("src/nexus/webnet.lua"))(nil, assert(loadfile("src/nexus/sitedata.lua"))())
 local gets, read, sent = 0, false, nil
 http.get = function(o) gets = gets + 1 sent = o.headers
   return {getResponseHeaders = function() return {["Content-Type"] = kind} end, getResponseCode = function() return 200 end,

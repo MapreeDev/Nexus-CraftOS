@@ -365,9 +365,17 @@ local function move(dir)
 end
 
 -- ===== envio =====
-local function payload(form, button)
+local function utf8(s) return (s:gsub("[\128-\255]", function(c) local b = c:byte() return string.char(192 + floor(b / 64), 128 + b % 64) end)) end
+-- corpo do envio; multipart devolve {body, type} (sem conteudo de arquivo)
+local function payload(form, button, multipart)
   local out = {}
-  local function add(k, v) out[#out + 1] = W.urlencode(k) .. "=" .. W.urlencode((v:gsub("\r?\n", "\r\n"))) end
+  local boundary = multipart and "----nexus" .. os.epoch("utc") .. math.random(1, 1e9)
+  local function add(k, v, file)
+    v = v:gsub("\r?\n", "\r\n")
+    if not boundary then out[#out + 1] = W.urlencode(k) .. "=" .. W.urlencode(v) return end
+    out[#out + 1] = "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"" .. utf8((k:gsub('"', "%%22"))) .. "\""
+      .. (file and '; filename=""\r\nContent-Type: application/octet-stream' or "") .. "\r\n\r\n" .. utf8(v) .. "\r\n"
+  end
   for _, n in ipairs(list) do
     local k, name = kind(n), n.attrs.name
     if n.ff == form and not n.off then
@@ -381,12 +389,13 @@ local function payload(form, button)
         elseif k == "select" then
           local _, _, o = chosen(n)
           if o and not o.off then add(name, o.value) end
-        elseif k == "file" then add(name, "")
+        elseif k == "file" then add(name, "", true)
         else add(name, value(n)) end
       end
     end
   end
-  return table.concat(out, "&")
+  if not boundary then return table.concat(out, "&") end
+  return {body = table.concat(out) .. "--" .. boundary .. "--\r\n", type = "multipart/form-data; boundary=" .. boundary}
 end
 local function missing(form)
   local group = {}
@@ -406,16 +415,17 @@ local function missing(form)
     end
   end
 end
-local function submit(n)
+-- scripted: form.submit()/requestSubmit() do script: o evento ja foi (ou nao existe), sem validar e sem botao
+local function submit(n, scripted)
   local form = n.ff
-  if form and not emit(form, "submit") then return end
+  if form and not scripted and not emit(form, "submit") then return end
   if not form then if env.scripted and env.scripted() then return end return warn("Este campo precisa de JavaScript") end
   local button = SEND[kind(n)] and n
-  if not button then
+  if not button and not scripted then
     for _, q in ipairs(list) do if q.ff == form and SEND[kind(q)] then button = q break end end
   end
   if button and button.off then return end
-  if not (form.attrs.novalidate or button and button.attrs.formnovalidate) then
+  if not (scripted or form.attrs.novalidate or button and button.attrs.formnovalidate) then
     local bad = missing(form)
     if bad then
       setFocus(bad)
@@ -426,9 +436,9 @@ local function submit(n)
   local action = a.attrs.formaction or form.attrs.action or ""
   local method = (a.attrs.formmethod or form.attrs.method or "get"):lower()
   if method == "dialog" then return end
-  local u = action:match("^%s*$") and env.url():gsub("#.*", "") or W.resolve(env.url(), action)
+  local u = action:match("^%s*$") and env.url():gsub("#.*", "") or W.resolve(env.base(), action)
   if not u or not u:match("^https?://") then return warn("Este formul\225rio precisa de JavaScript") end
-  local data = payload(form, button)
+  local data = payload(form, button, method == "post" and (a.attrs.formenctype or form.attrs.enctype or ""):lower() == "multipart/form-data")
   setFocus(nil)
   if method == "post" then env.go(u, data) else env.go(u:gsub("%?.*$", "") .. "?" .. data) end
 end

@@ -1,5 +1,5 @@
 -- webnet: baixa paginas e resolve enderecos; texto vira Latin-1
-local given = ...
+local given, data = ...
 -- o navegador passa o seu http, que tambem alcanca os computadores do jogo; sem ele vale o global da hora do pedido
 local http = type(given) == "table" and given or setmetatable({}, {__index = function(_, k) return http[k] end})
 local M = {}
@@ -98,57 +98,25 @@ end
 
 -- ===== rede =====
 local function yield() os.queueEvent("webnet_tick") os.pullEvent("webnet_tick") end
--- cookies de sessao: dominio -> nome -> {v, secure}; so na memoria
-local jar = {}
-local function under(host, domain) return host == domain or ("." .. host):sub(-#domain - 1) == "." .. domain end
-local function keep(host, header)
-  -- varios Set-Cookie chegam juntos, separados por virgula (a data de Expires tambem tem uma)
-  for one in header:gsub(",%s*([^;,=%s]+=)", "\n%1"):gmatch("[^\n]+") do
-    local name, v = one:match("^%s*([^;=%s]+)%s*=%s*([^;]*)")
-    if name then
-      local attrs = one:lower()
-      local domain = attrs:match(";%s*domain%s*=%s*%.?([%w%.%-]+)")
-      if not (domain and domain:find(".", 1, true) and under(host, domain)) then domain = host end
-      jar[domain] = jar[domain] or {}
-      local gone = v == "" or tonumber(attrs:match(";%s*max%-age%s*=%s*(%-?%d+)") or 1) <= 0
-      jar[domain][name] = not gone and {v = v, secure = attrs:find(";%s*secure") ~= nil} or nil
-    end
-  end
-end
-local function cookies(host, https)
-  local out = {}
-  for domain, list in pairs(jar) do
-    if under(host, domain) then
-      for name, c in pairs(list) do if https or not c.secure then out[#out + 1] = name .. "=" .. c.v end end
-    end
-  end
-  table.sort(out)
-  if out[1] then return table.concat(out, "; ") end
-end
 -- uma ida ao servidor, sem seguir redirecionamento; devolve resposta e cabecalhos, ou nil e o erro
-local function fetch(url, post, referer)
-  local proto, host = url:match("^(%a+)://([^/?#:]+)")
-  host = (host or ""):lower()
-  local headers = {["User-Agent"] = UA, ["Accept-Language"] = "pt-BR,pt;q=0.9,en;q=0.8", Cookie = cookies(host, proto == "https")}
-  if post then headers["Content-Type"] = "application/x-www-form-urlencoded" end
-  if referer then -- como os navegadores: a pagina inteira na mesma origem, so a origem fora dela
-    local from = referer:match("^https?://[^/?#]+")
-    if from and not (referer:find("^https:") and url:find("^http:")) then
-      headers.Referer = from == url:match("^https?://[^/?#]+") and referer:gsub("#.*", "") or from .. "/"
-    end
-  end
+local function fetch(url, post, referer, origin)
+  local method = post and "POST" or "GET"
+  local headers = {["User-Agent"] = UA, ["Accept-Language"] = "pt-BR,pt;q=0.9,en;q=0.8",
+    Cookie = data.header(url, {from = referer, top = true, method = method}), Referer = referer and data.referer(referer, url), Origin = origin}
+  local body, kind = post, "application/x-www-form-urlencoded"
+  if type(post) == "table" then body, kind = post.body, post.type end
+  if post then headers["Content-Type"] = kind end
   local send = post and http.post or http.get
   local r, err, bad
   for try = 1, post and 1 or 3 do -- POST nunca e repetido sozinho
-    r, err, bad = send({url = url, body = post, binary = true, timeout = 15, headers = headers, redirect = false})
+    r, err, bad = send({url = url, body = body, binary = true, timeout = 15, headers = headers, redirect = false})
     r = r or bad
     if r and r.getResponseCode() < 500 then break end
     if try < 3 and not post then if r then r.close() r = nil end sleep(try) end
   end
   if not r then return nil, tostring(err) end
-  local h = {}
-  for k, v in pairs(r.getResponseHeaders()) do h[k:lower()] = v end
-  if h["set-cookie"] then keep(host, h["set-cookie"]) end
+  local h = data.lower(r.getResponseHeaders())
+  if h["set-cookie"] then data.set(url, h["set-cookie"], referer, true) end
   return r, h
 end
 -- endereco direto de um video: o navegador nao baixa, quem toca e o relay
@@ -163,19 +131,23 @@ local function wrap(tag, url)
   return '<style>body{margin:0;background:#111}img,video{display:block;margin:0 auto;max-width:100%}video{width:100%}</style><title>' .. (src:match("([^/?]+)[^/]*$") or "midia")
     .. '</title><' .. tag .. ' src="' .. src .. '"></' .. tag .. '>'
 end
--- corpo, tipo, codigo e endereco final; com "post" (corpo ja codificado) faz POST
+-- corpo, tipo, codigo e endereco final; com "post" (corpo ja codificado, ou {body, type}) faz POST.
+-- referer e a pagina que pediu a navegacao (nil = digitado, recarregado)
 function M.get(url, post, referer)
   local r, h, code
+  -- os formularios exigem Origin contra CSRF; depois de um salto entre outras origens ele vira "null"
+  local origin = post and referer and data.origin(referer)
   for _ = 1, 8 do
     local valid, why = http.checkURL(url)
     if not valid then return nil, tostring(why) end
     if not post and M.isMedia(url) then return wrap("video", url), "text/html", 200, url end
-    r, h = fetch(url, post, referer)
+    r, h = fetch(url, post, referer, post and origin or nil)
     if not r then return nil, h end
     code = r.getResponseCode()
     local to = code >= 300 and code < 400 and h.location and M.resolve(url, h.location)
     if not to then break end
     r.close()
+    if post and data.origin(to) ~= data.origin(url) and data.origin(url) ~= origin then origin = "null" end
     url = to
     if code ~= 307 and code ~= 308 then post = nil end
   end

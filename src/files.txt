@@ -13,6 +13,7 @@ nexus/engine/ua.lua
 nexus/engine/value.lua
 nexus/engine/webp.lua
 nexus/engine/webpl.lua
+nexus/fetch.lua
 nexus/files.lua
 nexus/home.lua
 nexus/identity.lua
@@ -43,6 +44,7 @@ nexus/node/url.js
 nexus/node/util.js
 nexus/node/ws.js
 nexus/players.lua
+nexus/sitedata.lua
 nexus/sound.lua
 nexus/tunnel.lua
 nexus/tv.lua

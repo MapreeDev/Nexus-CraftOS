@@ -296,7 +296,7 @@ end
 
 -- on = {open(protocolo), message(dados, binario), error(msg), close(codigo, motivo, limpo)}
 -- devolve a conexao: send(dados, binario), close(codigo, motivo)
-local function internet(url, protocols, on)
+local function internet(url, protocols, on, more)
   local key, n = url, 1
   while web[key] do n = n + 1 key = url .. "#" .. n end
   local c = {on = on, state = "connecting"}
@@ -311,16 +311,18 @@ local function internet(url, protocols, on)
     closed(self, code or 1005, reason or "", self.ws ~= nil)
   end
   web[key] = c
-  local headers_ = protocols[1] and {["Sec-WebSocket-Protocol"] = table.concat(protocols, ", ")} or nil
+  local headers_ = {["Sec-WebSocket-Protocol"] = protocols[1] and table.concat(protocols, ", ") or nil}
+  for k, v in pairs(more or {}) do headers_[k] = v end
+  if not next(headers_) then headers_ = nil end
   if not (http and http.websocketAsync) or not pcall(http.websocketAsync, key, headers_) then
     os.queueEvent("websocket_failure", key, "WebSocket desligado")
   end
   return c
 end
 
-function M.connect(url, protocols, on)
+function M.connect(url, protocols, on, headers)
   local to, port, path = M.parse(url)
-  if not to then return internet(url, protocols, on) end
+  if not to then return internet(url, protocols, on, headers) end
   local me = os.getComputerID()
   local c = newConn(to, newId(), "c", on)
   if to ~= me and not online() then

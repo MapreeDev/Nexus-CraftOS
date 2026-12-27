@@ -28,7 +28,15 @@ Depois digite `nexus`, ou `nexus neotrip.ai`. Quando sai versão nova, a página
 Com monitor avançado, o site aparece nele e no computador, cada um com o seu desenho. Monitores podem ser ligados ou retirados com o navegador aberto.
 
 JavaScript básico: scripts simples funcionam; sites que dependem de módulos ou de frameworks grandes ainda aparecem incompletos.
-Formulários são enviados por GET ou POST; cookies ficam só na memória, até fechar o navegador. Não envia arquivos.
+Formulários são enviados por GET ou POST. Não envia arquivos.
+
+### Login e dados dos sites
+
+O login comum funciona: cookies, `localStorage`, redirecionamentos e a proteção CSRF dos sites. O que o site marca com validade (o "lembrar de mim") e o `localStorage` ficam no arquivo `/.nexus-dados` e valem depois de fechar; cookies de sessão somem ao sair.
+
+**Quem usa este computador consegue ler esse arquivo** (e quem tiver acesso ao mundo do jogo também). Ele não é cifrado. Em computador compartilhado, não marque "lembrar" e apague os dados depois de usar.
+
+Para ver e apagar por site, digite `local/dados` na barra de endereço. No disco há teto: 16 KB de `localStorage` por origem e 48 KB no total.
 
 ## Vídeo com som
 
