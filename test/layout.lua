@@ -162,3 +162,7 @@ print(fails==0 and "PONTA OK" or fails.." falhas")
 do local _, q = page([[<style>body{margin:0;background:#fff}a{display:inline-block;border:1px solid #fff0;padding:0 8px}</style><a href=x>Tags</a>]], 20)
 eq(q.bg[1]:sub(1,1), q.bg[1]:sub(20,20), "fundo igual ao da pagina") end
 print(fails==0 and "TRANSPARENTE OK" or fails.." falhas")
+-- h2 de 24px (README, artigos) sai maior que o texto
+do local _, q = page("<style>body{margin:0}h2{margin:0;font-size:24px}</style><h2>Tech</h2>", 20)
+eq(blocks(q.text[1]) > 0, true, "h2 em blocos") end
+print(fails==0 and "H2 OK" or fails.." falhas")

@@ -5,7 +5,7 @@ local CW, CH = 8, 12 -- px de CSS por letra; mudam com o zoom
 -- titulo em blocos (2 ou 3 linhas): vale o tamanho na tela; texto comum nunca, nem com zoom
 local function level(fs)
   local px = fs >= 20 and fs * V.zoom or 0
-  return px >= 40 and 3 or px >= 28 and 2
+  return px >= 40 and 3 or px >= 24 and 2
 end
 local max, min, floor, ceil = math.max, math.min, math.floor, math.ceil
 local split, trim = V.split, V.trim
