@@ -1,8 +1,9 @@
--- o que o duckduckgo pede na carga: document.write (entra logo depois do script) e link.relList.supports
+-- o que o duckduckgo pede na carga: document.write (entra logo depois do script), link.relList.supports e replaceState com endereco que nao e http
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
 local page = [[<title>W</title><body><p>antes</p><script>document.write('<p>escrito <b>um</b></p>'); document.writeln('<p>dois</p>')</script><p>depois</p>
+<script>history.replaceState(null, '', 'about:blank')</script>
 <script>var l = document.createElement('link'); if (!l.relList.supports('prefetch') || l.relList.supports('preload')) document.write('<p>relList errado</p>')</script>
 <script>setTimeout(function(){ document.write('<p>tarde</p>') }, 10)</script>]]
 http.get = function() return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end, readAll = function() return page end,

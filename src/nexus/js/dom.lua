@@ -901,7 +901,8 @@ global("__push", fn("push", 2, function(_, u, old)
 end))
 global("__hist", fn("hist", 1, function(_, n) if o.history then o.history(tonumber(n) or 0) end end))
 global("__url", fn("url", 1, function(_, u)
-  if u ~= nil and u ~= NULL then D.url = o.resolve(str(u)) or D.url if o.address then o.address(D.url) end end
+  local t = u ~= nil and u ~= NULL and o.resolve(str(u)) -- about: e afins nao mudam o endereco
+  if t then D.url = t if o.address then o.address(t) end end
   return D.url or o.url
 end))
 -- cabecalhos que o script nao pode mandar
