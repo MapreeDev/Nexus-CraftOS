@@ -4,7 +4,13 @@
   var convs = {}, people = [], msgs = [], last = 0;
   var approved = false, upgraded = false;
   var outbox = [], flying = false, serial = 0, run = Math.random().toString(36).slice(2, 8);
-  var view = 'auth', open = null, picks = {}, typingAt = -1e9, typingTimer, call = null, ringTimer;
+  var view = 'auth', open = null, picks = {}, typingAt = -1e9, typing = null, typingTimer, call = null, ringTimer, statusTimer;
+  var items = {}, order = [], page = 0;
+  // what is drawn of the open conversation, newest first as in the tree; upto: last confirmed message in it
+  var shown = null, entries = [], upto = 0;
+  var NEXUS = /Nexus/.test(navigator.userAgent);
+  // the game font has no check marks
+  var TICK = NEXUS ? { sending: '...', sent: 'v', delivered: 'vv', read: 'vv' } : { sending: '…', sent: '✓', delivered: '✓✓', read: '✓✓' };
   var lang = /^pt/i.test(navigator.language || '') ? 'pt' : 'en';
   var TEXT = {
     en: {
@@ -14,7 +20,8 @@
       err_badcode: 'wrong or expired code: reopen the server screen', err_full: 'server is full', err_disk: 'the server could not save',
       err_ticket: 'could not confirm who you are: use the code', err_to: 'invalid recipient', err_bad: 'message refused',
       err_rate: 'too fast: wait a moment', group: 'group', online: 'online', offline: 'offline', sending: 'sending', read: 'read',
-      delivered: 'delivered', sent: 'sent', is_calling: '{who} is calling', calling: 'calling {who}...', live_with: 'Live with {who}',
+      delivered: 'delivered', sent: 'sent', more: 'More', pick_hint: 'Messages and calls with the players of this server.', today: 'Today',
+      yesterday: 'Yesterday', unread: '{n} unread', members: '{n} members', is_calling: '{who} is calling', calling: 'calling {who}...', live_with: 'Live with {who}',
       call_ended: 'call ended: {why}', typing: '{name} typing...', conn_dropped: 'connection dropped',
       reconnecting: 'no connection, reconnecting...', declined: 'declined', no_websocket: 'this browser has no WebSocket: update Nexus',
       not_on_zap: 'not on Zap', busy: 'busy', no_answer: 'no answer', answered_elsewhere: 'answered on another screen',
@@ -27,7 +34,8 @@
       err_badcode: 'código errado ou vencido: reabra a tela do servidor', err_full: 'servidor lotado', err_disk: 'o servidor não conseguiu gravar',
       err_ticket: 'não deu para confirmar quem você é: use o código', err_to: 'destinatário inválido', err_bad: 'mensagem recusada',
       err_rate: 'muito rápido: espere um pouco', group: 'grupo', online: 'online', offline: 'fora', sending: 'enviando', read: 'lido',
-      delivered: 'entregue', sent: 'enviado', is_calling: '{who} está chamando', calling: 'chamando {who}...', live_with: 'Ao vivo com {who}',
+      delivered: 'entregue', sent: 'enviado', more: 'Mais', pick_hint: 'Mensagens e chamadas com os jogadores deste servidor.', today: 'Hoje',
+      yesterday: 'Ontem', unread: '{n} nova(s)', members: '{n} membros', is_calling: '{who} está chamando', calling: 'chamando {who}...', live_with: 'Ao vivo com {who}',
       call_ended: 'chamada encerrada: {why}', typing: '{name} digitando...', conn_dropped: 'conexão caiu',
       reconnecting: 'sem conexão, reconectando...', declined: 'recusada', no_websocket: 'este navegador não tem WebSocket: atualize o Nexus',
       not_on_zap: 'fora do Zap', busy: 'ocupado', no_answer: 'sem resposta', answered_elsewhere: 'atendida em outra tela',
@@ -50,11 +58,34 @@
     if (text !== undefined) e.textContent = text;
     return e;
   }
-  function fill(box, list) { box.textContent = ''; list.forEach(function (c) { box.appendChild(c); }); }
+  function add(box, list) { list.forEach(function (c) { box.appendChild(c); }); return box; }
+  // only what changed is written: drawing in the game is slow
+  function setText(e, text) { if (e.textContent !== text) e.textContent = text; }
+  function setClass(e, cls) { if (e.className !== cls) e.className = cls; }
   function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
-  function status(s) { $('status').textContent = s || ''; $('status').style.display = s ? 'block' : 'none'; }
-  function show(v) { view = v; document.body.className = v; }
+  function status(s) { clearTimeout(statusTimer); $('status').textContent = s || ''; $('status').style.display = s ? 'block' : 'none'; }
+  function show(v) { view = v; document.body.className = NEXUS ? v + ' nexus' : v; }
   function cut(s, n) { return s.length > n ? s.slice(0, n - 1) + '~' : s; }
+  // the same colour and letter for a person everywhere
+  function hue(id) {
+    for (var i = 0, n = 0; i < id.length; i++) n += id.charCodeAt(i);
+    return 'c' + n % 4;
+  }
+  function initial(name) { return name.charAt(0).toUpperCase(); }
+  function face(e, id, name, size) {
+    setClass(e, 'av ' + (size || '') + ' ' + hue(id));
+    setText(e, initial(name));
+  }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function clock(at) { var d = new Date(at); return two(d.getHours()) + ':' + two(d.getMinutes()); }
+  function dayOf(at) { return new Date(at).toDateString(); }
+  function date(at) { var d = new Date(at); return two(d.getDate()) + '/' + two(d.getMonth() + 1); }
+  function dayName(at) {
+    if (dayOf(at) === dayOf(Date.now())) return T('today');
+    if (dayOf(at) === dayOf(Date.now() - 86400000)) return T('yesterday');
+    return date(at) + '/' + new Date(at).getFullYear();
+  }
+  function wide() { return window.innerWidth >= 700; }
   function nameOf(id) {
     if (me && id === me.id) return me.name;
     var p = people.filter(function (x) { return x.id === id; })[0];
@@ -65,24 +96,59 @@
   function lastOf(id) {
     for (var i = msgs.length - 1; i >= 0; i--) if (msgs[i].conv === id) return msgs[i];
   }
-  function item(id, name, info) {
-    var m = lastOf(id), c = convs[id], d = el('div', 'item');
-    var unread = msgs.filter(function (x) { return x.conv === id && x.from !== me.id && c && x.seq > c.mine; }).length;
-    d.appendChild(el('span', '', cut(name, 18) + ' '));
-    if (unread) d.appendChild(el('b', '', '(' + unread + ') '));
-    d.appendChild(el('span', 'dim', info));
-    d.appendChild(el('div', 'dim', m ? cut((m.conv[0] === 'g' || m.from === me.id ? nameOf(m.from) + ': ' : '') + m.text, 28) : ' '));
-    d.onclick = function () { openChat(id); };
-    return { at: m ? m.seq : 0, el: d };
+  function unreadIn(id) {
+    var c = convs[id];
+    return msgs.filter(function (m) { return c && m.conv === id && m.from !== me.id && m.seq > c.mine; });
+  }
+  function isOn(id) { return people.some(function (p) { return p.id === id && p.on; }); }
+  function item(id) {
+    if (items[id]) return items[id];
+    var it = { el: el('div', 'item'), av: el('div'), dot: el('div', 'dot'), name: el('div'), time: el('div', 'time'), text: el('div', 'muted'), badge: el('div', 'badge') };
+    var mid = add(el('div', 'mid'), [add(el('div', 'line'), [it.name, it.time]), add(el('div', 'line'), [it.text, it.badge])]);
+    add(it.el, [it.av, it.dot, mid]);
+    it.el.onclick = function () { openChat(id); };
+    return items[id] = it;
+  }
+  function drawItem(id, name, group) {
+    var it = item(id), m = lastOf(id), unread = unreadIn(id).length;
+    var says = m && (group || m.from === me.id) ? nameOf(m.from) + ': ' : '';
+    face(it.av, id, name);
+    setText(it.dot, !group && isOn(id) ? '•' : '');
+    setClass(it.dot, !group && isOn(id) ? 'dot on' : 'dot');
+    setText(it.name, cut(name, 20));
+    setText(it.time, !m ? '' : dayOf(m.at) === dayOf(Date.now()) ? clock(m.at) : date(m.at));
+    setText(it.text, m ? cut(says + m.text, 25) : ' ');
+    setText(it.badge, unread ? String(unread) : '');
+    setClass(it.badge, unread ? 'badge on' : 'badge');
+    it.cls = 'item' + (id === open ? ' sel' : '') + (unread ? ' unread' : '');
+    return { id: id, at: m ? m.seq : 0 };
   }
   function drawList() {
     if (!me) return;
     var rows = Object.keys(convs).filter(function (id) { return convs[id].group; })
-      .map(function (id) { return item(id, convs[id].name, T('group')); })
-      .concat(people.map(function (p) { return item(p.id, p.name, T(p.on ? 'online' : 'offline')); }));
-    rows.sort(function (a, b) { return b.at - a.at; });
-    fill($('convs'), rows.map(function (r) { return r.el; }));
-    $('me').textContent = me.name;
+      .map(function (id) { return drawItem(id, convs[id].name, true); })
+      .concat(people.map(function (p) { return drawItem(p.id, p.name); }));
+    rows.forEach(function (r, i) { r.i = i; });
+    rows.sort(function (a, b) { return b.at - a.at || a.i - b.i; });
+    // a row moves only when its place changed
+    rows.forEach(function (r, i) {
+      if (order[i] === r.id) return;
+      var was = order.indexOf(r.id);
+      if (was >= 0) order.splice(was, 1);
+      $('convs').insertBefore(items[r.id].el, order[i] ? items[order[i]].el : null);
+      order.splice(i, 0, r.id);
+    });
+    turn();
+    face($('mine-av'), me.id, me.name);
+    setText($('me'), me.name);
+  }
+
+  // the game has no scrolling inside the page: a list longer than the screen is shown in pages
+  function turn() {
+    var rows = window.innerHeight - 36, fit = !NEXUS || order.length * 36 <= rows ? order.length : Math.max(1, Math.floor((rows - 12) / 36));
+    if (page * fit >= order.length) page = 0;
+    order.forEach(function (id, i) { setClass(items[id].el, items[id].cls + (i >= page * fit && i < (page + 1) * fit ? '' : ' off')); });
+    $('more').style.display = fit < order.length ? 'block' : 'none';
   }
 
   // ===== conversation =====
@@ -91,36 +157,107 @@
     var c = convs[m.conv];
     return m.seq <= c.read ? 'read' : m.seq <= c.got ? 'delivered' : 'sent';
   }
-  function row(m) {
-    var own = m.from === me.id, d = el('div', own ? 'msg own' : 'msg');
-    if (!own) d.appendChild(el('b', '', nameOf(m.from) + ': '));
-    d.appendChild(el('span', '', m.text));
-    if (own) d.appendChild(el('i', '', ' ' + T(mark(m))));
-    return d;
+  // the game has no scrolling inside the page: it keeps what can fit on screen; a browser keeps a scrollback
+  function room() { return NEXUS ? Math.floor(window.innerHeight / 12) - 6 : 100; }
+  function height(text) {
+    var cols = Math.floor((window.innerWidth - (wide() ? 272 : 0)) / 8 * 0.75) - 2;
+    return NEXUS ? Math.ceil((text.length + 8) / cols) : 1;
   }
-  // only the end of the history that fits on screen: redrawing in the game is slow, and the input must stay visible
-  function tail(list) {
-    var wide = window.innerWidth >= 700, cols = Math.floor((window.innerWidth - (wide ? 240 : 0)) / 8) - 2;
-    var room = Math.floor(window.innerHeight / 12) - 6, from = list.length;
-    while (from > 0) {
-      var m = list[from - 1], size = Math.ceil((m.text.length + 12) / cols);
-      if (size > room && from < list.length) break;
-      room -= size;
-      from--;
+  function insert(i, entry) {
+    $('msgs').insertBefore(entry.el, entries[i] ? entries[i].el : null);
+    entries.splice(i, 0, entry);
+  }
+  function remove(i) {
+    $('msgs').removeChild(entries[i].el);
+    entries.splice(i, 1);
+  }
+  // starts the day, when the message at this place is the first of it
+  function startDay(i, at) {
+    if (!entries[i] || entries[i].day !== dayOf(at)) insert(i, { el: el('div', 'day', dayName(at)), day: dayOf(at), rows: 2 });
+  }
+  function bubble(entry, older) {
+    setClass(entry.el, 'msg' + (entry.own ? ' own' : '') + (!older || !older.m || older.m.from !== entry.m.from ? ' first' : ''));
+  }
+  function waiting() {
+    var n = 0;
+    while (entries[n] && entries[n].m && !entries[n].m.seq) n++;
+    return n;
+  }
+  // a confirmed message goes under the ones still being sent, which stay at the bottom
+  function place(m) {
+    var i = m.seq ? waiting() : 0;
+    startDay(i, m.at);
+    var older = entries[i], own = m.from === me.id;
+    var entry = { el: el('div'), m: m, own: own, day: dayOf(m.at), rows: height(m.text), meta: el('i', 'meta', clock(m.at)) };
+    bubble(entry, older);
+    if (convs[open].group && !own && (!older.m || older.m.from !== m.from)) entry.el.appendChild(el('b', 'from ' + hue(m.from), nameOf(m.from)));
+    add(entry.el, [el('span', '', m.text), entry.meta]);
+    insert(i, entry);
+    if (i) bubble(entries[i - 1], entry);
+  }
+  function pendingOf(cid) {
+    return entries.filter(function (e) { return e.m && !e.m.seq && e.m.cid === cid; })[0];
+  }
+  function clearMsgs() {
+    shown = null; entries = []; upto = 0;
+    $('msgs').textContent = '';
+  }
+  // brings the drawn conversation up to date, touching only what is new
+  function sync() {
+    var fresh = msgs.filter(function (m) { return m.conv === open && m.seq > upto; }), unread = [];
+    if (shown !== open) {
+      clearMsgs();
+      shown = open;
+      unread = unreadIn(open);
+      fresh = msgs.filter(function (m) { return m.conv === open; }).slice(-room());
     }
-    return list.slice(from);
+    fresh.forEach(function (m) {
+      var entry = m.cid && pendingOf(m.cid);
+      if (unread.length && m === unread[0]) {
+        startDay(0, m.at);
+        insert(0, { el: el('div', 'day new', T('unread', { n: unread.length })), day: dayOf(m.at), rows: 2 });
+      }
+      if (entry) entry.m = m; else place(m);
+      upto = m.seq;
+    });
+    var queued = outbox.filter(function (o) { return o.to === open; });
+    for (var i = entries.length - 1; i >= 0; i--) {
+      var m = entries[i].m;
+      if (m && !m.seq && !queued.some(function (o) { return o.cid === m.cid; })) remove(i);
+    }
+    queued.forEach(function (o) {
+      if (!pendingOf(o.cid)) place({ conv: open, from: me.id, text: o.text, cid: o.cid, at: Date.now() });
+    });
+    entries.forEach(function (e) {
+      if (!e.own) return;
+      var state = mark(e.m);
+      if (e.state === state) return;
+      e.state = state;
+      e.meta.className = 'meta ' + state;
+      e.meta.textContent = clock(e.m.at) + ' ' + TICK[state];
+      e.meta.title = T(state);
+    });
+    var used = 0, keep = 0;
+    while (keep < entries.length && used < room()) used += entries[keep++].rows;
+    while (entries.length > keep) remove(entries.length - 1);
+  }
+  function drawSub() {
+    var c = open && convs[open];
+    if (!c) return;
+    setText($('sub'), typing ? T('typing', { name: typing }) : !c.group ? T(isOn(open) ? 'online' : 'offline')
+      : c.members ? T('members', { n: c.members }) : T('group'));
   }
   function drawChat() {
     var c = open && convs[open];
-    $('write').style.display = c ? 'block' : 'none';
-    $('ring').style.display = c && !c.group ? 'inline' : 'none';
-    $('title').textContent = c ? c.name : T('pick_chat');
-    if (!c) return fill($('msgs'), []);
-    var list = msgs.filter(function (m) { return m.conv === open; }).concat(outbox.filter(function (o) { return o.to === open; })
-      .map(function (o) { return { conv: o.to, from: me.id, text: o.text }; }));
-    fill($('msgs'), tail(list).map(row));
+    setClass($('chat'), c ? '' : 'none');
+    if (!c) return clearMsgs();
+    $('ring').style.display = c.group ? 'none' : 'block';
+    setText($('title'), c.name);
+    face($('face'), open, c.name);
+    drawSub();
+    sync();
     var m = lastOf(open);
-    if (m && m.seq > c.mine && (view === 'chat' || window.innerWidth >= 700 && view === 'list')) {
+    if (m && m.seq > c.mine && (view === 'chat' || wide() && view === 'list')) {
       c.mine = m.seq;
       send({ t: 'read', conv: open, seq: m.seq });
     }
@@ -129,7 +266,7 @@
   function openChat(id) {
     if (!convs[id]) convs[id] = { id: id, name: nameOf(id), group: false, got: 0, read: 0, mine: 0 };
     open = id;
-    $('typing').textContent = '';
+    typing = null;
     show('chat');
     draw();
   }
@@ -164,17 +301,20 @@
       beep(740, 0);
       beep(587, 0.25);
     }
-    $('who').className = $('who').className === 'bar' ? 'bar flash' : 'bar';
+    $('who').className = $('who').className ? '' : 'flash';
   }
   function startCall(who, state) {
     clearInterval(ringTimer);
     call = { name: who, state: state };
-    $('who').className = 'bar';
+    face($('caller'), who, who, 'big');
+    // in a live call the room goes to the text
+    $('caller').style.display = state === 'talk' ? 'none' : 'block';
+    $('who').className = '';
     $('who').textContent = state === 'ring' ? T('is_calling', { who: who }) : state === 'calling' ? T('calling', { who: who }) : T('live_with', { who: who });
     $('ringing').style.display = state === 'ring' ? 'block' : 'none';
-    $('live').style.display = state === 'talk' ? 'block' : 'none';
+    $('live').style.display = state === 'talk' ? 'flex' : 'none';
     $('hang').style.display = state === 'ring' ? 'none' : 'inline';
-    fill($('lines'), []);
+    $('lines').textContent = '';
     $('draft').textContent = $('mine').value = '';
     if (state !== 'talk') { ring(); ringTimer = setInterval(ring, 2000); }
     show('call');
@@ -183,12 +323,12 @@
     clearInterval(ringTimer);
     if (call) { call = null; show(open ? 'chat' : 'list'); draw(); }
     status(T('call_ended', { why: T(why) }));
-    setTimeout(function () { if (ready) status(); }, 3000);
+    statusTimer = setTimeout(function () { if (ready) status(); }, 3000);
   }
-  function addLine(who, text) {
+  function addLine(mine, who, text) {
     var box = $('lines');
-    box.appendChild(el('div', 'msg', who + ': ' + text));
-    while (box.children.length > Math.max(3, Math.floor(window.innerHeight / 12) - 8)) box.removeChild(box.firstChild);
+    box.insertBefore(el('div', mine ? 'msg own first' : 'msg first', who + ': ' + text), box.firstChild);
+    while (box.children.length > Math.max(3, Math.floor(window.innerHeight / 12) - 8)) box.removeChild(box.lastChild);
   }
 
   var on = {
@@ -201,7 +341,7 @@
       }).catch(function () {});
       token = me = open = null; ready = flying = false;
       convs = {}; msgs = []; outbox = []; people = []; last = 0;
-      fill($('convs'), []); drawChat();
+      items = {}; order = []; page = 0; $('convs').textContent = ''; $('more').style.display = 'none'; drawChat();
       status(); show('auth');
     },
     ready: function (m) {
@@ -221,7 +361,7 @@
     msg: function (m) {
       keep(m.m);
       send({ t: 'got', seq: m.m.seq });
-      if (m.m.conv === open) $('typing').textContent = '';
+      if (m.m.conv === open) typing = null;
       draw();
     },
     ack: function (m) {
@@ -232,12 +372,13 @@
     },
     conv: function (m) { convs[m.conv.id] = m.conv; draw(); },
     made: function (m) { openChat(m.conv); },
-    people: function (m) { people = m.people; drawList(); },
+    people: function (m) { people = m.people; drawList(); drawSub(); },
     typing: function (m) {
       if (m.conv !== open) return;
-      $('typing').textContent = T('typing', { name: nameOf(m.from) });
+      typing = nameOf(m.from);
+      drawSub();
       clearTimeout(typingTimer);
-      typingTimer = setTimeout(function () { $('typing').textContent = ''; }, 2500);
+      typingTimer = setTimeout(function () { typing = null; drawSub(); }, 2500);
     },
     ring: function (m) { if (!call) startCall(m.name, 'ring'); },
     calling: function (m) { startCall(m.name, 'calling'); },
@@ -245,7 +386,7 @@
     draft: function (m) {
       if (!call) return;
       var who = m.mine ? me.name : call.name;
-      if (m.line) addLine(who, m.text);
+      if (m.line) addLine(m.mine, who, m.text);
       if (!m.mine) $('draft').textContent = m.line || !m.text ? '' : who + ': ' + m.text;
     },
     end: function (m) { endCall(m.why); },
@@ -288,14 +429,16 @@
   });
   submit('say', function () { send({ t: 'draft', text: $('mine').value, line: true }); $('mine').value = ''; });
   $('mine').addEventListener('input', function () { send({ t: 'draft', text: $('mine').value }); });
+  $('more').onclick = function () { page++; turn(); };
   $('back').onclick = function () { open = null; show('list'); draw(); };
   $('ring').onclick = function () { send({ t: 'call', to: open }); };
   $('accept').onclick = function () { clearInterval(ringTimer); send({ t: 'answer', ok: true }); };
   $('refuse').onclick = function () { send({ t: 'answer', ok: false }); endCall('declined'); };
   $('hang').onclick = function () { send({ t: 'hang' }); };
   function drawPicks() {
-    fill($('picks'), people.map(function (p) {
-      var d = el('div', 'item', (picks[p.id] ? '[x] ' : '[ ] ') + p.name);
+    $('picks').textContent = '';
+    add($('picks'), people.map(function (p) {
+      var d = add(el('div', picks[p.id] ? 'item sel' : 'item'), [el('div', 'av ' + hue(p.id), initial(p.name)), el('div', 'who', (picks[p.id] ? '[x] ' : '[ ] ') + p.name)]);
       d.onclick = function () { picks[p.id] = !picks[p.id]; drawPicks(); };
       return d;
     }));
@@ -307,6 +450,7 @@
     if ($('gname').value.trim() && members.length) send({ t: 'group', name: $('gname').value, members: members });
   });
   translate();
+  show(view);
   drawChat();
   if (window.WebSocket) connect(); else status(T('no_websocket'));
 })();

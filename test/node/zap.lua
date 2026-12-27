@@ -74,6 +74,27 @@ end
 local function typed(C, s) for c in s:gmatch(".") do C.push("char", c) end W.run(300) end
 local function enter(C) C.push("key", "enter") C.push("key_up", "enter") W.run(300) end
 local function times(C, word) return select(2, screen(C):gsub(word, "")) end
+-- the button of the chat header, not the one of the browser
+local function back(C)
+  local y = 0
+  for row in (screen(C) .. "\n"):gmatch("([^\n]*)\n") do
+    y = y + 1
+    local x = y > 1 and row:find("<", 1, true)
+    if x then
+      C.push("mouse_click", 1, x, y) C.push("mouse_up", 1, x, y)
+      W.run(300)
+      return see(C, "Novo grupo")
+    end
+  end
+  dump("no back button on computer " .. C.id)
+end
+-- colour of the ticks of the message that says word
+local function ticks(C, word)
+  local x, y = find(C, word)
+  local row = x and C.env.PC.rows[y]
+  local at = row and row[1]:find("vv", x, true)
+  return at and row[2]:sub(at, at)
+end
 
 -- the server computer has the mod: the connection of whoever approved is now checked
 server.env.nexus_players = {redeem = function(t)
@@ -103,47 +124,49 @@ local function login(C, p)
   local code = server.text():sub(seen + 1):match("%d%d%d%d%d%d")
   game.here[1] = {}
   click(C, "______") typed(C, code) enter(C)
-  see(C, "Zap " .. p.name)
+  see(C, "Novo grupo")
+  see(C, p.name)
 end
 login(a, ANA)
 login(b, BIA)
 
 -- ===== message, read and typing =====
-see(a, "Bia  online")
 click(a, "Bia")
+see(a, "online")
 click(a, "Mensagem") typed(a, "oi bia") enter(a)
-see(a, "entregue")
-see(b, "Ana (1)")
-click(b, "Ana (1)")
-see(b, "Ana: oi bia")
-see(a, "lido")
+wait(function() return ticks(a, "oi bia") end, "delivered: two ticks")
+local plain = ticks(a, "oi bia")
+see(b, "oi bia")
+click(b, "Ana")
+see(b, "online")
+wait(function() return ticks(a, "oi bia") ~= plain end, "read: the ticks change colour")
 click(b, "Mensagem") typed(b, "oi")
 see(a, "Bia digitando")
 typed(b, " ana") enter(b)
-see(a, "Bia: oi ana")
+see(a, "oi ana")
 gone(a, "digitando")
 
 -- ===== group =====
-click(a, "Voltar") click(a, "Novo grupo") click(a, "[ ] Bia")
+back(a) click(a, "Novo grupo") click(a, "[ ] Bia")
 click(a, "Nome do grupo") typed(a, "Mina") click(a, "Criar")
 see(a, "Mina")
 click(a, "Mensagem") typed(a, "tem ferro") enter(a)
-click(b, "Voltar")
-see(b, "Mina (1)") click(b, "Mina (1)") see(b, "Ana: tem ferro")
+back(b)
+see(b, "Ana: tem ferro") click(b, "Mina") see(b, "tem ferro")
 
 -- ===== drops and returns: nothing is lost, nothing doubles =====
-click(a, "Voltar") click(a, "Bia")
-click(b, "Voltar") click(b, "Ana  online")
+back(a) click(a, "Bia")
+back(b) click(b, "oi ana") -- the preview of the direct chat
 W.drop = function(from, to) return from == 2 or to == 2 end
 click(a, "Mensagem") typed(a, "na queda") enter(a)
-see(a, "enviando")
+see(a, " ...")
 click(b, "Mensagem") typed(b, "voce caiu") enter(b)
 see(a, "reconectando", 90000)
 W.run(20000)
 W.drop = nil
 see(a, "voce caiu", 90000)
-see(b, "Ana: na queda", 90000)
-gone(a, "enviando")
+see(b, "na queda", 90000)
+gone(a, " ...")
 gone(a, "reconectando")
 W.run(5000)
 S.eq(times(a, "na queda"), 1, "sender sees it once")
@@ -182,12 +205,13 @@ end
 see(c, "Entrar em zap.local (pc1) como Caio?")
 W.run(600)
 click(c, "Sim")
-see(c, "Zap Caio")
+see(c, "Novo grupo")
 -- reconnects by itself, now verified: enters with no secret stored
 local function saved() return (server.files["/zap/dados/zap-a.json"] or "") .. (server.files["/zap/dados/zap-b.json"] or "") end
 wait(function() return saved():find('"u%-caio":{[^{}]-{[^{}]-}[^{}]-"tok":%[%]') end, "Caio should join verified", 30000)
 W.run(3000)
-see(c, "Zap Caio")
+see(c, "Novo grupo")
+see(c, "Caio")
 S.eq(server.env.__nexus_sessions[4].player.name, "Caio", "the server knows who it is")
 
 for _, C in ipairs{a, b, c} do S.eq(C.text():find("error", 1, true), nil, "no script error on computer " .. C.id .. ": " .. C.text()) end
