@@ -140,9 +140,9 @@ class Server extends EventEmitter {
     this._port = null;
     this._tunnel = null;
     this.publicUrl = undefined;
-    this._onRequest = (method, url, headers, body, from, reply) => {
+    this._onRequest = (method, url, headers, body, from, reply, player) => {
       const req = new IncomingMessage(headers, body);
-      Object.assign(req, { method, url, socket: { remoteAddress: from } });
+      Object.assign(req, { method, url, socket: { remoteAddress: from, player } });
       req.connection = req.socket;
       this.emit('request', req, new ServerResponse(req, reply));
     };

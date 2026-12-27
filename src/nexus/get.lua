@@ -3,9 +3,11 @@
 local M = {MANIFEST = "/nexus/manifest"}
 -- has: se um destes ja esta no disco, a parte esta em uso e a atualizacao a mantem
 M.PARTS = {
-  node = {name = "o Node", has = "^nexus/node/", "^nexus/node/", "^nexus/tunnel%.lua$"},
+  node = {name = "o Node", has = "^nexus/node/", "^nexus/node/", "^nexus/tunnel%.lua$", "^nexus/auth%.lua$"},
   doom = {name = "o Doom", has = "^nexus/doom%.lua$", "^nexus/doom%.lua$", "^nexus/tunnel%.lua$"},
   webp = {name = "o leitor de WebP", has = "^nexus/engine/webp", "^nexus/engine/webp"},
+  auth = {name = "a verifica\231\227o da rede do jogo", has = "^nexus/auth%.lua$", "^nexus/auth%.lua$"},
+  video = {name = "o player de v\237deo", has = "^nexus/tv%.lua$", "^nexus/tv%.lua$"},
   files = {name = "o explorador de arquivos", has = "^nexus/files%.lua$", "^nexus/files%.lua$"},
 }
 

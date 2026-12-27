@@ -5,7 +5,6 @@ local net = assert(loadfile(DIR .. "/net.lua", nil, _ENV))()
 local http = net.wrap(http)
 local W = assert(loadfile(DIR .. "/webnet.lua", nil, _ENV))(http)
 local E = assert(loadfile(DIR .. "/engine/init.lua", nil, _ENV))(DIR .. "/engine")
-local tv = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()
 local sound = assert(loadfile(DIR .. "/sound.lua", nil, _ENV))()
 local native = term.current()
 local floor, max, min = math.floor, math.max, math.min
@@ -99,7 +98,7 @@ end
 
 -- ===== estado =====
 local views = {}                       -- telas: {t=, w=, h=, touch=nome}
-local identity = assert(loadfile(DIR .. "/identity.lua", nil, _ENV))(DIR, function() return views end)
+local identity = assert(loadfile(DIR .. "/identity.lua", nil, _ENV))(DIR, function() return views end, net)
 local url, status = "local/home", ""
 local key = url                        -- chave da pagina atual em "saved"
 local parsed                           -- pagina lida (serve para redesenhar em outro tamanho)
@@ -163,6 +162,7 @@ local function chrome(v)
   local pg = v.page
   local pos = pg and pg.h > v.h - 2 and floor(100 * v.scroll / max(1, pg.h - v.h + 2)) .. "%" or ""
   local st = status ~= "" and status or (pg and pg.title or "")
+  if status == "" and pg and pg.verified ~= nil then st = (pg.verified and "[verificado] " or "[n\227o verificado] ") .. st end
   local zoom = v.w >= 26 and " -  " .. pad(v.zoom .. "%", 4) .. "  + " or ""
   local mid = pad(" ^  v  " .. E.show(st), v.w - #pos - 1 - #zoom)
   line(v, v.h, mid .. pos .. " " .. zoom, light, dark)
@@ -500,7 +500,7 @@ local function render(p, ready_, quiet)
         r.title = "[sem estilo] " .. (r.title or "")
       end
       pg = r
-      pg.home, pg.net, pg.files, pg.media = p.home, p.net, p.files, p.media
+      pg.home, pg.net, pg.files, pg.media, pg.verified = p.home, p.net, p.files, p.media, p.verified
       made[key] = pg
     end
     v.page = pg
@@ -1002,7 +1002,8 @@ local function work(j)
       return
     end
     local yt, id = youtube(j.url)
-    local via = yt and tv.find()
+    local tv = yt and not nav.part("video") and nav.mod("tv")
+    local via = tv and tv.find()
     if yt == "video" and via then -- o player roda na aba ui
       if j.gen ~= gen then error(CANCEL, 0) end
       queue, nav.auto = {}, nil
@@ -1019,11 +1020,17 @@ local function work(j)
       for u, d in pairs(images or {}) do bytes[u] = d end
     elseif j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
       setStatus("abrindo...")
+      -- pagina da rede do jogo: diz se veio conferida (net.verify)
       local b, kind, code, final
+      local peer = net.parse(j.url)
+      if peer and peer == os.getComputerID() then peer = nil end
+      local was = peer and net.verified(peer)
       if not yt then b, kind, code, final = W.get(j.url, j.post)
       elseif via then code, b = tv.get(via, id)
-      else b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200 end
+      elseif tv then b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200
+      else kind = "sem o player de v\237deo" end
       if j.gen ~= gen then error(CANCEL, 0) end
+      if peer then j.verified = was and net.verified(peer) or false end
       if b and not yt and final ~= j.url then -- redirecionou
         url, j.url = final, final
         if not j.post then key, j.key = final, final end
@@ -1040,6 +1047,7 @@ local function work(j)
     if skip and nav.hops < 3 then return go(skip, true) end -- no maximo duas trocas seguidas
     local p = parse(html, j.url)
     p.title = p.title or j.url
+    p.verified = j.verified
     p.home, p.net, p.files = j.url == "local/home", j.url == "local/nexusnet", own
     if not disk and (html:find("<[vViI][iIfF]") or html:find("og:video", 1, true) or html:find("VideoObject", 1, true)) then
       p.media = nav.mod("media").page(html, j.url)
@@ -1386,7 +1394,9 @@ function nav.play(target)
     return kind == "video" and id or nil
   end)
   if not found then return say(why) end
-  local via = tv.find()
+  local why_tv = nav.part("video")
+  if why_tv then return say(why_tv) end
+  local via = nav.mod("tv").find()
   if not via then return say("Sem v\237deo: falta o nexus-relay.jar") end
   setStatus("")
   nav.watch(found.id and "v=" .. found.id or "u=" .. W.urlencode(found.url) .. "&r=" .. W.urlencode(found.ref), via)
@@ -1421,7 +1431,7 @@ local function ui()
       local playing = video
       local why
       if playing.doom then why = nav.part("doom") or nav.mod("doom").run()
-      else why = tv.play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
+      else why = nav.mod("tv").play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
       video = nil
       if not playing.leave then -- a pagina segue ali, na mesma rolagem
         if parsed and parsed.media then parsed.media.note = why end

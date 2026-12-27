@@ -2,7 +2,7 @@
 local ok, bit = pcall(require, "bit")
 if ok and not bit32 then
   bit32 = {}
-  for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift"} do bit32[k] = function(...) return bit[k](...) % 4294967296 end end
+  for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift", "ror"} do bit32[k == "ror" and "rrotate" or k] = function(...) return bit[k](...) % 4294967296 end end
 end
 table.unpack = table.unpack or unpack
 if jit then jit.off() end

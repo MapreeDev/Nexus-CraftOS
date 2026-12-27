@@ -418,9 +418,11 @@ local function headerTable(h)
 end
 local function later(f) ticks[#ticks + 1] = {fn(f), n = 1} end
 -- pedido de um servidor (rede do jogo ou tunel) para o manipulador JS
+-- quem pediu, quando net.lua conferiu (req.socket.player); senao undefined
+local function playerObj(p) return p and obj{uuid = p.uuid, name = p.name} or nil end
 local function incoming(handler, req, from, reply)
   guard(R.call, handler, nil, req.method, req.path, headerObj(req.headers), R.bytes.pour(req.body or ""), from,
-    fn(function(status, headers, body) return reply(status, headerTable(headers), bytes(body)) end))
+    fn(function(status, headers, body) return reply(status, headerTable(headers), bytes(body)) end), playerObj(req.player))
   drain()
 end
 
@@ -593,7 +595,7 @@ native = obj{
         error = function(why) if handlers then call("error", why) end end,
         close = function(c, reason) hold(-1) if handlers then call("close", c, reason) end end,
       }
-      guard(function() yes = R.T(R.call(accept, nil, link, req.path, headerObj(req.headers), "pc" .. req.from)) end)
+      guard(function() yes = R.T(R.call(accept, nil, link, req.path, headerObj(req.headers), "pc" .. req.from, playerObj(req.player))) end)
       if yes then hold(1) end
       return yes
     end)

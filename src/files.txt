@@ -1,5 +1,6 @@
 doom.lua
 nexus.lua
+nexus/auth.lua
 nexus/doom.lua
 nexus/engine/css.lua
 nexus/engine/dom.lua
