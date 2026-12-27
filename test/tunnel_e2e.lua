@@ -1,5 +1,5 @@
--- usado por relay/test.sh (TunnelTest): src/nexus/tunnel.lua de verdade contra o relay por HTTP
-local base = assert(..., "uso: luajit test/tunnel_e2e.lua http://127.0.0.1:porta")
+-- used by relay/test.sh (TunnelTest): the real src/nexus/tunnel.lua against the relay over HTTP
+local base = assert(..., "usage: luajit test/tunnel_e2e.lua http://127.0.0.1:port")
 local say = print
 print = function() end
 NEXUS_DIR = "src/nexus"
@@ -7,7 +7,7 @@ settings = {get = function(name) if name == "nexus.lang" then return "pt" end re
 os.getComputerID = function() return 3 end
 sleep = function() os.execute("sleep 0.05") end
 
--- http.request assincrono de verdade: um curl em segundo plano por pedido
+-- real asynchronous http.request: one background curl per request
 local flying = {}
 http = {request = function(o)
   local tmp = os.tmpname()
@@ -41,7 +41,7 @@ os.pullEvent = function()
     end
     os.execute("sleep 0.02")
   end
-  error("simulador sem eventos")
+  error("simulator has no events")
 end
 
 local tunnel = assert(loadfile("src/nexus/tunnel.lua"))()
@@ -51,7 +51,7 @@ t = assert(tunnel.open{port = 3000, onRequest = function(req, reply)
     local function answer()
       reply{status = 201, headers = {["x-lua"] = "sim"}, body = ("%s %s %s %s"):format(req.method, req.path, tostring(req.headers["x-nome"]), req.body)}
     end
-    -- a primeira so e respondida quando a segunda chega
+    -- the first is answered only when the second arrives
     if held then held() answer() else held = answer end
   elseif req.path == "/erro" then
     error("de proposito")

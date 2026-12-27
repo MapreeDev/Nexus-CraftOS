@@ -1,4 +1,4 @@
-// escopo com muitas variaveis: derrama para tabela
+// scope with many variables: spills into a table
 (function(){
 var v0=0;
 var v1=1;

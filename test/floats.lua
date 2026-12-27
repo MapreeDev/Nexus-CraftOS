@@ -1,4 +1,4 @@
--- flutuante com medida quebrada (Wikipedia): o texto desce para baixo dele e o layout termina
+-- float with a broken measure (Wikipedia): the text goes below it and the layout ends
 dofile("test/env.lua")
 if jit then jit.off() end
 colors = {}

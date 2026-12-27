@@ -1,4 +1,4 @@
--- a resposta que chega enquanto a tela e remontada no meio dos scripts nao pode se perder
+-- a reply that arrives while the screen is rebuilt in the middle of the scripts must not be lost
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
@@ -16,4 +16,4 @@ local idle = 0
 function IDLE() idle = idle + 1 if idle < 2000 then return {"nada"} end end
 assert(loadfile("/nexus/web.lua"))("https://t.test/")
 for y = 1, PC.h do if PC.rows[y] and PC.rows[y][1]:find("chegou ok", 1, true) then print("LOSTREPLY OK") return end end
-error("falhou: a resposta se perdeu")
+error("failed: the reply was lost")

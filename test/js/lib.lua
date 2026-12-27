@@ -1,4 +1,4 @@
--- testa a biblioteca chamando os metodos direto por Lua
+-- tests the library by calling methods directly from Lua
 package.path = "src/?.lua;" .. package.path
 if not bit32 then
   local b = require("bit")
@@ -25,16 +25,16 @@ local function parse(s) return m(g.JSON, "parse", s) end
 
 local a = A(5, 1, 4, 2, 3)
 eq(J(m(m(a, "slice"), "sort")), "[1,2,3,4,5]", "sort")
-eq(J(m(A(10, 9, 1), "sort")), "[1,10,9]", "sort padrao")
+eq(J(m(A(10, 9, 1), "sort")), "[1,10,9]", "sort default")
 local many = {} for i = 1, 100 do many[i] = (i * 37) % 10 * 1000 + i end
 local s = m(R.newarr(many), "sort", F(function(x, y) return math.floor(x / 1000) - math.floor(y / 1000) end))
 local stable = true
 for i = 1, 99 do if s[i - 1] > s[i] then stable = false end end
-eq(stable, true, "sort estavel")
+eq(stable, true, "sort stable")
 local c = A(1, 2, 3, 4, 5)
-eq(J(m(c, "splice", 1, 2, "a", "b", "c")), "[2,3]", "splice removidos")
+eq(J(m(c, "splice", 1, 2, "a", "b", "c")), "[2,3]", "splice removed")
 eq(J(c), '[1,"a","b","c",4,5]', "splice")
-eq(J(m(c, "splice", -1)), "[5]", "splice fim")
+eq(J(m(c, "splice", -1)), "[5]", "splice end")
 eq(m(c, "shift"), 1, "shift")
 eq(m(c, "unshift", 0, 0), 6, "unshift")
 eq(J(m(c, "reverse")), '[4,"c","b","a",0,0]', "reverse")
@@ -58,16 +58,16 @@ eq(g.btoa[true](nil, "hello"), "aGVsbG8=", "btoa")
 eq(g.atob[true](nil, "aGVsbG8="), "hello", "atob")
 
 local o = parse('{"b":1,"a":[true,null,"\\u00e9"],"10":2}')
-eq(J(o), '{"10":2,"b":1,"a":[true,null,"\233"]}', "json ida e volta")
-eq(J(A(1, parse('{"a":[]}')), nil, 2), '[\n  1,\n  {\n    "a": []\n  }\n]', "json indentado")
-eq(J(o, A("b")), '{"b":1}', "replacer lista")
-eq(pcall(parse, "{bad"), false, "json invalido")
+eq(J(o), '{"10":2,"b":1,"a":[true,null,"\233"]}', "json round trip")
+eq(J(A(1, parse('{"a":[]}')), nil, 2), '[\n  1,\n  {\n    "a": []\n  }\n]', "json indented")
+eq(J(o, A("b")), '{"b":1}', "replacer list")
+eq(pcall(parse, "{bad"), false, "json invalid")
 eq(J(m(g.Object, "keys", o)), '["10","b","a"]', "keys")
 m(g.Object, "freeze", o)
 pcall(R.S, o, "b", 9)
 eq(o.b, 1, "freeze")
 eq(m(g.Object, "isFrozen", o), true, "isFrozen")
-eq(J(o), '{"10":2,"b":1,"a":[true,null,"\233"]}', "json congelado")
+eq(J(o), '{"10":2,"b":1,"a":[true,null,"\233"]}', "json frozen")
 
 local map = R.NEW(g.Map, A(A(1, "a"), A("1", "b")))
 eq(map.size, 2, "map size")
@@ -80,7 +80,7 @@ for i = 1, 500 do m(set, "add", i) end
 local it = m(set, "values")
 for _ = 1, 10 do m(it, "next") end
 for i = 1, 400 do m(set, "delete", i) end
-eq(m(it, "next").value, 401, "iterador apos compactar")
+eq(m(it, "next").value, 401, "iterator after compacting")
 eq(set.size, 100, "set size")
 
 eq(m(255, "toString", 16), "ff", "toString 16")
@@ -93,7 +93,7 @@ eq(m(g.Math, "imul", 3, 4), 12, "imul")
 
 local e = R.NEW(g.TypeError, "x")
 eq(R.INSTOF(e, g.Error), true, "instanceof Error")
-eq(m(e, "toString"), "TypeError: x", "erro toString")
+eq(m(e, "toString"), "TypeError: x", "error toString")
 local bound = m(F(function(x, y) return x + y end), "bind", nil, 1)
 eq(R.call(bound, nil, 2), 3, "bind")
 eq(m(g.Symbol, "for", "k") == m(g.Symbol, "for", "k"), true, "Symbol.for")
@@ -101,8 +101,8 @@ eq(m(R.OBJ(), "toString"), "[object Object]", "object toString")
 
 eq(g.decodeURIComponent[true](nil, "%C3%A9"), "\233", "decodeURIComponent")
 eq(m("\201", "toLowerCase"), "\233", "lower latin-1")
--- casos .js, quando o motor completo existir
-if io.open("src/nexus/js/init.lua") then print("init.lua presente: rode os casos pelo runner") end
+-- .js cases, once the full engine exists
+if io.open("src/nexus/js/init.lua") then print("init.lua present: run the cases through the runner") end
 print(("%d/%d ok"):format(total - fails, total))
 if fails > 0 then os.exit(1) end
 print("LIB OK")

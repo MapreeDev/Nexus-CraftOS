@@ -10,7 +10,7 @@ import java.util.concurrent.*;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
-/** relay/test.sh ; so loopback e um cloudflared falso, nada vai para a internet */
+/** relay/test.sh ; only loopback and a fake cloudflared, nothing goes to the internet */
 public final class TunnelTest {
     static final List<String> LOG = new CopyOnWriteArrayList<>();
     static Path dir;
@@ -26,8 +26,8 @@ public final class TunnelTest {
         fixed();
         mod();
         lua();
-        System.out.println("tunel OK");
-        System.exit(0); // o Relay.serve do teste da ponta a ponta usa threads que nao sao daemon
+        System.out.println("tunnel OK");
+        System.exit(0); // the end-to-end test's Relay.serve uses threads that are not daemons
     }
 
     static void check(boolean ok, String what) {
@@ -39,7 +39,7 @@ public final class TunnelTest {
         check(ok.getAsBoolean(), what);
     }
 
-    // imprime a saida no formato real do cloudflared e anota argumentos e ambiente
+    // prints the output in cloudflared's real format and records the arguments and environment
     static Path fake(String name, String after) throws IOException {
         Path f = dir.resolve(name);
         Files.writeString(f, """
@@ -51,7 +51,7 @@ public final class TunnelTest {
                 echo '2026-01-01T00:00:00Z INF Requesting new quick Tunnel on trycloudflare.com...' >&2
                 echo '2026-01-01T00:00:01Z INF +--------------------------------------------------------------------------------------------+' >&2
                 echo '2026-01-01T00:00:01Z INF |  Your quick Tunnel has been created! Visit it at (it may take some time to be reachable):  |' >&2
-                echo '2026-01-01T00:00:01Z INF |  https://falso-nome-%2$s.trycloudflare.com                                                    |' >&2
+                echo '2026-01-01T00:00:01Z INF |  https://fake-name-%2$s.trycloudflare.com                                                    |' >&2
                 echo '2026-01-01T00:00:01Z INF +--------------------------------------------------------------------------------------------+' >&2
                 %3$s
                 """.formatted(f, name, after));
@@ -75,7 +75,7 @@ public final class TunnelTest {
         return t.handle(computer, target, body.getBytes(StandardCharsets.UTF_8)).get(10, TimeUnit.SECONDS);
     }
 
-    /** abre e devolve {chave, url} */
+    /** opens and returns {key, url} */
     static String[] open(Tunnels t, long computer) throws Exception {
         var r = call(t, computer, "/tunnel/open?p=3000", "");
         check(r.status() == 200, "open " + r.status() + " " + text(r));
@@ -85,7 +85,7 @@ public final class TunnelTest {
     static int port(Path fake) throws IOException {
         var args = Files.readAllLines(Path.of(fake + ".args"));
         var url = args.get(args.indexOf("--url") + 1);
-        check(url.startsWith("http://127.0.0.1:"), "destino " + url);
+        check(url.startsWith("http://127.0.0.1:"), "target " + url);
         return Integer.parseInt(url.substring(url.lastIndexOf(':') + 1));
     }
 
@@ -150,182 +150,182 @@ public final class TunnelTest {
     }
 
     static void config() throws IOException {
-        var off = TunnelConfig.load(dir.resolve("nao-existe.properties"));
-        check(!off.enabled(), "sem arquivo tem de vir desligado");
+        var off = TunnelConfig.load(dir.resolve("missing.properties"));
+        check(!off.enabled(), "without a file it must come off");
         var f = dir.resolve("c.properties");
         Files.writeString(f, "tunnel.enabled=true\ntunnel.cloudflared=/opt/cf\ntunnel.total=3\ntunnel.max-body=10\n");
         var c = TunnelConfig.load(f);
         check(c.enabled() && c.cloudflared().equals("/opt/cf") && c.total() == 3 && c.maxBody() == 10 && c.url().isEmpty()
                 && c.perComputer() == 2 && c.rps() == 20 && c.port() == 8792, c.toString());
         Files.writeString(f, "tunnel.enabled=sim\n");
-        check(!TunnelConfig.load(f).enabled(), "so 'true' liga");
+        check(!TunnelConfig.load(f).enabled(), "only 'true' turns it on");
     }
 
     static void refusals() throws Exception {
-        try (var t = new Tunnels(TunnelConfig.load(dir.resolve("nao-existe")), LOG::add)) {
+        try (var t = new Tunnels(TunnelConfig.load(dir.resolve("missing")), LOG::add)) {
             var r = call(t, 1, "/tunnel/open?p=3000", "");
             check(r.status() == 403 && text(r).contains("off on the server"), text(r));
         }
-        for (var path : new Path[] {null, dir.resolve("sumiu")}) {
+        for (var path : new Path[] {null, dir.resolve("gone")}) {
             try (var t = tunnels(config(path, ""), 2000, 60_000, 200)) {
                 var r = call(t, 1, "/tunnel/open?p=3000", "");
                 check(r.status() == 502 && text(r).contains("cloudflared") && !text(r).contains("\n"), r.status() + " " + text(r));
             }
         }
-        try (var t = tunnels(config(fake("mudo", "echo 'falhou' >&2; exit 1"), ""), 2000, 60_000, 200)) {
-            check(call(t, 1, "/tunnel/open?p=0", "").status() == 400, "porta 0");
-            check(call(t, 1, "/tunnel/open?p=1;rm", "").status() == 400, "porta que nao e numero");
-            check(call(t, 1, "/nada", "").status() == 404, "404");
+        try (var t = tunnels(config(fake("silent", "echo 'failed' >&2; exit 1"), ""), 2000, 60_000, 200)) {
+            check(call(t, 1, "/tunnel/open?p=0", "").status() == 400, "port 0");
+            check(call(t, 1, "/tunnel/open?p=1;rm", "").status() == 400, "port that is not a number");
+            check(call(t, 1, "/nothing", "").status() == 404, "404");
         }
-        var quebrado = dir.resolve("quebrado");
-        Files.writeString(quebrado, "#!/bin/sh\necho 'failed to request quick Tunnel: Post \"https://api.trycloudflare.com/tunnel\"' >&2\nexit 1\n");
-        quebrado.toFile().setExecutable(true);
-        try (var t = tunnels(config(quebrado, ""), 2000, 60_000, 200)) {
+        var broken = dir.resolve("broken");
+        Files.writeString(broken, "#!/bin/sh\necho 'failed to request quick Tunnel: Post \"https://api.trycloudflare.com/tunnel\"' >&2\nexit 1\n");
+        broken.toFile().setExecutable(true);
+        try (var t = tunnels(config(broken, ""), 2000, 60_000, 200)) {
             var r = call(t, 1, "/tunnel/open?p=3000", "");
-            check(r.status() == 502 && text(r).contains("cloudflared"), "cloudflared que falha: " + text(r));
-            check(LOG.stream().anyMatch(l -> l.contains("failed to request quick Tunnel")), "o motivo do cloudflared nao foi para o log");
+            check(r.status() == 502 && text(r).contains("cloudflared"), "cloudflared that fails: " + text(r));
+            check(LOG.stream().anyMatch(l -> l.contains("failed to request quick Tunnel")), "cloudflared's reason did not reach the log");
         }
     }
 
     static void quick() throws Exception {
-        var cf = fake("um", "exec sleep 60");
+        var cf = fake("one", "exec sleep 60");
         try (var t = tunnels(config(cf, ""), 3000, 60_000, 200)) {
             var tun = open(t, 7);
-            check(tun[1].equals("https://falso-nome-um.trycloudflare.com"), tun[1]);
-            check(tun[0].matches("[0-9a-f]{32}"), "chave " + tun[0]);
+            check(tun[1].equals("https://fake-name-one.trycloudflare.com"), tun[1]);
+            check(tun[0].matches("[0-9a-f]{32}"), "key " + tun[0]);
             int port = port(cf);
             var args = Files.readAllLines(Path.of(cf + ".args"));
             check(args.size() == 6 && args.get(0).equals("tunnel") && args.get(1).equals("--config")
                     && args.get(3).equals("--no-autoupdate") && args.get(4).equals("--url")
-                    && args.get(5).equals("http://127.0.0.1:" + port) && port != 3000, "argumentos " + args);
-            // o config.yml do dono (com outras rotas) nao pode valer aqui
-            check(Files.readString(Path.of(args.get(2))).equals("no-autoupdate: true\n"), "config proprio");
-            check(!Files.readString(Path.of(cf + ".env")).contains("\nTUNNEL_"), "variaveis TUNNEL_ vazaram");
+                    && args.get(5).equals("http://127.0.0.1:" + port) && port != 3000, "arguments " + args);
+            // the owner's config.yml (with other routes) must not apply here
+            check(Files.readString(Path.of(args.get(2))).equals("no-autoupdate: true\n"), "own config");
+            check(!Files.readString(Path.of(cf + ".env")).contains("\nTUNNEL_"), "TUNNEL_ variables leaked");
 
-            check(call(t, 7, "/tunnel/next?k=" + tun[0], "").status() == 204, "sem pedido: 204");
+            check(call(t, 7, "/tunnel/next?k=" + tun[0], "").status() == 204, "no request: 204");
             var out = send(port, get("/a%20b?x=1&y=2", "X-Um: 1", "Cookie: a=1", "Cookie: b=2", "Keep-Alive: 5", "X-Some: s",
                     "Connection: X-Some", "Proxy-Authorization: z", "TE: trailers", "Upgrade: websocket"));
             var a = next(t, 7, tun[0]);
             check(a.method().equals("GET") && a.path().equals("/a%20b?x=1&y=2"), a.toString());
             check(a.headers().get("x-um").equals("1") && a.headers().get("cookie").equals("a=1; b=2") && a.headers().get("host").equals("x.test"), a.toString());
             for (var h : List.of("connection", "keep-alive", "x-some", "proxy-authorization", "te", "upgrade")) {
-                check(!a.headers().containsKey(h), "passou cabecalho " + h);
+                check(!a.headers().containsKey(h), "passed header " + h);
             }
             check(reply(t, 7, tun[0], a.rid(), 201, "content-type: text/x\nset-cookie: a=1\nset-cookie: b=2\ntransfer-encoding: gzip\ncontent-length: 1\nconnection: upgrade\n", "ol\u00e1") == 200, "reply");
             var res = out.get(5, TimeUnit.SECONDS);
             var low = res.toLowerCase();
             check(status(res) == 201 && low.contains("content-type: text/x\r\n") && low.contains("set-cookie: a=1") && low.contains("set-cookie: b=2"), res);
             check(!low.contains("transfer-encoding") && !low.contains("upgrade") && low.contains("content-length: 4\r\n") && res.endsWith("ol\u00c3\u00a1"), res);
-            check(reply(t, 7, tun[0], a.rid(), 200, "", "de novo") == 404, "so uma resposta por pedido");
+            check(reply(t, 7, tun[0], a.rid(), 200, "", "de novo") == 404, "only one reply per request");
 
-            // injecao de CR/LF e status invalido: nada do computador chega a quem pediu
+            // CR/LF injection and invalid status: nothing from the computer reaches the requester
             for (var bad : new String[] {"x: a\rSet-Cookie: roubo\n", "x y: 1\n", "sem-dois-pontos\n"}) {
                 var f = send(port, get("/"));
-                check(reply(t, 7, tun[0], next(t, 7, tun[0]).rid(), 200, bad, "segredo") == 400, "recusa " + bad);
+                check(reply(t, 7, tun[0], next(t, 7, tun[0]).rid(), 200, bad, "segredo") == 400, "refused " + bad);
                 var r = f.get(5, TimeUnit.SECONDS);
                 check(status(r) == 502 && !r.contains("roubo") && !r.contains("segredo"), r);
             }
             var f = send(port, get("/"));
             check(reply(t, 7, tun[0], next(t, 7, tun[0]).rid(), 101, "", "") == 400, "101");
-            check(status(f.get(5, TimeUnit.SECONDS)) == 502, "status 101 vira 502");
+            check(status(f.get(5, TimeUnit.SECONDS)) == 502, "status 101 becomes 502");
 
-            // muitos ao mesmo tempo, respondidos fora de ordem
+            // many at once, answered out of order
             Map<Integer, CompletableFuture<String>> many = new HashMap<>();
             for (int i = 0; i < 10; i++) many.put(i, send(port, get("/n" + i)));
             List<Asked> asked = new ArrayList<>();
             for (int i = 0; i < 10; i++) asked.add(next(t, 7, tun[0]));
             Collections.reverse(asked);
             for (var q : asked) reply(t, 7, tun[0], q.rid(), 200, "", "eco " + q.path());
-            for (var e : many.entrySet()) check(e.getValue().get(5, TimeUnit.SECONDS).endsWith("eco /n" + e.getKey()), "trocou resposta " + e.getKey());
+            for (var e : many.entrySet()) check(e.getValue().get(5, TimeUnit.SECONDS).endsWith("eco /n" + e.getKey()), "swapped reply " + e.getKey());
 
-            // corpo em pedacos
+            // body in pieces
             var up = send(port, "POST /up HTTP/1.1\r\nHost: x\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n4\r\ndefg\r\n0\r\n\r\n");
             var q = next(t, 7, tun[0]);
             check(q.method().equals("POST") && q.body().equals("abcdefg") && !q.headers().containsKey("transfer-encoding"), q.toString());
             reply(t, 7, tun[0], q.rid(), 204, "", "");
-            check(status(up.get(5, TimeUnit.SECONDS)) == 204, "204 sem corpo");
+            check(status(up.get(5, TimeUnit.SECONDS)) == 204, "204 with no body");
 
-            // outro computador, mesmo com a chave, nao recebe nem responde
-            var priv = send(port, get("/privado"));
-            check(call(t, 8, "/tunnel/next?k=" + tun[0], "").status() == 404, "next de outro computador");
-            check(call(t, 8, "/tunnel/close?k=" + tun[0], "").status() == 404, "close de outro computador");
+            // another computer, even with the key, does not receive or reply
+            var priv = send(port, get("/private"));
+            check(call(t, 8, "/tunnel/next?k=" + tun[0], "").status() == 404, "next from another computer");
+            check(call(t, 8, "/tunnel/close?k=" + tun[0], "").status() == 404, "close from another computer");
             var p = next(t, 7, tun[0]);
-            check(reply(t, 8, tun[0], p.rid(), 200, "", "intruso") == 404, "reply de outro computador");
+            check(reply(t, 8, tun[0], p.rid(), 200, "", "intruso") == 404, "reply from another computer");
             reply(t, 7, tun[0], p.rid(), 200, "", "meu");
-            check(priv.get(5, TimeUnit.SECONDS).endsWith("meu"), "resposta do dono");
+            check(priv.get(5, TimeUnit.SECONDS).endsWith("meu"), "reply of the owner");
 
-            check(LOG.stream().anyMatch(l -> l.contains("computer 7") && l.contains("opened tunnel") && l.contains(tun[1])), "log de abertura " + LOG);
+            check(LOG.stream().anyMatch(l -> l.contains("computer 7") && l.contains("opened tunnel") && l.contains(tun[1])), "open log " + LOG);
             check(call(t, 7, "/tunnel/close?k=" + tun[0], "").status() == 200, "close");
-            check(LOG.stream().anyMatch(l -> l.contains("computer 7") && l.contains("closed tunnel")), "log de fechamento " + LOG);
-            check(LOG.stream().noneMatch(l -> l.contains(tun[0])), "a chave nao vai para o log");
-            await(() -> !alive(cf), "cloudflared continuou depois do close");
-            check(call(t, 7, "/tunnel/next?k=" + tun[0], "").status() == 404, "tunel fechado");
+            check(LOG.stream().anyMatch(l -> l.contains("computer 7") && l.contains("closed tunnel")), "close log " + LOG);
+            check(LOG.stream().noneMatch(l -> l.contains(tun[0])), "the key does not go to the log");
+            await(() -> !alive(cf), "cloudflared kept running after close");
+            check(call(t, 7, "/tunnel/next?k=" + tun[0], "").status() == 404, "tunnel closed");
             try {
                 http(port, get("/"));
-                check(false, "porta continuou aberta");
-            } catch (ConnectException esperado) {
-                // porta fechada
+                check(false, "port stayed open");
+            } catch (ConnectException expected) {
+                // port closed
             }
         }
     }
 
     static void limits() throws Exception {
-        var cf = fake("dois", "exec sleep 60");
+        var cf = fake("two", "exec sleep 60");
         try (var t = tunnels(config(cf, ""), 700, 60_000, 200)) {
             var tun = open(t, 1);
             int port = port(cf);
-            check(status(http(port, "POST / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 1001\r\n\r\n" + "a".repeat(1001))) == 413, "413 com tamanho");
-            check(status(http(port, "POST / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3e9\r\n" + "a".repeat(1001) + "\r\n0\r\n\r\n")) == 413, "413 em pedacos");
-            check(status(http(port, get("/", "X-Big: " + "a".repeat(17_000)))) == 431, "431 tamanho");
-            check(status(http(port, get("/", Collections.nCopies(101, "X-N: 1").toArray(String[]::new)))) == 431, "431 quantidade");
-            check(call(t, 1, "/tunnel/next?k=" + tun[0], "").status() == 204, "pedido recusado chegou ao computador");
+            check(status(http(port, "POST / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 1001\r\n\r\n" + "a".repeat(1001))) == 413, "413 by size");
+            check(status(http(port, "POST / HTTP/1.1\r\nHost: x\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n3e9\r\n" + "a".repeat(1001) + "\r\n0\r\n\r\n")) == 413, "413 in pieces");
+            check(status(http(port, get("/", "X-Big: " + "a".repeat(17_000)))) == 431, "431 size");
+            check(status(http(port, get("/", Collections.nCopies(101, "X-N: 1").toArray(String[]::new)))) == 431, "431 count");
+            check(call(t, 1, "/tunnel/next?k=" + tun[0], "").status() == 204, "refused request reached the computer");
 
-            // resposta grande demais
+            // reply too big
             var big = send(port, get("/"));
-            check(reply(t, 1, tun[0], next(t, 1, tun[0]).rid(), 200, "", "a".repeat(1001)) == 413, "reply grande");
-            check(status(big.get(5, TimeUnit.SECONDS)) == 502, "resposta grande vira 502");
+            check(reply(t, 1, tun[0], next(t, 1, tun[0]).rid(), 200, "", "a".repeat(1001)) == 413, "big reply");
+            check(status(big.get(5, TimeUnit.SECONDS)) == 502, "big reply becomes 502");
 
-            // ninguem responde
+            // nobody answers
             var slow = send(port, get("/"));
             var lost = next(t, 1, tun[0]);
             check(status(slow.get(5, TimeUnit.SECONDS)) == 504, "504");
-            check(reply(t, 1, tun[0], lost.rid(), 200, "", "tarde") == 404, "resposta atrasada");
-            check(status(http(port, get("/"))) == 504, "504 sem next");
-            check(call(t, 1, "/tunnel/next?k=" + tun[0], "").status() == 204, "pedido vencido saiu da fila");
+            check(reply(t, 1, tun[0], lost.rid(), 200, "", "tarde") == 404, "late reply");
+            check(status(http(port, get("/"))) == 504, "504 without next");
+            check(call(t, 1, "/tunnel/next?k=" + tun[0], "").status() == 204, "expired request left the queue");
 
-            // pedidos simultaneos
+            // simultaneous requests
             List<CompletableFuture<String>> all = new ArrayList<>();
             for (int i = 0; i < 20; i++) all.add(send(port, get("/")));
             int busy = 0;
             for (var f : all) if (status(f.get(5, TimeUnit.SECONDS)) == 429) busy++;
-            check(busy == 4, "16 simultaneos, o resto 429: " + busy);
+            check(busy == 4, "16 simultaneous, the rest 429: " + busy);
         }
-        var rate = fake("tres", "exec sleep 60");
+        var rate = fake("three", "exec sleep 60");
         try (var t = tunnels(new TunnelConfig(true, rate.toString(), "", 0, 2, 3, 1000, 3), 100, 60_000, 200)) {
             open(t, 1);
             int port = port(rate), limited = 0;
             for (int i = 0; i < 6; i++) if (status(http(port, get("/"))) == 429) limited++;
-            check(limited >= 2 && limited <= 3, "3 por segundo: " + limited);
+            check(limited >= 2 && limited <= 3, "3 per second: " + limited);
         }
     }
 
     static void ceilings() throws Exception {
-        var cf = fake("teto", "exec sleep 60");
+        var cf = fake("ceiling", "exec sleep 60");
         try (var t = tunnels(config(cf, ""), 1000, 60_000, 200)) {
             var a = open(t, 1);
             open(t, 1);
             var r = call(t, 1, "/tunnel/open?p=3", "");
-            check(r.status() == 429 && text(r).contains("computer"), "teto por computador: " + r.status() + text(r));
+            check(r.status() == 429 && text(r).contains("computer"), "per-computer cap: " + r.status() + text(r));
             open(t, 2);
             r = call(t, 3, "/tunnel/open?p=3", "");
-            check(r.status() == 429 && text(r).contains("server"), "teto total: " + text(r));
+            check(r.status() == 429 && text(r).contains("server"), "total cap: " + text(r));
             call(t, 1, "/tunnel/close?k=" + a[0], "");
             open(t, 3);
         }
     }
 
     static void disappear() throws Exception {
-        var cf = fake("some", "exec sleep 60");
+        var cf = fake("vanish", "exec sleep 60");
         var t = tunnels(config(cf, ""), 5000, 60_000, 5000);
         try {
             var tun = open(t, 4);
@@ -333,64 +333,64 @@ public final class TunnelTest {
             var pending = send(port, get("/"));
             next(t, 4, tun[0]);
             var poll = t.handle(4, "/tunnel/next?k=" + tun[0], new byte[0]);
-            t.closeComputer(4); // computador desligado
-            check(status(pending.get(3, TimeUnit.SECONDS)) == 502, "pendente vira 502");
-            check(poll.get(3, TimeUnit.SECONDS).status() == 410, "next pendente avisa que fechou");
-            await(() -> !alive(cf), "cloudflared continuou");
-            // desligar enquanto ainda abre tambem encerra
+            t.closeComputer(4); // computer powered off
+            check(status(pending.get(3, TimeUnit.SECONDS)) == 502, "pending becomes 502");
+            check(poll.get(3, TimeUnit.SECONDS).status() == 410, "pending next reports it closed");
+            await(() -> !alive(cf), "cloudflared kept running");
+            // powering off while still opening also ends it
             var opening = t.handle(4, "/tunnel/open?p=1", new byte[0]);
             t.closeComputer(4);
-            check(opening.get(5, TimeUnit.SECONDS).status() != 200 || text(opening.get()).isEmpty(), "abriu depois de desligar");
+            check(opening.get(5, TimeUnit.SECONDS).status() != 200 || text(opening.get()).isEmpty(), "opened after power off");
             open(t, 4);
             t.close();
-            await(() -> !alive(cf), "cloudflared continuou depois de parar o relay");
+            await(() -> !alive(cf), "cloudflared kept running after stopping the relay");
         } finally {
             t.close();
         }
-        // parou de perguntar: fecha sozinho
-        var idle = fake("parado", "exec sleep 60");
+        // stopped asking: closes by itself
+        var idle = fake("idle", "exec sleep 60");
         try (var u = tunnels(config(idle, ""), 1000, 400, 100)) {
             var tun = open(u, 5);
-            check(call(u, 5, "/tunnel/next?k=" + tun[0], "").status() == 204, "vivo");
-            await(() -> !alive(idle), "tunel abandonado continuou");
-            check(call(u, 5, "/tunnel/next?k=" + tun[0], "").status() == 404, "fechado");
+            check(call(u, 5, "/tunnel/next?k=" + tun[0], "").status() == 204, "alive");
+            await(() -> !alive(idle), "abandoned tunnel kept running");
+            check(call(u, 5, "/tunnel/next?k=" + tun[0], "").status() == 404, "closed");
         }
-        // cloudflared morreu: o tunel cai
-        var dies = fake("morre", "sleep 1");
+        // cloudflared died: the tunnel goes down
+        var dies = fake("dies", "sleep 1");
         try (var u = tunnels(config(dies, ""), 1000, 60_000, 3000)) {
             var tun = open(u, 6);
-            check(call(u, 6, "/tunnel/next?k=" + tun[0], "").status() == 410, "cloudflared morto");
+            check(call(u, 6, "/tunnel/next?k=" + tun[0], "").status() == 410, "cloudflared dead");
         }
     }
 
     static void fixed() throws Exception {
         try (var t = tunnels(config(null, "https://tun.example.com/base/"), 2000, 60_000, 200)) {
-            check(t.fixedPort() > 0 && t.fixedAddress().getAddress().isLoopbackAddress(), "so loopback");
-            // dentro do servidor do jogo, nada nosso pode impedir o processo de sair
+            check(t.fixedPort() > 0 && t.fixedAddress().getAddress().isLoopbackAddress(), "only loopback");
+            // inside the game server, nothing of ours may keep the process from exiting
             check(Thread.getAllStackTraces().keySet().stream().noneMatch(x -> x.getName().startsWith("HTTP-Dispatcher") && !x.isDaemon()),
-                    "a porta do tunel segura o processo");
+                    "the tunnel port keeps the process alive");
             var a = open(t, 1);
             var b = open(t, 2);
             check(a[1].matches("https://tun\\.example\\.com/base/[0-9a-f]{12}") && !a[1].equals(b[1]), a[1] + " " + b[1]);
             var name = a[1].substring(a[1].lastIndexOf('/') + 1);
-            check(!a[0].contains(name), "chave diferente do nome publico");
+            check(!a[0].contains(name), "key differs from the public name");
             var out = send(t.fixedPort(), get("/base/" + name + "/x/y?z=1"));
             var q = next(t, 1, a[0]);
             check(q.path().equals("/x/y?z=1"), q.path());
-            check(call(t, 2, "/tunnel/next?k=" + b[0], "").status() == 204, "o pedido foi para o outro");
+            check(call(t, 2, "/tunnel/next?k=" + b[0], "").status() == 204, "the request went to the other one");
             reply(t, 1, a[0], q.rid(), 200, "", "a");
-            check(out.get(5, TimeUnit.SECONDS).endsWith("a"), "resposta");
+            check(out.get(5, TimeUnit.SECONDS).endsWith("a"), "reply");
             var root = send(t.fixedPort(), get("/base/" + name + "?k=1"));
             q = next(t, 1, a[0]);
             check(q.path().equals("/?k=1"), q.path());
             reply(t, 1, a[0], q.rid(), 200, "", "");
             root.get(5, TimeUnit.SECONDS);
-            // nada do relay nem de nome errado: so o computador dono do nome
+            // nothing from the relay or with a wrong name: only the computer that owns the name
             for (var p : new String[] {"/", "/ok", "/tunnel/open?p=1", "/base/000000000000/", "/base/" + name + "x"}) {
-                check(status(http(t.fixedPort(), get(p))) == 502, "esperava 502 em " + p);
+                check(status(http(t.fixedPort(), get(p))) == 502, "expected 502 at " + p);
             }
             call(t, 1, "/tunnel/close?k=" + a[0], "");
-            check(status(http(t.fixedPort(), get("/base/" + name + "/"))) == 502, "computador desligado: 502");
+            check(status(http(t.fixedPort(), get("/base/" + name + "/"))) == 502, "computer powered off: 502");
         }
         try (var t = tunnels(config(null, "https://*.example.com"), 2000, 60_000, 200)) {
             var a = open(t, 1);
@@ -400,12 +400,12 @@ public final class TunnelTest {
             var q = next(t, 1, a[0]);
             check(q.path().equals("/p"), q.path());
             reply(t, 1, a[0], q.rid(), 200, "", "sub");
-            check(out.get(5, TimeUnit.SECONDS).endsWith("sub"), "subdominio");
-            check(status(http(t.fixedPort(), get("/p"))) == 502, "outro host");
+            check(out.get(5, TimeUnit.SECONDS).endsWith("sub"), "subdomain");
+            check(status(http(t.fixedPort(), get("/p"))) == 502, "other host");
         }
     }
 
-    /** o global nexus_tunnel do mod: mesmo protocolo, computador identificado pelo CC */
+    /** the mod's nexus_tunnel global: same protocol, computer identified by CC */
     static void mod() throws Exception {
         List<Object[]> events = new CopyOnWriteArrayList<>();
         BiConsumer<String, Object[]> queue = (name, args) -> {
@@ -415,26 +415,26 @@ public final class TunnelTest {
         var cf = fake("mod", "exec sleep 60");
         try (var t = tunnels(config(cf, ""), 2000, 60_000, 200)) {
             var api = ChannelApi.tunnel(() -> 9, queue, t);
-            check(api.getNames()[0].equals("nexus_tunnel"), "nome do global");
+            check(api.getNames()[0].equals("nexus_tunnel"), "global name");
             long id = api.send("/tunnel/open?p=80&id=1", null);
-            await(() -> !events.isEmpty(), "sem evento");
+            await(() -> !events.isEmpty(), "no event");
             var e = events.get(0);
             check((long) e[0] == id && (int) e[1] == 200, "evento " + Arrays.toString(e));
             var tun = StandardCharsets.UTF_8.decode((ByteBuffer) e[2]).toString().split(" ");
-            check(LOG.stream().anyMatch(l -> l.contains("computer 9") && l.contains("opened tunnel")), "id vem do CC, nao do pedido");
+            check(LOG.stream().anyMatch(l -> l.contains("computer 9") && l.contains("opened tunnel")), "id comes from CC, not from the request");
             var out = send(port(cf), get("/m"));
             api.send("/tunnel/next?k=" + tun[0], null);
-            await(() -> events.size() == 2, "sem pedido");
+            await(() -> events.size() == 2, "no request");
             var s = StandardCharsets.UTF_8.decode((ByteBuffer) events.get(1)[2]).toString();
             var rid = s.substring(0, s.indexOf('\n'));
             api.send("/tunnel/reply?k=" + tun[0] + "&r=" + rid + "&s=200", ByteBuffer.wrap("\nvia mod".getBytes(StandardCharsets.UTF_8)));
-            check(out.get(5, TimeUnit.SECONDS).endsWith("via mod"), "resposta pelo mod");
+            check(out.get(5, TimeUnit.SECONDS).endsWith("via mod"), "reply through the mod");
             api.shutdown();
-            await(() -> !alive(cf), "desligar o computador nao encerrou o cloudflared");
+            await(() -> !alive(cf), "powering off the computer did not stop cloudflared");
         }
     }
 
-    /** ponta a ponta: src/nexus/tunnel.lua no simulador <-> relay por HTTP <-> este cliente */
+    /** end-to-end: src/nexus/tunnel.lua in the simulator <-> relay over HTTP <-> this client */
     static void lua() throws Exception {
         try (var t = tunnels(config(null, "https://tun.example.com"), 5000, 60_000, 1000)) {
             var relay = new Relay().serve(new InetSocketAddress("127.0.0.1", 0));
@@ -450,17 +450,17 @@ public final class TunnelTest {
                 var one = a.get(10, TimeUnit.SECONDS);
                 check(status(one) == 201 && one.contains("GET /eco?n=1 ze ") && one.toLowerCase().contains("x-lua: sim"), one);
                 var two = b.get(10, TimeUnit.SECONDS);
-                check(status(two) == 201 && two.endsWith("POST /eco nil \0\n\n\u00ff\r\n"), "binario: " + two);
-                check(status(http(t.fixedPort(), get(base + "/erro"))) == 500, "erro no onRequest vira 500");
+                check(status(two) == 201 && two.endsWith("POST /eco nil \0\n\n\u00ff\r\n"), "binary: " + two);
+                check(status(http(t.fixedPort(), get(base + "/erro"))) == 500, "error in onRequest becomes 500");
                 var fim = http(t.fixedPort(), get(base + "/fim"));
-                check(fim.endsWith("tchau"), "close depois de responder: " + fim);
-                check("OK".equals(lines.readLine()), "o simulador nao terminou bem");
+                check(fim.endsWith("tchau"), "close after replying: " + fim);
+                check("OK".equals(lines.readLine()), "the simulator did not finish cleanly");
             } finally {
-                check(p.waitFor(10, TimeUnit.SECONDS), "lua nao saiu");
+                check(p.waitFor(10, TimeUnit.SECONDS), "lua did not exit");
                 p.destroy();
                 relay.stop(0);
             }
-            check(status(http(t.fixedPort(), get("/qualquer"))) == 502, "fechado");
+            check(status(http(t.fixedPort(), get("/qualquer"))) == 502, "closed");
         }
     }
 }

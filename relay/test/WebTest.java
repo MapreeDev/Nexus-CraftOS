@@ -14,11 +14,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import static dev.mapree.nexusrelay.RelayTest.*;
 
-/** Enderecos genericos: servidor local de midia + a guarda de rede (so os testes liberam o 127.0.0.1). */
+/** Generic addresses: a local media server + the network guard (only the tests allow 127.0.0.1). */
 final class WebTest {
     static final int W = RelayTest.W, H = RelayTest.H;
 
-    /** servidor de midia: arquivos em memoria, com Range; redirecionamentos; o que foi pedido */
+    /** media server: files in memory, with Range; redirects; what was requested */
     static final class Site implements AutoCloseable {
         final Map<String, byte[]> files = new ConcurrentHashMap<>();
         final Map<String, String> moved = new ConcurrentHashMap<>();
@@ -41,7 +41,7 @@ final class WebTest {
                     }
                     byte[] d = files.get(path);
                     if (d == null) {
-                        x.sendResponseHeaders(path.equals("/proibido") ? 403 : 404, -1);
+                        x.sendResponseHeaders(path.equals("/forbidden") ? 403 : 404, -1);
                         return;
                     }
                     int from = 0, to = d.length - 1, status = 200;
@@ -55,7 +55,7 @@ final class WebTest {
                     x.sendResponseHeaders(status, to + 1 - from);
                     x.getResponseBody().write(d, from, to + 1 - from);
                 } catch (IOException e) {
-                    // o leitor fechou no meio: faz parte
+                    // the reader closed in the middle: that is expected
                 }
             });
             server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
@@ -80,7 +80,7 @@ final class WebTest {
         }
     }
 
-    // nomes de mentira; libera so o 127.0.0.1 alem dos publicos
+    // fake names; only 127.0.0.1 is allowed besides the public ones
     static Net net() {
         return new Net(host -> {
             var names = Map.of("media.test", "127.0.0.1", "interno.test", "10.0.0.1", "meta.test", "169.254.169.254");
@@ -112,10 +112,10 @@ final class WebTest {
                 "169.254.169.254", "100.100.100.200", "100.64.0.1", "192.0.0.192", "198.18.0.1", "224.0.0.1", "255.255.255.255",
                 "168.63.129.16", "::1", "::", "fe80::1", "fc00::1", "fd00:ec2::254", "ff02::1", "::ffff:127.0.0.1",
                 "::ffff:10.0.0.1", "::127.0.0.1", "64:ff9b::a00:1", "2002:a00:1::", "2001::1", "2001:db8::1", "fec0::1")) {
-            check(!Net.isPublic(InetAddress.getByName(a)), "deveria recusar " + a);
+            check(!Net.isPublic(InetAddress.getByName(a)), "should refuse " + a);
         }
         for (var a : List.of("1.1.1.1", "8.8.8.8", "93.184.215.14", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "2a00:1450:4001::1")) {
-            check(Net.isPublic(InetAddress.getByName(a)), "deveria aceitar " + a);
+            check(Net.isPublic(InetAddress.getByName(a)), "should accept " + a);
         }
     }
 
@@ -129,34 +129,34 @@ final class WebTest {
 
     static void guard(Site site) throws Exception {
         var net = net();
-        site.put("/oi", "oi");
-        try (var r = net.get(site.url("/oi"), null, 0)) { // o nome nao existe de verdade: conectou no IP conferido
-            check(r.status() == 200 && new String(r.body().readAllBytes()).equals("oi"), "GET pelo IP conferido");
+        site.put("/hi", "oi");
+        try (var r = net.get(site.url("/hi"), null, 0)) { // the name does not really exist: connected to the checked IP
+            check(r.status() == 200 && new String(r.body().readAllBytes()).equals("oi"), "GET via the checked IP");
         }
-        check(refusal(new Net(), site.url("/oi").replace("media.test", "127.0.0.1")).contains("Private"), "producao recusa loopback");
+        check(refusal(new Net(), site.url("/hi").replace("media.test", "127.0.0.1")).contains("Private"), "production refuses loopback");
         check(refusal(new Net(), "http://localhost/x").contains("Private"), "localhost");
         check(refusal(new Net(), "http://[::1]/x").contains("Private"), "::1");
-        check(refusal(net, "http://duplo.test/x").contains("Private"), "um dos enderecos e privado");
+        check(refusal(net, "http://duplo.test/x").contains("Private"), "one of the addresses is private");
         for (var url : List.of("file:///etc/passwd", "ftp://media.test/x", "gopher://media.test/", "http://u:p@media.test/x", "nada")) {
-            check(refusal(net, url).contains("not accepted"), "esquema: " + url + " -> " + refusal(net, url));
+            check(refusal(net, url).contains("not accepted"), "scheme: " + url + " -> " + refusal(net, url));
         }
-        site.moved.put("/fora", "http://interno.test/x");
-        site.moved.put("/nuvem", "http://meta.test/latest/meta-data/");
-        site.moved.put("/arquivo", "file:///etc/passwd");
-        site.moved.put("/gira", "/gira");
-        site.moved.put("/vai", "/oi");
-        check(refusal(net, site.url("/fora")).contains("Private"), "redirecionamento para privado");
-        check(refusal(net, site.url("/nuvem")).contains("Private"), "redirecionamento para metadados");
-        check(refusal(net, site.url("/arquivo")).contains("not accepted"), "redirecionamento para file");
-        check(refusal(net, site.url("/gira")).contains("redirected"), "laco");
-        check(refusal(net, site.url("/vai")).equals("status 200"), "redirecionamento normal");
-        check(Net.referer("http://a.com/p/q?x=1#y", URI.create("http://a.com/v.mp4")).equals("http://a.com/p/q?x=1"), "mesma origem");
-        check(Net.referer("https://a.com/p/q", URI.create("https://cdn.b.com/v.mp4")).equals("https://a.com/"), "outra origem");
-        check(Net.referer("https://a.com/p", URI.create("http://a.com/v.mp4")) == null, "https para http");
-        check(Net.referer("", URI.create("http://a.com/v.mp4")) == null, "sem pagina");
+        site.moved.put("/outside", "http://interno.test/x");
+        site.moved.put("/cloud", "http://meta.test/latest/meta-data/");
+        site.moved.put("/local", "file:///etc/passwd");
+        site.moved.put("/loop", "/loop");
+        site.moved.put("/go", "/hi");
+        check(refusal(net, site.url("/outside")).contains("Private"), "redirect to private");
+        check(refusal(net, site.url("/cloud")).contains("Private"), "redirect to metadata");
+        check(refusal(net, site.url("/local")).contains("not accepted"), "redirect to file");
+        check(refusal(net, site.url("/loop")).contains("redirected"), "loop");
+        check(refusal(net, site.url("/go")).equals("status 200"), "normal redirect");
+        check(Net.referer("http://a.com/p/q?x=1#y", URI.create("http://a.com/v.mp4")).equals("http://a.com/p/q?x=1"), "same origin");
+        check(Net.referer("https://a.com/p/q", URI.create("https://cdn.b.com/v.mp4")).equals("https://a.com/"), "other origin");
+        check(Net.referer("https://a.com/p", URI.create("http://a.com/v.mp4")) == null, "https to http");
+        check(Net.referer("", URI.create("http://a.com/v.mp4")) == null, "no page");
     }
 
-    // abre pelo pedido do relay e le todos os pedacos: {duracao, quadros}
+    // opens through the relay's request and reads all the pieces: {duration, frames}
     static int[] play(Relay relay, String url, int start) {
         var open = relay.handle("/open?u=" + URLEncoder.encode(url, StandardCharsets.UTF_8) + "&s=" + W + "x" + H + "&t=" + start
                 + "&r=" + URLEncoder.encode("http://pagina.test/assistir", StandardCharsets.UTF_8));
@@ -166,33 +166,33 @@ final class WebTest {
         for (int k = 0; ; k++) {
             var r = relay.handle("/c/" + head[0] + "/" + k);
             if (r.status() == 410) break;
-            check(r.status() == 200, url + " pedaco " + k + ": " + text(r));
+            check(r.status() == 200, url + " piece " + k + ": " + text(r));
             var h = new String(r.body(), 0, 40, StandardCharsets.UTF_8).split("\n")[0].split(" ");
             frames += Integer.parseInt(h[0]);
             sound += Integer.parseInt(h[3]);
         }
         relay.handle("/close/" + head[0]);
         int secs = Integer.parseInt(head[1]);
-        check(Math.abs(sound - (secs - start) * 6000) < 1500, url + " som " + sound);
+        check(Math.abs(sound - (secs - start) * 6000) < 1500, url + " sound " + sound);
         return new int[] {secs, frames};
     }
 
     static void expect(int[] got, int secs, int frames, String what) {
-        check(got[0] == secs && Math.abs(got[1] - frames) <= 2, what + ": dura " + got[0] + ", " + got[1] + " quadros");
+        check(got[0] == secs && Math.abs(got[1] - frames) <= 2, what + ": duration " + got[0] + ", " + got[1] + " frames");
     }
 
     static void mp4(Site site) throws Exception {
         var relay = new Relay(net());
         expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4");
         check(site.log.stream().anyMatch(s -> s.startsWith("/clip.mp4") && s.contains("ref=http://pagina.test/")), "referer " + site.log);
-        expect(play(relay, site.url("/clip.mp4"), 1), 2, 20, "mp4 a partir de 1 s");
+        expect(play(relay, site.url("/clip.mp4"), 1), 2, 20, "mp4 from 1 s");
         int whole = Web.piece;
         Web.piece = 5000;
         site.log.clear();
-        expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4 em pedacos");
-        check(site.log.stream().anyMatch(s -> s.contains("bytes=0-4999")) && site.log.stream().anyMatch(s -> s.contains("bytes=5000-9999")), "pedacos " + site.log);
+        expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4 in pieces");
+        check(site.log.stream().anyMatch(s -> s.contains("bytes=0-4999")) && site.log.stream().anyMatch(s -> s.contains("bytes=5000-9999")), "pieces " + site.log);
         site.ranges = false;
-        expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4 sem Range");
+        expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4 without Range");
         Web.piece = whole;
         site.ranges = true;
     }
@@ -215,51 +215,51 @@ final class WebTest {
         site.put("/ts.m3u8", list("#EXT-X-TARGETDURATION:2", "#EXTINF:2.0,", "ts0.ts", "#EXTINF:2.0,", "ts1.ts", end));
         expect(play(relay, site.url("/ts.m3u8"), 0), 4, 80, "hls ts");
         site.log.clear();
-        expect(play(relay, site.url("/ts.m3u8"), 3), 4, 20, "hls a partir de 3 s");
-        // so a sondagem do /open olha o primeiro segmento; o player comeca no segundo
-        check(site.log.stream().filter(s -> s.startsWith("/ts0.ts")).count() == 1, "baixou segmento que nao precisava: " + site.log);
+        expect(play(relay, site.url("/ts.m3u8"), 3), 4, 20, "hls from 3 s");
+        // only the /open probe reads the first segment; the player starts at the second
+        check(site.log.stream().filter(s -> s.startsWith("/ts0.ts")).count() == 1, "downloaded a segment it did not need: " + site.log);
 
         site.put("/f.m3u8", list("#EXT-X-MAP:URI=\"init.mp4\"", "#EXTINF:2.0,", "f0.m4s", "#EXTINF:2.0,", "f1.m4s", end));
         expect(play(relay, site.url("/f.m3u8"), 0), 4, 80, "hls fmp4");
-        expect(play(relay, site.url("/f.m3u8"), 2), 4, 40, "hls fmp4 a partir de 2 s");
+        expect(play(relay, site.url("/f.m3u8"), 2), 4, 40, "hls fmp4 from 2 s");
 
-        site.put("/m/lista.m3u8", list("#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=1920x1080,CODECS=\"avc1.640028,mp4a.40.2\"", "/grande.m3u8",
+        site.put("/m/list.m3u8", list("#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=1920x1080,CODECS=\"avc1.640028,mp4a.40.2\"", "/big.m3u8",
                 "#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=426x240,CODECS=\"avc1.4d4015,mp4a.40.2\"", "../ts.m3u8"));
         site.log.clear();
-        expect(play(relay, site.url("/m/lista.m3u8"), 0), 4, 80, "hls mestre");
-        check(site.log.stream().noneMatch(s -> s.startsWith("/grande")), "escolheu a variante grande");
+        expect(play(relay, site.url("/m/list.m3u8"), 0), 4, 80, "hls master");
+        check(site.log.stream().noneMatch(s -> s.startsWith("/big")), "picked the big variant");
 
         var key = "0123456789abcdef".getBytes();
-        site.files.put("/chave", key);
+        site.files.put("/key", key);
         site.files.put("/a0.ts", aes(site.files.get("/ts0.ts"), key, 7));
         site.files.put("/a1.ts", aes(site.files.get("/ts1.ts"), key, 8));
-        site.put("/aes.m3u8", list("#EXT-X-MEDIA-SEQUENCE:7", "#EXT-X-KEY:METHOD=AES-128,URI=\"chave\"", "#EXTINF:2.0,", "a0.ts", "#EXTINF:2.0,", "a1.ts", end));
+        site.put("/aes.m3u8", list("#EXT-X-MEDIA-SEQUENCE:7", "#EXT-X-KEY:METHOD=AES-128,URI=\"key\"", "#EXTINF:2.0,", "a0.ts", "#EXTINF:2.0,", "a1.ts", end));
         expect(play(relay, site.url("/aes.m3u8"), 0), 4, 80, "hls aes-128");
 
-        // som em lista propria (EXT-X-MEDIA), como nos sites que separam os idiomas
-        site.put("/som.m3u8", list("#EXTINF:2.0,", "ts0.ts?som", "#EXTINF:2.0,", "ts1.ts?som", end));
-        site.put("/dois.m3u8", list("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"pt\",DEFAULT=YES,URI=\"som.m3u8\"",
+        // sound in its own list (EXT-X-MEDIA), as on sites that split the languages
+        site.put("/sound.m3u8", list("#EXTINF:2.0,", "ts0.ts?sound", "#EXTINF:2.0,", "ts1.ts?sound", end));
+        site.put("/two.m3u8", list("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"pt\",DEFAULT=YES,URI=\"sound.m3u8\"",
                 "#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=426x240,AUDIO=\"a\"", "ts.m3u8"));
         site.log.clear();
-        expect(play(relay, site.url("/dois.m3u8"), 0), 4, 80, "hls com som separado");
-        check(site.log.stream().anyMatch(s -> s.startsWith("/som.m3u8")), "nao pediu o som: " + site.log);
+        expect(play(relay, site.url("/two.m3u8"), 0), 4, 80, "hls with separate sound");
+        check(site.log.stream().anyMatch(s -> s.startsWith("/sound.m3u8")), "did not request the sound: " + site.log);
 
-        // teto de sessoes: a quinta derruba a mais antiga
+        // session cap: the fifth drops the oldest
         var opened = new ArrayList<String>();
         for (int i = 0; i < 5; i++) {
             var r = relay.handle("/open?u=" + URLEncoder.encode(site.url("/ts.m3u8"), StandardCharsets.UTF_8) + "&s=32x10");
             opened.add(text(r).split(" ")[0]);
             Thread.sleep(5);
         }
-        check(relay.handle("/c/" + opened.get(0) + "/0").status() == 404, "quinta sessao nao derrubou a primeira");
+        check(relay.handle("/c/" + opened.get(0) + "/0").status() == 404, "fifth session did not drop the first");
         for (var sid : opened) relay.handle("/close/" + sid);
 
-        // descontinuidade: o relogio do segundo trecho volta a zero
+        // discontinuity: the clock of the second part goes back to zero
         site.put("/disc.m3u8", list("#EXTINF:2.0,", "ts0.ts", "#EXT-X-DISCONTINUITY", "#EXTINF:2.0,", "ts0.ts", end));
-        expect(play(relay, site.url("/disc.m3u8"), 0), 4, 80, "hls com descontinuidade");
+        expect(play(relay, site.url("/disc.m3u8"), 0), 4, 80, "hls with discontinuity");
     }
 
-    /** a lista muda enquanto toca: cada lista vem depois de um instante */
+    /** the list changes while playing: each list arrives after an interval */
     static void publish(Site site, String path, long every, String... versions) {
         site.put(path, versions[0]);
         var t = new Thread(() -> {
@@ -282,17 +282,17 @@ final class WebTest {
         return list(lines.toArray(String[]::new));
     }
 
-    /** abre uma transmissao e le ate o fim: quadros tocados */
+    /** opens a live stream and reads to the end: frames played */
     static int watch(Relay relay, String url) {
         var open = relay.handle("/open?u=" + URLEncoder.encode(url, StandardCharsets.UTF_8) + "&s=" + W + "x" + H + "&t=500");
         check(open.status() == 200, url + ": " + text(open));
         var head = text(open).split("\n")[0].split(" ");
-        check(head.length == 4 && head[1].equals("0") && head[3].equals("vivo"), "nao marcou ao vivo: " + text(open));
+        check(head.length == 4 && head[1].equals("0") && head[3].equals("vivo"), "not marked live: " + text(open));
         int frames = 0;
         for (int k = 0; k < 20; k++) {
             var r = relay.handle("/c/" + head[0] + "/" + k);
             if (r.status() == 410) break;
-            check(r.status() == 200, url + " pedaco " + k + ": " + text(r));
+            check(r.status() == 200, url + " piece " + k + ": " + text(r));
             frames += Integer.parseInt(new String(r.body(), 0, 8, StandardCharsets.UTF_8).split(" ")[0]);
         }
         relay.handle("/close/" + head[0]);
@@ -304,38 +304,38 @@ final class WebTest {
         var seg = "#EXTINF:2.0,";
         var cut = "#EXT-X-DISCONTINUITY";
         var end = "#EXT-X-ENDLIST";
-        // seis segmentos na lista: entra na borda (os tres ultimos), sem baixar os anteriores; "t" nao vale
+        // six segments in the list: it joins at the edge (the last three), without downloading the earlier ones; "t" does not apply
         var six = new String[] {seg, "ts0.ts?0", cut, seg, "ts0.ts?1", cut, seg, "ts0.ts?2", cut, seg, "ts0.ts?3", cut,
                 seg, "ts0.ts?4", cut, seg, "ts0.ts?5"};
         var done = Arrays.copyOf(six, six.length + 1);
         done[six.length] = end;
-        publish(site, "/borda.m3u8", 2500, live(10, six), live(10, done));
+        publish(site, "/edge.m3u8", 2500, live(10, six), live(10, done));
         site.log.clear();
-        var got = watch(relay, site.url("/borda.m3u8"));
-        check(Math.abs(got - 120) <= 3, "borda: " + got + " quadros");
-        // a sondagem le um ou dois; a reproducao, so os tres da borda (os seis seriam 7 ou mais)
-        check(site.log.stream().filter(s -> s.startsWith("/ts0.ts")).count() <= 5, "baixou o passado: " + site.log);
+        var got = watch(relay, site.url("/edge.m3u8"));
+        check(Math.abs(got - 120) <= 3, "edge: " + got + " frames");
+        // the probe reads one or two; playback only the three at the edge (all six would be 7 or more)
+        check(site.log.stream().filter(s -> s.startsWith("/ts0.ts")).count() <= 5, "downloaded the past: " + site.log);
 
-        // segmentos novos aparecem enquanto toca; a lista anda (o segmento 0 some)
-        publish(site, "/anda.m3u8", 2000, live(0, seg, "ts0.ts", seg, "ts1.ts"),
+        // new segments appear while playing; the list moves on (segment 0 disappears)
+        publish(site, "/walks.m3u8", 2000, live(0, seg, "ts0.ts", seg, "ts1.ts"),
                 live(1, seg, "ts1.ts", cut, seg, "ts0.ts?a"),
                 live(2, seg, "ts0.ts?a", seg, "ts1.ts?a", end));
-        got = watch(relay, site.url("/anda.m3u8"));
-        check(Math.abs(got - 160) <= 4, "lista que anda: " + got + " quadros");
+        got = watch(relay, site.url("/walks.m3u8"));
+        check(Math.abs(got - 160) <= 4, "list that moves on: " + got + " frames");
 
-        // ficou para tras (pausa longa, site rapido): continua do que ainda existe
-        publish(site, "/atraso.m3u8", 2500, live(5, seg, "ts0.ts", cut, seg, "ts0.ts", cut, seg, "ts0.ts"),
+        // fell behind (long pause, fast site): continues from what still exists
+        publish(site, "/late.m3u8", 2500, live(5, seg, "ts0.ts", cut, seg, "ts0.ts", cut, seg, "ts0.ts"),
                 live(90, cut, seg, "ts1.ts", end));
-        got = watch(relay, site.url("/atraso.m3u8"));
-        check(Math.abs(got - 160) <= 4, "atrasado: " + got + " quadros");
+        got = watch(relay, site.url("/late.m3u8"));
+        check(Math.abs(got - 160) <= 4, "late: " + got + " frames");
 
-        // a transmissao parou sem avisar: termina em vez de prender a sessao
+        // the stream stopped without notice: it ends instead of holding the session
         Web.stallMillis = 1500;
         try {
-            site.put("/parou.m3u8", live(0, seg, "ts0.ts"));
+            site.put("/stopped.m3u8", live(0, seg, "ts0.ts"));
             long t = System.currentTimeMillis();
-            got = watch(relay, site.url("/parou.m3u8"));
-            check(Math.abs(got - 40) <= 3 && System.currentTimeMillis() - t < 20_000, "parada: " + got + " quadros");
+            got = watch(relay, site.url("/stopped.m3u8"));
+            check(Math.abs(got - 40) <= 3 && System.currentTimeMillis() - t < 20_000, "stopped: " + got + " frames");
         } finally {
             Web.stallMillis = 20_000;
         }
@@ -406,30 +406,30 @@ final class WebTest {
         site.put("/drm.mpd", mpd(four, set("video", "<ContentProtection schemeIdUri=\"urn:mpeg:dash:mp4protection:2011\"/>" + template
                 + "<Representation id=\"v\"/>")));
         check(said(relay, site.url("/drm.mpd")).contains("DRM"), "ContentProtection");
-        site.put("/vivo.mpd", mpd("type=\"dynamic\"", plain));
-        check(said(relay, site.url("/vivo.mpd")).contains("Live DASH"), "live dash");
-        site.put("/dois.mpd", mpd(four, plain).replace("</Period>", "</Period><Period></Period>"));
-        check(said(relay, site.url("/dois.mpd")).contains("several periods"), "several periods");
-        site.put("/fora.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>http://interno.test/x.mp4</BaseURL></Representation>")));
-        check(said(relay, site.url("/fora.mpd")).contains("Private"), "private BaseURL");
+        site.put("/live.mpd", mpd("type=\"dynamic\"", plain));
+        check(said(relay, site.url("/live.mpd")).contains("Live DASH"), "live dash");
+        site.put("/two.mpd", mpd(four, plain).replace("</Period>", "</Period><Period></Period>"));
+        check(said(relay, site.url("/two.mpd")).contains("several periods"), "several periods");
+        site.put("/outside.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>http://interno.test/x.mp4</BaseURL></Representation>")));
+        check(said(relay, site.url("/outside.mpd")).contains("Private"), "private BaseURL");
         site.put("/file.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>file:///etc/passwd</BaseURL></Representation>")));
         check(said(relay, site.url("/file.mpd")).contains("not accepted"), "BaseURL file");
         // hostile XML: DTDs are not read (no external entities, no expansion bombs)
         site.put("/xxe.mpd", "<?xml version=\"1.0\"?><!DOCTYPE MPD [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><MPD><Period>&x;</Period></MPD>");
         check(said(relay, site.url("/xxe.mpd")).contains("makes no sense"), "DTD");
-        site.put("/muitos.mpd", mpd(four, set("video", "<Representation id=\"v\"><SegmentTemplate media=\"$Time$\"><SegmentTimeline>"
+        site.put("/many.mpd", mpd(four, set("video", "<Representation id=\"v\"><SegmentTemplate media=\"$Time$\"><SegmentTimeline>"
                 + "<S d=\"1\" r=\"999999999\"/></SegmentTimeline></SegmentTemplate></Representation>")));
-        check(said(relay, site.url("/muitos.mpd")).contains("too long"), "too many segments");
+        check(said(relay, site.url("/many.mpd")).contains("too long"), "too many segments");
         for (var bad : new String[] {"<MPD>", "<MPD/>", mpd(four, set("audio", "<Representation id=\"a\"/>")),
                 mpd("mediaPresentationDuration=\"xx\"", plain)}) {
-            site.put("/mau.mpd", bad);
-            said(relay, site.url("/mau.mpd"));
+            site.put("/bad.mpd", bad);
+            said(relay, site.url("/bad.mpd"));
         }
     }
 
     static String said(Relay relay, String url) {
         var r = relay.handle("/open?u=" + URLEncoder.encode(url, StandardCharsets.UTF_8) + "&s=32x10");
-        check(r.status() == 502, url + " deveria falhar: " + r.status() + " " + text(r));
+        check(r.status() == 502, url + " should fail: " + r.status() + " " + text(r));
         return text(r);
     }
 
@@ -441,17 +441,17 @@ final class WebTest {
         check(said(relay, site.url("/drm.m3u8")).contains("DRM"), "SAMPLE-AES");
         site.put("/wv.m3u8", list("#EXT-X-KEY:METHOD=AES-128,URI=\"data:x\",KEYFORMAT=\"urn:uuid:edef8ba9\"", seg, "ts0.ts", end));
         check(said(relay, site.url("/wv.m3u8")).contains("DRM"), "KEYFORMAT");
-        check(said(relay, site.url("/cenc.mp4")).contains("DRM"), "mp4 cifrado: " + said(relay, site.url("/cenc.mp4")));
+        check(said(relay, site.url("/cenc.mp4")).contains("DRM"), "encrypted mp4: " + said(relay, site.url("/cenc.mp4")));
         site.put("/seg.m3u8", list(seg, "http://interno.test/x.ts", end));
-        check(said(relay, site.url("/seg.m3u8")).contains("Private"), "segmento privado");
-        site.put("/chave.m3u8", list("#EXT-X-KEY:METHOD=AES-128,URI=\"http://meta.test/k\"", seg, "ts0.ts", end));
-        check(said(relay, site.url("/chave.m3u8")).contains("Private"), "chave privada");
-        site.put("/mapa.m3u8", list("#EXT-X-MAP:URI=\"file:///etc/passwd\"", seg, "f0.m4s", end));
-        check(said(relay, site.url("/mapa.m3u8")).contains("not accepted"), "init em file");
+        check(said(relay, site.url("/seg.m3u8")).contains("Private"), "private segment");
+        site.put("/key.m3u8", list("#EXT-X-KEY:METHOD=AES-128,URI=\"http://meta.test/k\"", seg, "ts0.ts", end));
+        check(said(relay, site.url("/key.m3u8")).contains("Private"), "private key");
+        site.put("/map.m3u8", list("#EXT-X-MAP:URI=\"file:///etc/passwd\"", seg, "f0.m4s", end));
+        check(said(relay, site.url("/map.m3u8")).contains("not accepted"), "init in file");
         site.put("/login.mp4", "<!doctype html><p>entre na sua conta");
-        check(said(relay, site.url("/login.mp4")).contains("ideo"), "html no lugar do video");
-        check(said(relay, site.url("/proibido")).contains("403"), "403");
-        // uma lista nao pode virar outra lista nem um arquivo local
+        check(said(relay, site.url("/login.mp4")).contains("ideo"), "html in place of the video");
+        check(said(relay, site.url("/forbidden")).contains("403"), "403");
+        // a list cannot become another list or a local file
         site.put("/concat.mp4", "ffconcat version 1.0\nfile '/etc/passwd'\n");
         said(relay, site.url("/concat.mp4"));
     }

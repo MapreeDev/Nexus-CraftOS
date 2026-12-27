@@ -1,6 +1,6 @@
-# um pedido para o servidor de test/login.lua, como o http do CC faria (a imagem do CI nao tem curl)
-# uso: python3 -I client.py PORTA ARQUIVO   (ARQUIVO: metodo, url, segue redirect, cabecalhos, linha vazia, corpo)
-# a resposta (codigo, cabecalhos, linha vazia, corpo) volta no mesmo arquivo
+# one request to the server of test/login.lua, as the CC http would make it (the CI image has no curl)
+# usage: python3 -I client.py PORT FILE   (FILE: method, url, follow redirect, headers, empty line, body)
+# the response (code, headers, empty line, body) comes back in the same file
 import sys
 from http.client import HTTPConnection
 from urllib.parse import urljoin, urlsplit

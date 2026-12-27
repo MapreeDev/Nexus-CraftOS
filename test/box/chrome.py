@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Mede cases/*.html no Chrome headless (800x456) e grava expected.json."""
+"""Measures cases/*.html in headless Chrome (800x456) and writes expected.json."""
 import json, pathlib, re, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 
-# cada caso vira um iframe srcdoc (mesma origem); ficam fora os ids sem caixa e os inline
+# each case becomes a srcdoc iframe (same origin); ids without a box and inline ones are left out
 PAGE = """<!doctype html><meta charset=utf-8><body><script>
 const cases = %s, out = {}
 let left = Object.keys(cases).length
@@ -44,12 +44,12 @@ def main():
             capture_output=True, text=True, timeout=60, check=True).stdout
     m = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     if not m:
-        sys.exit("o Chrome não devolveu as medidas")
+        sys.exit("Chrome did not return the measurements")
     out = json.loads(m[1])
-    # um caso por linha: o run.lua lê assim, e o diff fica legível
+    # one case per line: run.lua reads it this way, and the diff stays readable
     lines = [f"{json.dumps(n)}: {json.dumps(out[n])}" for n in cases]
     (HERE / "expected.json").write_text("{\n" + ",\n".join(lines) + "\n}\n")
-    print(f"{len(out)} casos, {sum(map(len, out.values()))} caixas")
+    print(f"{len(out)} cases, {sum(map(len, out.values()))} boxes")
 
 
 if __name__ == "__main__":

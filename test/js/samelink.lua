@@ -1,4 +1,4 @@
--- varios links com o mesmo endereco: o toque chega ao que foi tocado (abas e menus com href="#")
+-- several links with the same address: the tap reaches the one tapped (tabs and menus with href="#")
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
@@ -12,12 +12,12 @@ local n, t0 = 0, os.clock()
 function IDLE()
   if #Q > 0 then return table.remove(Q, 1) end
   if os.clock() - t0 < 0.4 then return {"nada"} end
-  if n > 0 then assert(find(want[n][2]), "falhou: " .. want[n][2] .. ", saiu " .. tostring(PC.rows[4] and PC.rows[4][1])) end
+  if n > 0 then assert(find(want[n][2]), "failed: " .. want[n][2] .. ", got " .. tostring(PC.rows[4] and PC.rows[4][1])) end
   n, t0 = n + 1, os.clock()
   if not want[n] then return nil end
   local x, y = find(want[n][1])
   return {"mouse_click", 1, x, y}
 end
 assert(loadfile("/nexus/web.lua"))("https://t.test/")
-assert(n == 4, "falhou: parou cedo")
+assert(n == 4, "failed: stopped early")
 print("SAMELINK OK")

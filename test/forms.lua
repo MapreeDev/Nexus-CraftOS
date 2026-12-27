@@ -1,4 +1,4 @@
--- formularios: o navegador de verdade, um servidor de mentira e os eventos do jogo
+-- forms: the real browser, a fake server and the game events
 dofile("test/sim.lua")
 local PAGE = [[<title>Form</title><style>body{margin:0;background:#fff}form{margin:0}</style>
 <form action="/get"><input type=hidden name=h value="x y">
@@ -28,7 +28,7 @@ local function answer(code, body, headers)
 end
 local function server(method, o)
   local path = o.url:match("^https://t%.test(.*)$")
-  if not path then return nil, "fora" end
+  if not path then return nil, "outside" end
   log[#log + 1] = {method = method, path = path, body = o.body, headers = o.headers, redirect = o.redirect}
   if path == "/form" then return answer(200, PAGE) end
   if path == "/extra" then return answer(200, EXTRA) end
@@ -49,8 +49,8 @@ end
 local function screen(t) local out = {} for y = 1, t.h do out[#out + 1] = t.rows[y] and t.rows[y][1] or "" end return table.concat(out, "\n") end
 local fails = 0
 local function eq(a, b, m) if a ~= b then fails = fails + 1 print("FALHOU " .. m .. ": " .. tostring(a) .. " ~= " .. tostring(b)) end end
-local function has(s, m) for _, t in ipairs{MON, PC} do eq(find(t, s) ~= nil, true, m .. " (" .. (t == MON and "monitor" or "computador") .. ": falta '" .. s .. "')") end end
-local function hasnt(s, m) for _, t in ipairs{MON, PC} do eq(find(t, s), nil, m .. " ('" .. s .. "' nao devia aparecer)") end end
+local function has(s, m) for _, t in ipairs{MON, PC} do eq(find(t, s) ~= nil, true, m .. " (" .. (t == MON and "monitor" or "computer") .. ": missing '" .. s .. "')") end end
+local function hasnt(s, m) for _, t in ipairs{MON, PC} do eq(find(t, s), nil, m .. " ('" .. s .. "' should not appear)") end end
 
 local script = coroutine.wrap(function()
   local function send(...) coroutine.yield({...}) end
@@ -59,138 +59,138 @@ local script = coroutine.wrap(function()
   local function chord(mod, k) send("key", mod) key(k) send("key_up", mod) end
   local function touch(s, dx)
     local x, y = find(MON, s)
-    if not x then error("nao achei '" .. s .. "' no monitor:\n" .. screen(MON), 0) end
+    if not x then error("not found '" .. s .. "' on the monitor:\n" .. screen(MON), 0) end
     send("monitor_touch", "right", x + (dx or 0), y)
   end
 
   send("nada")
-  has("ab", "valor inicial") has("Dois \31", "select com seta") has("[ ]", "checkbox desmarcado")
-  has("(\7)", "radio marcado") has("( )", "radio desmarcado") has("oi", "textarea") has("Nome", "placeholder")
-  has("\149", "borda visivel")
-  eq(MON.blink, false, "sem foco nao pisca")
+  has("ab", "initial value") has("Dois \31", "select with arrow") has("[ ]", "unchecked checkbox")
+  has("(\7)", "checked radio") has("( )", "unchecked radio") has("oi", "textarea") has("Nome", "placeholder")
+  has("\149", "visible border")
+  eq(MON.blink, false, "no focus, no blink")
 
   local function color(t, s) local x, y = find(t, s) return t.pal[tonumber(t.rows[y][2]:sub(x, x), 16) + 1] end
-  eq(color(MON, "Nome") ~= color(MON, "ab"), true, "placeholder em outra cor")
-  touch("Nome") typed("ze") eq(color(MON, "ze"), color(MON, "ab"), "digitado sai na cor normal, nao na do exemplo")
+  eq(color(MON, "Nome") ~= color(MON, "ab"), true, "placeholder in another color")
+  touch("Nome") typed("ze") eq(color(MON, "ze"), color(MON, "ab"), "typed text uses the normal color, not the example's")
   key("backspace") key("backspace")
 
   touch("ab")
-  eq(MON.blink, true, "foco pisca no monitor") eq(PC.blink, true, "foco pisca no computador")
+  eq(MON.blink, true, "focus blinks on the monitor") eq(PC.blink, true, "focus blinks on the computer")
   key("end")
   local blits = MON.blits
   send("char", "c")
-  eq(MON.blits - blits <= 1, true, "digitar redesenha so o campo (" .. (MON.blits - blits) .. " linhas)")
-  typed("d") has("abcd", "digitacao nas duas telas")
+  eq(MON.blits - blits <= 1, true, "typing redraws only the field (" .. (MON.blits - blits) .. " lines)")
+  typed("d") has("abcd", "typing on both screens")
   local x = find(MON, "abcd")
-  eq(MON.cx, x + 4, "cursor depois do texto")
-  key("home") key("right") typed("X") has("aXbcd", "insere no meio")
+  eq(MON.cx, x + 4, "cursor after the text")
+  key("home") key("right") typed("X") has("aXbcd", "inserts in the middle")
   key("delete") has("aXcd", "delete") key("backspace") has("acd", "backspace")
-  send("paste", "12\n3") has("a12 3cd", "colar sem quebra de linha")
-  chord("leftCtrl", "u") has("digite aqui", "ctrl+u limpa e volta o placeholder")
-  typed("caf\233 & x") has("caf\233 & x", "acentos")
+  send("paste", "12\n3") has("a12 3cd", "paste without line break")
+  chord("leftCtrl", "u") has("digite aqui", "ctrl+u clears and brings back the placeholder")
+  typed("caf\233 & x") has("caf\233 & x", "accents")
 
-  key("tab") typed("abc") has("***", "senha") hasnt("abc", "senha escondida")
-  key("tab") typed(" ") has("[x]", "espaco marca o checkbox")
-  typed(" ") has("[ ]", "desmarca") touch("Aceito") has("[x]", "label marca")
+  key("tab") typed("abc") has("***", "password") hasnt("abc", "password hidden")
+  key("tab") typed(" ") has("[x]", "space checks the checkbox")
+  typed(" ") has("[ ]", "unchecks") touch("Aceito") has("[x]", "label checks")
   touch("Bee")
   local rx, ry = find(MON, "Bee")
-  eq(MON.rows[ry][1]:sub(rx - 4, rx - 2), "(\7)", "label marca o radio")
-  eq(select(2, MON.rows[ry][1]:gsub("%(\7%)", "")), 1, "um radio por grupo")
+  eq(MON.rows[ry][1]:sub(rx - 4, rx - 2), "(\7)", "label selects the radio")
+  eq(select(2, MON.rows[ry][1]:gsub("%(\7%)", "")), 1, "one radio per group")
 
-  touch("Dois") has("Um", "lista aberta") has("Tres", "lista aberta")
-  key("down") key("enter") has("Tres \31", "seta e enter escolhem") hasnt("Um", "lista fechada")
-  touch("Tres") touch("Um") has("Um   \31", "toque escolhe") hasnt("Dois", "lista fechada")
-  touch("Um") touch("Tres") has("Tres \31", "volta para Tres")
-  eq(#log, 1, "nada enviado ate aqui")
+  touch("Dois") has("Um", "list open") has("Tres", "list open")
+  key("down") key("enter") has("Tres \31", "arrow and enter choose") hasnt("Um", "list closed")
+  touch("Tres") touch("Um") has("Um   \31", "touch chooses") hasnt("Dois", "list closed")
+  touch("Um") touch("Tres") has("Tres \31", "back to Tres")
+  eq(#log, 1, "nothing sent up to here")
 
   touch("oi") key("end") key("enter") typed("linha 2")
   local _, y1 = find(MON, "oi")
   local _, y2 = find(MON, "linha 2")
-  eq(y2, y1 and y1 + 1, "textarea de varias linhas")
-  key("up") typed("!") has("oi!", "seta para cima no textarea") key("backspace")
+  eq(y2, y1 and y1 + 1, "multi-line textarea")
+  key("up") typed("!") has("oi!", "up arrow in the textarea") key("backspace")
 
-  key("tab") typed("abcdefghij") has("ghij", "rolagem horizontal") hasnt("abcdefghij", "cortado pela largura")
-  key("home") has("abc", "home volta ao comeco")
-  chord("leftShift", "tab") typed("?") has("oi?", "shift+tab volta ao campo anterior, com o cursor onde estava") key("backspace")
+  key("tab") typed("abcdefghij") has("ghij", "horizontal scroll") hasnt("abcdefghij", "cut off by the width")
+  key("home") has("abc", "home goes back to the start")
+  chord("leftShift", "tab") typed("?") has("oi?", "shift+tab goes back to the previous field, with the cursor where it was") key("backspace")
 
   touch("Ir")
   local r = log[#log]
-  eq(r.method, "GET", "metodo GET")
-  eq(r.path, "/get?h=x+y&q=caf%C3%A9+%26+x&s=abc&c=1&r=b&sel=3&t=oi%0D%0Alinha+2&longo=abcdefghij&go=Ir", "dados do GET")
-  has("recebido /get", "resposta do GET")
+  eq(r.method, "GET", "GET method")
+  eq(r.path, "/get?h=x+y&q=caf%C3%A9+%26+x&s=abc&c=1&r=b&sel=3&t=oi%0D%0Alinha+2&longo=abcdefghij&go=Ir", "GET data")
+  has("recebido /get", "GET response")
 
   send("monitor_touch", "right", 2, 1)
-  has("caf\233 & x", "voltar mantem o que foi digitado") has("Tres", "voltar mantem o select") has("[x]", "voltar mantem o checkbox")
+  has("caf\233 & x", "going back keeps what was typed") has("Tres", "going back keeps the select") has("[x]", "going back keeps the checkbox")
 
   local n = #log
-  touch("Salvar") eq(#log, n, "required vazio nao envia") has("Preencha", "avisa o campo obrigatorio")
+  touch("Salvar") eq(#log, n, "empty required does not send") has("Preencha", "warns about the required field")
   typed("Jo\227o") key("enter")
-  eq(log[n + 1].method, "POST", "metodo POST")
-  eq(log[n + 1].body, "nome=Jo%C3%A3o&b=ok", "corpo do POST (botao padrao no Enter)")
-  eq(log[n + 1].headers["Content-Type"], "application/x-www-form-urlencoded", "tipo do POST")
-  eq(log[n + 2].method .. " " .. log[n + 2].path, "GET /ok", "redireciona com GET")
+  eq(log[n + 1].method, "POST", "POST method")
+  eq(log[n + 1].body, "nome=Jo%C3%A3o&b=ok", "POST body (default button on Enter)")
+  eq(log[n + 1].headers["Content-Type"], "application/x-www-form-urlencoded", "POST type")
+  eq(log[n + 2].method .. " " .. log[n + 2].path, "GET /ok", "redirects with GET")
   local c = log[n + 2].headers.Cookie or ""
-  eq(c:find("sid=1", 1, true) ~= nil and c:find("t=2", 1, true) ~= nil, true, "cookies da sessao (" .. c .. ")")
-  eq(PC.rows[1][1]:find("t.test/ok", 1, true) ~= nil, true, "barra com o endereco final")
+  eq(c:find("sid=1", 1, true) ~= nil and c:find("t=2", 1, true) ~= nil, true, "session cookies (" .. c .. ")")
+  eq(PC.rows[1][1]:find("t.test/ok", 1, true) ~= nil, true, "address bar with the final address")
 
   send("monitor_touch", "right", 6, 1)
   send("monitor_touch", "right", 2, 1)
   send("monitor_touch", "right", 4, 1)
   local posts = 0 for _, q in ipairs(log) do if q.method == "POST" then posts = posts + 1 end end
-  eq(posts, 1, "recarregar, voltar e avancar nao reenviam o POST")
+  eq(posts, 1, "reload, back and forward do not resend the POST")
 
-  -- digitar com o campo fora da tela rola de volta ate ele
+  -- typing with the field off screen scrolls back to it
   send("mouse_click", 1, 9, 1) typed("t.test/form") key("enter")
   touch("ab") key("end") typed("z") send("mouse_scroll", 1, 5, 5) send("mouse_scroll", 1, 5, 5) send("mouse_scroll", 1, 5, 5)
-  hasnt("abz", "rolou para longe do campo")
-  typed("y") has("abzy", "o campo volta para a tela")
+  hasnt("abz", "scrolled away from the field")
+  typed("y") has("abzy", "the field comes back on screen")
 
-  -- Tab sem foco entra no primeiro campo; a barra de endereco continua funcionando
+  -- Tab without focus enters the first field; the address bar still works
   send("mouse_click", 1, 9, 1) typed("t.test/form") key("enter")
-  key("tab") typed("z") has("abz", "tab foca o primeiro campo")
-  send("mouse_click", 1, 9, 1) eq(PC.cy, 1, "barra de endereco tira o foco do campo: o cursor vai para ela") typed("home") key("enter")
-  has("YouTube", "barra ainda navega")
-  -- barra de endereco: mesma edicao dos campos
+  key("tab") typed("z") has("abz", "tab focuses the first field")
+  send("mouse_click", 1, 9, 1) eq(PC.cy, 1, "address bar takes focus from the field: the cursor goes to it") typed("home") key("enter")
+  has("YouTube", "bar still navigates")
+  -- address bar: same editing as the fields
   local function bar() return PC.rows[1][1]:sub(8, PC.w - 2):gsub(" +$", "") end
   local function open() send("mouse_click", 1, 9, 1) end
   local function go(u) open() typed(u) key("enter") end
   go("t.test/form")
   open()
-  eq(bar(), "t.test/form", "barra focada mostra o endereco") eq(PC.blink, true, "cursor na barra") eq(PC.cy, 1, "cursor na linha da barra")
-  eq(PC.rows[1][3]:sub(8, 8) ~= PC.rows[1][3]:sub(1, 1), true, "endereco selecionado")
-  typed("z") eq(bar(), "z", "digitar substitui a selecao") eq(PC.rows[1][3]:sub(8, 8), PC.rows[1][3]:sub(1, 1), "sem selecao")
-  key("tab") eq(bar(), "t.test/form", "tab fecha a barra") eq(PC.blink, false, "sem cursor depois de fechar")
-  open() key("right") typed("x") eq(bar(), "t.test/formx", "seta direita mantem o endereco")
+  eq(bar(), "t.test/form", "focused bar shows the address") eq(PC.blink, true, "cursor in the bar") eq(PC.cy, 1, "cursor on the bar's line")
+  eq(PC.rows[1][3]:sub(8, 8) ~= PC.rows[1][3]:sub(1, 1), true, "address selected")
+  typed("z") eq(bar(), "z", "typing replaces the selection") eq(PC.rows[1][3]:sub(8, 8), PC.rows[1][3]:sub(1, 1), "no selection")
+  key("tab") eq(bar(), "t.test/form", "tab closes the bar") eq(PC.blink, false, "no cursor after closing")
+  open() key("right") typed("x") eq(bar(), "t.test/formx", "right arrow keeps the address")
   key("backspace") key("left") key("left") typed("-") eq(bar(), "t.test/fo-rm", "insere no meio")
   key("delete") eq(bar(), "t.test/fo-m", "delete")
-  key("home") typed("w.") eq(bar(), "w.t.test/fo-m", "home") eq(PC.cx, 10, "cursor depois do que foi digitado")
+  key("home") typed("w.") eq(bar(), "w.t.test/fo-m", "home") eq(PC.cx, 10, "cursor after what was typed")
   key("end") typed("!") eq(bar(), "w.t.test/fo-m!", "end")
   chord("leftCtrl", "u") eq(bar(), "", "ctrl+u")
-  send("paste", "a.com/b\nc") eq(bar(), "a.com/b c", "colar")
-  send("mouse_click", 1, 10, 1) typed("Z") eq(bar(), "a.Zcom/b c", "toque posiciona o cursor")
-  chord("leftCtrl", "u") typed(("0123456789"):rep(5) .. "fim") eq(bar():sub(-3), "fim", "rolagem horizontal") eq(PC.cx <= PC.w - 2, true, "cursor visivel")
-  key("home") eq(bar():sub(1, 5), "01234", "home volta ao comeco")
+  send("paste", "a.com/b\nc") eq(bar(), "a.com/b c", "paste")
+  send("mouse_click", 1, 10, 1) typed("Z") eq(bar(), "a.Zcom/b c", "touch places the cursor")
+  chord("leftCtrl", "u") typed(("0123456789"):rep(5) .. "fim") eq(bar():sub(-3), "fim", "rolagem horizontal") eq(PC.cx <= PC.w - 2, true, "cursor visible")
+  key("home") eq(bar():sub(1, 5), "01234", "home goes back to the start")
   open() key("tab")
-  open() key("backspace") eq(bar(), "", "backspace apaga a selecao") key("tab")
+  open() key("backspace") eq(bar(), "", "backspace deletes the selection") key("tab")
 
-  -- range, reset e fieldset desabilitado
+  -- range, reset and disabled fieldset
   go("t.test/extra")
   local function last() return log[#log].path end
   local x, y = find(MON, "\140")
   send("monitor_touch", "right", x, y) key("right") key("right") key("right") key("left")
-  touch("Ir") eq(last(), "/get?v=2&a=ini&s=x", "range por toque e setas; fieldset desabilitado fica de fora")
+  touch("Ir") eq(last(), "/get?v=2&a=ini&s=x", "range by touch and arrows; disabled fieldset stays out")
   go("t.test/extra")
-  touch("trancado") eq(MON.blink, false, "campo desabilitado nao ganha foco") typed("q")
-  eq(PC.rows[1][1]:find("q", 1, true) ~= nil, true, "a tecla vai para a barra") key("tab")
-  touch("[x]") has("[x]", "checkbox desabilitado nao muda")
+  touch("trancado") eq(MON.blink, false, "disabled field does not get focus") typed("q")
+  eq(PC.rows[1][1]:find("q", 1, true) ~= nil, true, "the key goes to the bar") key("tab")
+  touch("[x]") has("[x]", "disabled checkbox does not change")
   x, y = find(MON, "\140") send("monitor_touch", "right", x, y)
   touch("ini") key("end") typed("abc") touch("marca", -4) touch("x \31") key("down") key("enter")
-  has("iniabc", "mudou antes do reset") has("y \31", "select mudou")
-  touch("Zerar") hasnt("iniabc", "reset volta o texto") has("[ ]", "reset desmarca") has("x \31", "reset volta o select")
-  touch("Ir") eq(last(), "/get?v=5&a=ini&s=x", "reset volta todos os valores")
+  has("iniabc", "changed before reset") has("y \31", "select changed")
+  touch("Zerar") hasnt("iniabc", "reset brings back the text") has("[ ]", "reset unchecks") has("x \31", "reset brings back the select")
+  touch("Ir") eq(last(), "/get?v=5&a=ini&s=x", "reset brings back all the values")
   DONE = true
 end)
 function IDLE() if DONE then return nil end return script() or nil end
 assert(loadfile("/nexus/web.lua"))("https://t.test/form")
-eq(DONE, true, "roteiro completo")
+eq(DONE, true, "full script")
 print(fails == 0 and "FORMS OK" or fails .. " falhas")

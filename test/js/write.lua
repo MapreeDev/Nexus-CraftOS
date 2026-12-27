@@ -1,4 +1,4 @@
--- o que o duckduckgo pede na carga: document.write (entra logo depois do script), link.relList.supports e replaceState com endereco que nao e http
+-- what duckduckgo asks on load: document.write (comes right after the script), link.relList.supports and replaceState with an address that is not http
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
@@ -17,9 +17,9 @@ assert(loadfile("/nexus/web.lua"))("https://t.test/")
 local t = {}
 for y = 1, PC.h do t[#t + 1] = PC.rows[y] and PC.rows[y][1] or "" end
 t = table.concat(t, "\n")
-assert(t:find("antes.-escrito um.-dois.-depois"), "falhou: fora de ordem\n" .. t .. log)
--- depois da carga nao ha onde escrever: a pagina fica
-assert(not t:find("tarde"), "falhou: escreveu depois da carga\n" .. t)
-assert(not t:find("relList errado"), "falhou: relList\n" .. t)
-assert(not log:find("error"), "falhou: " .. log)
+assert(t:find("antes.-escrito um.-dois.-depois"), "failed: out of order\n" .. t .. log)
+-- after load there is nowhere to write: the page stays
+assert(not t:find("tarde"), "failed: wrote after load\n" .. t)
+assert(not t:find("relList errado"), "failed: relList\n" .. t)
+assert(not log:find("error"), "failed: " .. log)
 print("WRITE OK")

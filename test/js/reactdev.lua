@@ -1,21 +1,21 @@
--- react.dev de verdade: hidrata sem erro e o botao de tema escuro troca o fundo e volta.
--- usa a copia em test/cache/reactdev (fora do git); sem ela, o teste e pulado:
---   index.html de https://react.dev/learn/managing-state e, pelo nome do arquivo, os /_next/...js e .css dele
+-- real react.dev: hydrates without error, and the dark-theme button switches the background and back.
+-- uses the copy in test/cache/reactdev (outside git); without it, the test is skipped:
+--   index.html of https://react.dev/learn/managing-state and, by file name, its /_next/...js and .css
 _ENV = _ENV or _G
 if jit then jit.off() end
 local DIR = "test/cache/reactdev/"
 local probe = io.open(DIR .. "index.html")
-if not probe then print("REACTDEV OK (pulado: sem cache)") return end
+if not probe then print("REACTDEV OK (skipped: no cache)") return end
 probe:close()
 io.stdout:setvbuf("line")
 dofile("test/sim.lua")
 if os.getenv("HOOK") then debug.sethook(function() if os.clock() > 8 then local R = {} io.write("---\n", debug.traceback():sub(1, 1500), "\n") end end, "", 3e8) end
 if os.getenv("HOOK") then debug.sethook(function() if os.clock() > 3 then io.write("---\n", debug.traceback():sub(1, 1500), "\n") end end, "", 2e8) end
--- os temporizadores vencem de verdade (no simulador puro o aviso chega na hora e o laco nunca descansa)
+-- timers really expire (in the pure simulator the notice arrives at once and the loop never rests)
 local timers, timerId, quiet, drawn, fired = {}, 0, nil, nil, 0
 os.startTimer = function(s) timerId = timerId + 1 timers[timerId] = os.clock() + s return timerId end
 os.cancelTimer = function(id) timers[id] = nil end
--- o simulador so chama IDLE com a fila vazia: quem marca "ainda trabalhando" e o pedido de evento
+-- the simulator only calls IDLE with an empty queue: what marks "still working" is the event request
 local queueEvent = os.queueEvent
 os.queueEvent = function(...) quiet = nil return queueEvent(...) end
 local base = "https://react.dev/learn/managing-state"
@@ -44,9 +44,9 @@ local function screen()
   return table.concat(t, "\n")
 end
 local function fail(what)
-  print(table.concat(log, "\n", math.max(1, #log - 12))) error("falhou: " .. what .. "\n" .. screen(), 0)
+  print(table.concat(log, "\n", math.max(1, #log - 12))) error("failed: " .. what .. "\n" .. screen(), 0)
 end
--- brilho medio do fundo da area da pagina (0..255)
+-- average brightness of the page background area (0..255)
 local function light()
   local sum, n = 0, 0
   for y = 3, PC.h - 1 do
@@ -57,29 +57,29 @@ local function light()
   end
   return sum / n
 end
--- o botao de tema e um icone: procura onde o toque acha o aria-label
+-- the theme button is an icon: looks up where the touch finds the aria-label
 local api
 local t0, mark, times = os.clock(), nil, {}
 local function tapTheme(label)
   local x, y = api(label)
-  if not x then fail("sem o botao " .. label) end
+  if not x then fail("no button " .. label) end
   Q[#Q + 1] = {"mouse_click", 1, x, y}
 end
 local steps = {
-  function() if light() < 160 then fail("devia comecar claro: " .. light()) end tapTheme("Use Dark Mode") end,
-  function() if light() > 100 then fail("devia escurecer: " .. light()) end tapTheme("Use Light Mode") end,
-  function() if light() < 160 then fail("devia clarear: " .. light()) end end,
+  function() if light() < 160 then fail("should start light: " .. light()) end tapTheme("Use Dark Mode") end,
+  function() if light() > 100 then fail("should darken: " .. light()) end tapTheme("Use Light Mode") end,
+  function() if light() < 160 then fail("should lighten: " .. light()) end end,
 }
 local n, acted = 0, os.clock()
 function IDLE()
   if not quiet then quiet = os.clock() end
-  -- so avanca com a pagina parada: sem desenho ha 3 s e sem temporizador vencido (ou 8 s, se houver um laco deles)
+  -- only advances with the page still: no draw for 3 s and no expired timer (or 8 s, if there is a loop of them)
   local idle = os.clock() - quiet
   if idle < 8 then
     for id, t in pairs(timers) do if os.clock() >= t then timers[id] = nil fired = fired + 1 return {"timer", id} end end
     if idle < 3 then return {"nada"} end
   end
-  if os.getenv("SHOW") then print(("--- passo %d (%.1fs, %d temporizadores) brilho %.0f"):format(n + 1, (drawn or acted) - acted, fired, light())) print((screen():gsub("\n%s*\n", "\n"))) end
+  if os.getenv("SHOW") then print(("--- step %d (%.1fs, %d timers) brightness %.0f"):format(n + 1, (drawn or acted) - acted, fired, light())) print((screen():gsub("\n%s*\n", "\n"))) end
   times[#times + 1] = math.max(0, (drawn or acted) - acted)
   n = n + 1
   if not steps[n] then return nil end
@@ -87,7 +87,7 @@ function IDLE()
   quiet, acted = nil, os.clock()
   return table.remove(Q, 1) or {"nada"}
 end
--- guarda a ultima pagina montada para achar os controles
+-- keeps the last built page to find the controls
 local page
 local load_ = loadfile
 loadfile = function(p, ...)
@@ -96,7 +96,7 @@ loadfile = function(p, ...)
   return function(...)
     local M = f(...)
     local render = M.render
-    M.render = function(...) local a = os.clock() page, quiet = render(...), nil drawn = os.clock() if os.getenv("SHOW") then print(("[%.1fs] desenho %.2f s"):format(a, os.clock() - a)) end return page end
+    M.render = function(...) local a = os.clock() page, quiet = render(...), nil drawn = os.clock() if os.getenv("SHOW") then print(("[%.1fs] draw %.2f s"):format(a, os.clock() - a)) end return page end
     return M
   end
 end
@@ -108,8 +108,8 @@ end
 local chunk = assert(loadfile("/nexus/web.lua"))
 local ok, err = pcall(chunk, base)
 if not ok then print(tostring(err)) print(table.concat(log, "\n")) os.exit(1) end
-if n <= #steps then fail("parou cedo") end
+if n <= #steps then fail("stopped early") end
 for _, l in ipairs(log) do
-  if l:find("#4[12][0-9]") or l:find("^error") then fail("erro de JavaScript: " .. l:sub(1, 300)) end
+  if l:find("#4[12][0-9]") or l:find("^error") then fail("JavaScript error: " .. l:sub(1, 300)) end
 end
-print(("REACTDEV OK carga %.1f s, escurecer %.1f s, clarear %.1f s"):format(times[1], times[2], times[3]))
+print(("REACTDEV OK load %.1f s, darken %.1f s, lighten %.1f s"):format(times[1], times[2], times[3]))

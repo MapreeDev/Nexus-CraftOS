@@ -4,9 +4,9 @@ import java.nio.file.*;
 import java.util.*;
 
 /**
- * Doom de mentira para os testes, com o mesmo host do de verdade: esquerda vermelha e direita azul;
- * com tecla apertada a esquerda fica verde; 13 grava um jogo salvo (esquerda azul
- * quando ha um); 163 (atirar) toca um som; 255 sai do jogo.
+ * Fake Doom for the tests, with the same host as the real one: left red and right blue;
+ * with a key held the left turns green; 13 saves a game (left blue when there is one);
+ * 163 (fire) plays a sound; 255 quits the game.
  */
 public final class FakeDoom {
     public static void main(String[] args) throws Exception {

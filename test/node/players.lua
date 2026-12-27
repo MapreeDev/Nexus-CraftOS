@@ -1,4 +1,4 @@
--- craftos.players sobre um players.lua falso que cumpre o contrato
+-- craftos.players over a fake players.lua that honours the contract
 package.path = "./?.lua;" .. package.path
 local S = require("test/node/sim")
 local FAKE = [[
@@ -26,7 +26,7 @@ local function run(fake, code, events)
   W.run(100)
   for _, ev in ipairs(events or {}) do C.push(unpack(ev)) end
   W.run(30000)
-  S.eq(C.alive(), false, "terminou")
+  S.eq(C.alive(), false, "finished")
   return C.text()
 end
 local unpack = table.unpack or unpack
@@ -48,7 +48,7 @@ players.list().then(async l => {
   "leave { name: 'Caio', uuid: 'u3' }",
   "[ 'Ana', 'Bia' ] [] [ { distance: 3, name: 'Ana', uuid: 'u1' } ]",
   "ENOPLAYERS raio maior que 32",
-}, "\n") .. "\n", "jogadores")
+}, "\n") .. "\n", "players")
 
 S.eq(run(FAKE, [[
 const { players } = require('craftos')
@@ -56,9 +56,9 @@ players.ticket(5, 'xyz').then(async t => {
   console.log(t, await players.redeem(t))
   await players.redeem('outro').catch(e => console.log(e.code, e.message))
 })
-]]), "t-5-xyz { challenge: 'xyz', from: 2, name: 'Ana', uuid: 'u1' }\nENOPLAYERS bilhete invalido\n", "bilhete")
+]]), "t-5-xyz { challenge: 'xyz', from: 2, name: 'Ana', uuid: 'u1' }\nENOPLAYERS bilhete invalido\n", "ticket")
 
-S.eq(run(nil, "require('craftos').players.list().catch(e => console.log(e.code))"), "ENOPLAYERS\n", "sem players.lua")
+S.eq(run(nil, "require('craftos').players.list().catch(e => console.log(e.code))"), "ENOPLAYERS\n", "no players.lua")
 S.eq(run('return {list = function() return nil, "sem o mod" end}', "require('craftos').players.list().catch(e => console.log(e.code, e.message))"),
   "ENOPLAYERS sem o mod\n", "sem o mod")
 S.done("PLAYERS")

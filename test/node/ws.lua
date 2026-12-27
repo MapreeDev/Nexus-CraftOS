@@ -1,9 +1,9 @@
--- WebSocket: duas paginas (computadores 2 e 3) e um servidor Node (1), com pacotes perdidos
+-- WebSocket: two pages (computers 2 and 3) and a Node server (1), with lost packets
 package.path = "./?.lua;" .. package.path
 local S = require("test/node/sim")
 local function read(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
 
--- cliente e servidor no mesmo computador, e a internet pelo http do CraftOS
+-- client and server on the same computer, and the internet through CraftOS http
 local W = S.world()
 local C = W.computer(1, {files = {["/a.js"] = read("test/node/app/wsclient.js")}})
 W.internet["wss://eco.test/s"] = function(data, binary, send) send("eco:" .. data, binary) end
@@ -11,9 +11,9 @@ C.node("/a.js")
 W.run(60000)
 S.eq(C.text(), table.concat({"estado true", "texto ol\225 mundo true", "binario [ 0, 255, 10, 13 ]", "grande true",
   "servidor viu fechar 4001 tchau", "fechou 4001 tchau true true", "ws true bytes true", "servidor viu fechar 1005 ", "ws fechou 1005",
-  "erro", "recusado 1006 false", "internet eco:fora", "fim 1005", "sem websocket"}, "\n") .. "\n", "cliente e servidor")
-S.eq(C.alive(), false, "tudo fechado libera o programa")
-S.eq(C.closedSocket, "wss://eco.test/s", "socket da internet fechado")
+  "erro", "recusado 1006 false", "internet eco:fora", "fim 1005", "sem websocket"}, "\n") .. "\n", "client and server")
+S.eq(C.alive(), false, "everything closed releases the program")
+S.eq(C.closedSocket, "wss://eco.test/s", "internet socket closed")
 
 W = S.world()
 local server = W.computer(1, {files = {["/chat.js"] = read("test/node/app/chat.js")}})
@@ -27,16 +27,16 @@ b.browser("pc1")
 local all = "m1 m2 m3 m4 m5 m6 m7 m8 m9 m10 m11 m12"
 local function line(C) return (C.screen():gsub("%s+", " ")) end
 W.run(30000)
-S.has(line(a), all, "pagina do computador 2 recebe em ordem")
-S.has(line(b), all, "pagina do computador 3 recebe em ordem")
-S.eq(n > 12, true, "houve perda")
--- o computador 3 some: o servidor percebe e a outra pagina segue
+S.has(line(a), all, "page on computer 2 receives in order")
+S.has(line(b), all, "page on computer 3 receives in order")
+S.eq(n > 12, true, "there was loss")
+-- computer 3 vanishes: the server notices and the other page goes on
 b.gone = true
 W.run(60000)
-S.has(server.text(), "saiu pc3 1006 1", "queda detectada")
-S.has(line(a), "foi-pc3", "a outra pagina segue")
+S.has(server.text(), "saiu pc3 1006 1", "drop detected")
+S.has(line(a), "foi-pc3", "the other page goes on")
 
--- rajada, fila cheia, lixo pelo modem, e o programa que sai fecha os sockets na hora
+-- burst, full queue, junk over the modem, and a program that quits closes the sockets at once
 W = S.world()
 local srv = W.computer(1, {files = {["/s.js"] = [[
 const { WebSocketServer } = require('ws')
@@ -62,11 +62,11 @@ for _ = 1, 3 do W.run(10) end
 for _, m in ipairs{{v = 1, kind = "w"}, {v = 1, kind = "w", t = "d", id = "z", s = "c", seq = "1"}, {v = 1, kind = "w", t = "o", id = "z", s = "c", seq = 1, port = "1"},
   {v = 1, kind = "w", t = "k", id = {}, s = "c"}} do srv.push("rednet_message", 2, m, "nxh1") end
 W.run(1000)
-S.has(cli.text(), "fila cheia", "envio tem limite")
-S.has(srv.text(), "fechou 1006", "saida do cliente avisa o servidor sem esperar o ping")
-S.has(srv.text(), " true", "ordem da rajada")
+S.has(cli.text(), "fila cheia", "sending has a limit")
+S.has(srv.text(), "fechou 1006", "client exit tells the server without waiting for the ping")
+S.has(srv.text(), " true", "burst order")
 
--- como no pacote ws: terminate() derruba a conexao no lado do servidor, e send depois de fechar nao lanca
+-- as in the ws package: terminate() drops the connection on the server side, and send after close does not throw
 W = S.world()
 srv = W.computer(1, {files = {["/s.js"] = [[
 const { WebSocketServer } = require('ws')
@@ -83,17 +83,17 @@ new WebSocketServer({ port: 1 }).on('connection', ws => {
 cli = W.computer(2, {files = {["/c.js"] = [[
 const ws = new WebSocket('ws://pc1:1')
 ws.onopen = () => ws.send('oi')
-ws.onclose = () => { console.log('cliente fechou'); ws.send('tarde') ; console.log('sem erro') }
+ws.onclose = () => { console.log('client closed'); ws.send('tarde') ; console.log('sem erro') }
 ]]}})
 srv.node("/s.js")
 W.run(100)
 cli.node("/c.js")
 W.run(5000)
-S.has(srv.text(), "segue vivo", "terminate no servidor: " .. srv.text())
-S.has(srv.text(), "send true", "o callback recebe o erro")
-S.has(srv.text(), "fechou", "o servidor ve o fechamento")
-S.has(cli.text(), "sem erro", "send depois de fechar no cliente")
--- maxPayload, como no pacote ws: mensagem maior fecha com 1009
+S.has(srv.text(), "segue vivo", "terminate on the server: " .. srv.text())
+S.has(srv.text(), "send true", "the callback gets the error")
+S.has(srv.text(), "fechou", "the server sees the close")
+S.has(cli.text(), "sem erro", "send after closing on the client")
+-- maxPayload, as in the ws package: a larger message closes with 1009
 W = S.world()
 srv = W.computer(1, {files = {["/s.js"] = [[
 const { WebSocketServer } = require('ws')
@@ -111,7 +111,7 @@ srv.node("/s.js")
 W.run(100)
 cli.node("/c.js")
 W.run(5000)
-S.has(srv.text(), "veio 1234\n", "no limite passa")
-S.eq(srv.text():find("veio 12345", 1, true), nil, "maior nao chega")
-S.has(cli.text(), "cliente 1009", "quem mandou fica sabendo")
+S.has(srv.text(), "veio 1234\n", "at the limit passes")
+S.eq(srv.text():find("veio 12345", 1, true), nil, "larger does not arrive")
+S.has(cli.text(), "cliente 1009", "the sender finds out")
 S.done("WS")

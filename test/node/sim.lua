@@ -1,4 +1,4 @@
--- computadores simulados para o Node: varios no mesmo processo, ligados por rednet, com relogio virtual
+-- simulated computers for Node: several in one process, linked by rednet, with a virtual clock
 local ok, bit = pcall(require, "bit")
 if ok and not bit32 then
   bit32 = {}
@@ -18,7 +18,7 @@ local function copy(v)
 end
 local function real(p, mode) return io.open((p:gsub("^/nexus", "src/nexus"):gsub("^/node%.lua$", "src/node.lua")), mode) end
 
--- fs do CraftOS em memoria; /nexus e /node.lua sao os de src/
+-- in-memory CraftOS fs; /nexus and /node.lua are the src/ ones
 local function makefs(files)
   local dirs = {["/"] = true}
   local function norm(p)
@@ -98,7 +98,7 @@ local function makefs(files)
   return fs, files
 end
 
--- W = M.world(); W.computer(id, {files=, modem=}) ; W.run(limite_ms)
+-- W = M.world(); W.computer(id, {files=, modem=}) ; W.run(limit_ms)
 local event = dofile("test/event.lua")
 function M.world()
   local W = {now = 1000000, internet = {}, computers = {}, hosts = {}}
@@ -137,13 +137,13 @@ function M.world()
     env.rednet = {
       host = function(protocol) W.hosts[protocol] = id end,
       unhost = function(protocol) if W.hosts[protocol] == id then W.hosts[protocol] = nil end end,
-      lookup = function(protocol) assert(next(C.open), "modem fechado") return W.hosts[protocol] end,
+      lookup = function(protocol) assert(next(C.open), "modem closed") return W.hosts[protocol] end,
       open = function(side) assert(C.modem, "No such modem: " .. side) C.open[side] = true end,
       isOpen = function() return next(C.open) ~= nil end,
       send = function(to, msg, proto)
         if not next(C.open) then return false end
         local t = W.computers[to]
-        -- W.drop simula pacote perdido; C.gone, computador que sumiu
+        -- W.drop simulates a lost packet; C.gone is a computer that vanished
         if t and next(t.open) and not t.gone and not C.gone and not (W.drop and W.drop(id, to, msg)) then
           t.push("rednet_message", id, copy(msg), proto)
         end
@@ -204,7 +204,7 @@ function M.world()
       for _, p in ipairs(C.procs) do if coroutine.status(p.co) ~= "dead" then return true end end
       return false
     end
-    -- "node ..." como no shell
+    -- "node ..." as in the shell
     function C.node(...)
       local args = {...}
       return C.spawn(function() local f = assert(env.loadfile("/node.lua")) C.code = f(unpack(args)) end)
@@ -218,7 +218,7 @@ function M.world()
       end
       return true
     end
-    -- o navegador de verdade neste computador: tela do test/sim.lua, eventos e rede do mundo
+    -- the real browser on this computer: screen from test/sim.lua, events and the world's network
     function C.browser(address)
       local keep = {}
       for k, v in pairs(os_) do keep[k] = v end
@@ -258,7 +258,7 @@ function M.world()
     W.computers[id] = C
     return C
   end
-  -- um evento de um computador que tenha; sem eventos, avanca o relogio ate o proximo timer
+  -- one event from a computer that has one; with no events, advance the clock to the next timer
   function W.tick(limit)
     local ran = false
     for _, C in pairs(W.computers) do
@@ -279,13 +279,13 @@ function M.world()
     local n = 0
     while W.tick(limit) do
       n = n + 1
-      assert(n < 100000, "simulacao sem fim")
+      assert(n < 100000, "simulation never ends")
     end
   end
   return W
 end
 
--- o global nexus_dns do relay, de mentira: o mesmo contrato do DnsApi.java; reg e o registro do servidor
+-- a fake of the relay's nexus_dns global: the same contract as DnsApi.java; reg is the server's registry
 function M.dns(reg, id)
   local function mine(name, forget)
     local e = reg[name]
@@ -315,10 +315,10 @@ function M.dns(reg, id)
   }
 end
 
--- fim de teste: conta e imprime
+-- end of test: counts and prints
 local fails = 0
 function M.eq(got, want, name)
-  if got ~= want then fails = fails + 1 io.write("FALHA " .. name .. ":\n  veio " .. string.format("%q", tostring(got)) .. "\n  queria " .. string.format("%q", tostring(want)) .. "\n") end
+  if got ~= want then fails = fails + 1 io.write("FALHA " .. name .. ":\n  got " .. string.format("%q", tostring(got)) .. "\n  wanted " .. string.format("%q", tostring(want)) .. "\n") end
 end
 function M.has(text, part, name)
   if not tostring(text):find(part, 1, true) then M.eq(text, part, name) end

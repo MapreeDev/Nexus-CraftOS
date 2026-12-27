@@ -1,5 +1,5 @@
 package = package or {path = ""}
--- intl.js e compat.js comparados com a saida do Node (.out), em Latin-1 com o euro do Windows-1252
+-- intl.js and compat.js compared with Node's output (.out), in Latin-1 with the Windows-1252 euro
 package.path = "./?.lua;" .. package.path
 local ok, bit = pcall(require, "bit")
 if ok then
@@ -26,9 +26,9 @@ if not ran then out[#out + 1] = "!! " .. tostring(e) end
 local bad, i = 0, 0
 for line in want:gmatch("([^\n]*)\n") do
   i = i + 1
-  if out[i] ~= line then bad = bad + 1 print("falhou linha " .. i .. "\n  node  " .. line .. "\n  motor " .. tostring(out[i])) if bad > 12 then break end end
+  if out[i] ~= line then bad = bad + 1 print("failed line " .. i .. "\n  node  " .. line .. "\n  engine " .. tostring(out[i])) if bad > 12 then break end end
 end
-assert(bad == 0, name .. " difere do Node")
+assert(bad == 0, name .. " differs from Node")
   lines = lines + i
 end
 print("INTL OK " .. lines .. " linhas")

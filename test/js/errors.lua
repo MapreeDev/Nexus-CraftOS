@@ -1,4 +1,4 @@
--- erros com arquivo, linha, coluna e nome da propriedade, como no Chrome
+-- errors with file, line, column and property name, as in Chrome
 package.path = "./?.lua;" .. package.path
 local bit = require("bit")
 bit32 = bit32 or {}
@@ -12,7 +12,7 @@ local function check(src, want)
   local ok, e = R.run(src, "app.js")
   local got = ok and table.concat(logs, "\n") or e
   logs = {}
-  assert(got:find(want, 1, true), "falhou: " .. want .. "\n   veio: " .. tostring(got))
+  assert(got:find(want, 1, true), "falhou: " .. want .. "\n   got: " .. tostring(got))
 end
 local U = "TypeError: Cannot read properties of undefined (reading "
 check("var a;\n  a.x", U .. "'x') (app.js:2:5)")
@@ -24,7 +24,7 @@ check("var d; d.y = 1", "TypeError: Cannot set properties of undefined (setting 
 check("var o = {}; try { o.z.w } catch (e) { console.log(e.message, e.stack) }", "Cannot read properties of undefined (reading 'w') TypeError")
 check("Promise.resolve().then(() => { var u; u.tarde })", "(reading 'tarde')")
 check("setTimeout(0); var m; m.n", "(reading 'n')")
--- chamada do que nao e funcao diz o nome, como no Chrome
+-- calling something that is not a function names it, as in Chrome
 local F = " is not a function"
 check("var w={}; w.foo(1)", "TypeError: w.foo" .. F .. " (app.js:1:13)")
 check("var o={}; o.a = {}; o.a.zzz()", "TypeError: o.a.zzz" .. F)
@@ -43,15 +43,15 @@ check("var o={}; o?.x()", "TypeError: o.x" .. F)
 check("var o={}; o.x(o).y", "TypeError: o.x" .. F)
 check("var w={}; try { w.q() } catch (e) { console.log(e.message) }", "w.q" .. F)
 check("var w={}; var y = new w.Foo()", "TypeError: w.Foo is not a constructor")
--- o hospedeiro entrega Latin-1: nome de fora dele chega como "?", e o objeto ainda tem de ler
+-- the host hands over Latin-1: a name from outside it arrives as "?", and the object must still read
 check("var o={a:1,?:2,b:3}; console.log(o.a + o.b)", "4")
--- uma pagina nao trava o computador convertendo um BigInt grande para outra base
+-- a page does not freeze the computer by converting a big BigInt to another base
 local t = os.clock()
 check("console.log((10n ** 20000n).toString(2).length)", "66439")
-assert(os.clock() - t < 1, "toString(2) de BigInt lento demais: " .. (os.clock() - t))
+assert(os.clock() - t < 1, "toString(2) of BigInt too slow: " .. (os.clock() - t))
 t = os.clock()
 check("new Array(1e8).join()", "RangeError: Invalid")
 check("new Array(1e6).join('123456789')", "RangeError: Invalid string length")
 check("console.log([1,,3].join('-') + new Array(4).join('ab'))", "1--3ababab")
-assert(os.clock() - t < 0.5, "join de lista enorme lento demais: " .. (os.clock() - t))
+assert(os.clock() - t < 0.5, "join of a huge list too slow: " .. (os.clock() - t))
 print("ERRORS OK")

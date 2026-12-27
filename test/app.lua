@@ -11,5 +11,5 @@ local steps={
  function() for c in ("home"):gmatch(".") do Q[#Q+1]={"char",c} end Q[#Q+1]={"key","enter"} end,
  function() shot(PC,"s6p") end}
 function IDLE() n=n+1 if not steps[n] then return nil end steps[n]() return table.remove(Q,1) or {"nada"} end
-assert(loadfile("/nexus/web.lua"))("neotrip.ai")
+assert(loadfile("/nexus/web.lua"))("site.test")
 print("APP OK")

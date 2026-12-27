@@ -1,8 +1,8 @@
--- pagina do NexusNet: o navegador de verdade abre, mostra o estado e pede a instalacao
+-- NexusNet page: the real browser opens it, shows the state and asks for the install
 _ENV = _ENV or _G
 dofile("test/sim.lua")
 local fails, show = 0, print
-local function eq(a, b, m) if a ~= b then fails = fails + 1 show("FALHOU " .. m .. ": " .. tostring(a) .. " ~= " .. tostring(b)) end end
+local function eq(a, b, m) if a ~= b then fails = fails + 1 show("FAILED " .. m .. ": " .. tostring(a) .. " ~= " .. tostring(b)) end end
 local INSTALL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/nexusnet/install.lua"
 http.request = function() return true end
 local installer
@@ -31,7 +31,7 @@ end
 local function send(...) for _, e in ipairs{...} do Q[#Q + 1] = e end coroutine.yield(true) end
 local function touch(s)
   local x, y = find(PC, s)
-  if not x then eq(nil, s, "nao achei para tocar") return end
+  if not x then eq(nil, s, "could not find to touch") return end
   send({"mouse_click", 1, x, y})
 end
 local function typed(s)
@@ -40,7 +40,7 @@ local function typed(s)
   ev[#ev + 1] = {"key", "enter"}
   send(unpack(ev))
 end
--- roda o navegador ate o passo acabar ou ele sair
+-- runs the browser until the step ends or it leaves
 local printed
 local function browse(steps, ...)
   local script, over = coroutine.wrap(function() coroutine.yield(true) steps() end), false
@@ -56,54 +56,54 @@ local function browse(steps, ...)
   local ok, r = pcall(assert(loadfile("/nexus/web.lua")), ...)
   print, printError = p, pe
   printed = table.concat(out, "\n")
-  eq(ok, true, "navegador: " .. tostring(r))
+  eq(ok, true, "browser: " .. tostring(r))
   return r
 end
 
 ASKED = nil
 installer = "ASKED = ..."
 local r = browse(function()
-  -- pagina externa nao instala nem abre a pagina do NexusNet
+  -- external page does not install nor open the NexusNet page
   typed("mal.test")
   touch("CLIQUE")
-  eq(find(PC, "CLIQUE") ~= nil, true, "continua na externa")
+  eq(find(PC, "CLIQUE") ~= nil, true, "stays on the external page")
   touch("ABRE")
-  eq(find(PC, "ABRE") ~= nil, true, "externa nao abre o NexusNet")
-  for _ = 1, 3 do send({"mouse_click", 1, 2, 1}) end -- la os links falsos viram enderecos comuns
+  eq(find(PC, "ABRE") ~= nil, true, "external does not open NexusNet")
+  for _ = 1, 3 do send({"mouse_click", 1, 2, 1}) end -- there the fake links become normal addresses
   touch("NexusNet")
-  eq(find(PC, "Este PC \233 o LAB") ~= nil, true, "botao do LAB")
-  eq(find(PC, "Criar o shared neste PC") ~= nil, true, "botao do PC")
+  eq(find(PC, "Este PC \233 o LAB") ~= nil, true, "LAB button")
+  eq(find(PC, "Criar o shared neste PC") ~= nil, true, "PC button")
   shot(PC, "netpage")
   touch("Criar o shared")
-  eq("nao saiu", nil, "toque no botao")
+  eq("did not leave", nil, "touch the button")
 end)
-eq(ASKED, "pc", "instala como PC")
-eq(r, nil, "nao pede atualizacao do Nexus")
+eq(ASKED, "pc", "installs as PC")
+eq(r, nil, "does not ask to update NexusNet")
 
 ASKED = nil
-browse(function() touch("Este PC \233 o LAB") eq("nao saiu", nil, "botao LAB") end, "nexusnet")
-eq(ASKED, "lab", "instala como LAB, abrindo por 'nexus nexusnet'")
+browse(function() touch("Este PC \233 o LAB") eq("did not leave", nil, "LAB button") end, "nexusnet")
+eq(ASKED, "lab", "installs as LAB, opening via 'nexus nexusnet'")
 
--- ja instalado: mostra o estado atual, relido ao recarregar
+-- already installed: shows the current state, reread on reload
 files["/nexusnet.cfg"] = '{role="client"}'
 files["/nexusnet.status"] = '{text="Procurando"}'
 installer = nil
 browse(function()
   typed("NexusNet")
-  eq(find(PC, "Procurando") ~= nil, true, "estado")
-  eq(find(PC, "funcionou.txt, <b>x") ~= nil, true, "arquivos, sem virar HTML")
-  eq(find(PC, "Criar o shared"), nil, "ja criado")
+  eq(find(PC, "Procurando") ~= nil, true, "state")
+  eq(find(PC, "funcionou.txt, <b>x") ~= nil, true, "files, not turned into HTML")
+  eq(find(PC, "Criar o shared"), nil, "already created")
   files["/nexusnet.status"] = '{text="Conectado ao LAB (ID 1)"}'
   send({"mouse_click", 1, 6, 1})
-  eq(find(PC, "Conectado ao LAB (ID 1)") ~= nil, true, "estado novo")
+  eq(find(PC, "Conectado ao LAB (ID 1)") ~= nil, true, "new state")
   touch("Tornar este PC o LAB")
 end)
-eq(printed:find("sem rede") ~= nil, true, "mostra o erro")
+eq(printed:find("sem rede") ~= nil, true, "shows the error")
 
 files["/nexusnet.cfg"] = '{role="server"}'
 browse(function()
-  eq(find(PC, "Deixar de ser o LAB") ~= nil, true, "LAB pode virar PC")
-  eq(find(PC, "Tornar este PC"), nil, "ja e o LAB")
+  eq(find(PC, "Deixar de ser o LAB") ~= nil, true, "LAB can become PC")
+  eq(find(PC, "Tornar este PC"), nil, "already the LAB")
 end, "nexusnet")
 
-print(fails == 0 and "NETPAGE OK" or fails .. " falhas")
+print(fails == 0 and "NETPAGE OK" or fails .. " failures")

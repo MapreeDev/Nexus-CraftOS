@@ -1,4 +1,4 @@
--- window.nexus.ticket: a pagina pede, o navegador pergunta a pessoa, e o servidor do bilhete e sempre o do endereco
+-- window.nexus.ticket: the page asks, the browser asks the person, and the ticket server is always the one from the address
 package.path = "./?.lua;" .. package.path
 local S = require("test/node/sim")
 
@@ -38,19 +38,19 @@ http.createServer((req, res) => {
 local W = S.world()
 local server = W.computer(1, {files = {["/s.js"] = "const PAGE = " .. string.format("%q", PAGE):gsub("\\\n", "\\n") .. "\n" .. SERVER}})
 local b = W.computer(2)
--- o servidor tem o mod: le a chave que veio no desafio do bilhete
+-- the server has the mod: it reads the key that came in the ticket challenge
 server.env.nexus_players = {redeem = function(token) return token == "chave" and {uuid = "u-ana", name = "Ana", from = 2, challenge = game.key} or nil end}
 server.node("/s.js")
 W.run(500)
 b.browser("pc1")
--- depois de browser(), que troca o loadfile pelo do test/sim.lua
+-- after browser(), which swaps loadfile for the one from test/sim.lua
 local lf = b.env.loadfile
 b.env.GAME = game
 b.env.loadfile = function(p, m, e)
   if p == "/nexus/players.lua" then return load(PLAYERS, "=players", "t", b.env) end
   return lf(p, m, e)
 end
--- um monitor no computador do cliente: toque nele nao diz quem tocou
+-- a monitor on the client computer: touching it does not say who touched it
 local rows = {}
 local monitor = {getSize = function() return 60, 24 end, setTextScale = function() end, setCursorBlink = function() end, setPaletteColour = function() end,
   setCursorPos = function(_, y) rows.y = y end, blit = function(t) rows[rows.y] = t end, clear = function() end, write = function() end,
@@ -69,7 +69,7 @@ end
 local function run(ms) local t = W.now W.run(ms) W.now = math.max(W.now, t + ms) end
 local function see(word)
   for _ = 1, 100 do if find(word) then return true end run(100) end
-  S.eq(b.screen(), word, "devia mostrar " .. word .. "\n" .. b.text())
+  S.eq(b.screen(), word, "should show " .. word .. "\n" .. b.text())
   S.done("TICKET")
   os.exit(1)
 end
@@ -83,38 +83,38 @@ end
 see("[n\227o verificado]")
 click("Pedir")
 see("Entrar em pc1 como Ana?")
-S.eq(game.key, nil, "sem aceite, nenhuma chave vai ao servidor")
-S.eq(#game.asked, 0, "nada e pedido antes de a pessoa aceitar")
--- teclado e monitor nao aceitam
+S.eq(game.key, nil, "without consent, no key goes to the server")
+S.eq(#game.asked, 0, "nothing is asked before the person accepts")
+-- keyboard and monitor do not accept
 b.push("key", "enter") b.push("char", "s")
 for y = 1, 24 do
   local x = (rows[y] or ""):find("Sim", 1, true)
   if x then b.push("monitor_touch", "right", x, y) end
-  S.eq(x, nil, "o aviso nao vai para o monitor")
+  S.eq(x, nil, "the prompt does not go to the monitor")
 end
 run(500)
-S.eq(#game.asked, 0, "so o clique na tela do computador aceita")
+S.eq(#game.asked, 0, "only a click on the computer screen accepts")
 click("Sim")
 see("1 recebeu bilhete1")
-S.eq(game.asked[1], "1 abc", "o servidor vem do endereco, nao da pagina")
-S.eq(find("Entrar em pc1"), nil, "o aviso some")
+S.eq(game.asked[1], "1 abc", "the server comes from the address, not the page")
+S.eq(find("Entrar em pc1"), nil, "the prompt disappears")
 click("Pedir")
 see("2 recebeu bilhete2")
-S.eq(find("[verificado]"), nil, "a pagina que ja estava aberta segue nao verificada")
--- aprovado: dali em diante a conexao e conferida, e a pagina diz
+S.eq(find("[verificado]"), nil, "the page already open stays unverified")
+-- approved: from then on the connection is checked, and the page says
 b.push("char", "p") for c in ("c1/quem"):gmatch(".") do b.push("char", c) end b.push("key", "enter")
 see("sou Ana")
 see("[verificado]")
 b.push("key", "backspace") run(3000)
 see("Pedir")
--- a pagina nao pode pedir um bilhete com cara de chave de conexao
+-- the page cannot ask for a ticket that looks like a connection key
 click("Canal")
 see("erro desafio reservado")
 b.push("key", "f5") run(3000)
 click("Pedir") see("1 recebeu bilhete3")
 click("Pedir") see("2 recebeu bilhete4")
 
--- outra pessoa na mesma tela: pergunta de novo, e o nao vale para a pagina toda
+-- another person on the same screen: asks again, and the no does not apply to the whole page
 game.here = {BIA}
 click("Pedir")
 see("Entrar em pc1 como Bia?")
@@ -123,9 +123,9 @@ click("N\227o")
 see("3 erro recusado")
 click("Pedir")
 see("4 erro recusado")
-S.eq(find("Entrar em pc1"), nil, "nao insiste")
+S.eq(find("Entrar em pc1"), nil, "does not insist")
 
--- clique no instante em que o aviso aparece nao vale
+-- a click at the moment the prompt appears does not count
 b.push("key", "f5") run(3000)
 click("Pedir", 200)
 see("Entrar em pc1 como Bia?")
@@ -141,26 +141,26 @@ game.here, game.mod = {ANA}, false
 click("Pedir") see("3 erro sem o mod")
 game.mod = true
 
--- a pessoa da tela muda enquanto o bilhete e emitido: ele nao chega a pagina
+-- the person on screen changes while the ticket is issued: it does not reach the page
 b.push("key", "f5") run(3000)
 game.swap = {ANA}
 game.here = {{uuid = "u-davi", name = "Davi"}}
 click("Pedir") see("Entrar em pc1 como Davi?") run(600) click("Sim")
 see("1 erro a pessoa na tela mudou")
 
--- a pagina troca com o aviso aberto: o aviso some e nada e emitido
+-- the page changes with the prompt open: the prompt disappears and nothing is issued
 game.here = {{uuid = "u-caio", name = "Caio"}}
 local before = #game.asked
 click("Fugir", 200)
 see("Entrar em pc1 como Caio?")
 see("outra pagina")
-S.eq(find("Entrar em pc1"), nil, "o aviso morre com a pagina")
-S.eq(#game.asked, before, "sem bilhete")
+S.eq(find("Entrar em pc1"), nil, "the prompt dies with the page")
+S.eq(#game.asked, before, "no ticket")
 
 b.push("char", "p") for c in ("c1/longo"):gmatch(".") do b.push("char", c) end b.push("key", "enter")
 see("invalid challenge")
 
--- pagina da internet: nao existe window.nexus
+-- internet page: window.nexus does not exist
 b.env.http.get = function() return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end,
   readAll = function() return PAGE end, getResponseCode = function() return 200 end, close = function() end} end
 b.push("mouse_click", 1, 9, 1) for c in ("fora.test"):gmatch(".") do b.push("char", c) end b.push("key", "enter")

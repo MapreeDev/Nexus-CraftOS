@@ -1,4 +1,4 @@
--- ponte generica para o hardware do jogo: APIs e perifericos falsos num computador simulado
+-- generic bridge to the game's hardware: fake APIs and peripherals on a simulated computer
 package.path = "./?.lua;" .. package.path
 local S = require("test/node/sim")
 local function read(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
@@ -6,7 +6,7 @@ local W = S.world()
 local C = W.computer(1, {files = {["/hw.js"] = read("test/node/app/hw.js")}})
 local env, os_ = C.env, C.env.os
 local function wait(s) local t = os_.startTimer(s) repeat local _, id = os_.pullEvent("timer") until id == t end
--- chamada que roda no thread principal do jogo: espera o aviso
+-- call that runs on the game's main thread: waits for the notice
 local serial = 0
 local function main(f)
   return function(...)
@@ -52,7 +52,7 @@ env.turtle = {
   back = function() wait(0.1) return false, "Movement obstructed" end,
   inspect = function() wait(0.1) return true, {name = "minecraft:stone", state = {}} end,
 }
--- o programa so conhece o hardware pelo ambiente do computador
+-- the program only knows the hardware through the computer's environment
 setmetatable(env, {__index = _G})
 
 C.node("/hw.js")
@@ -83,7 +83,7 @@ S.eq(C.text(), table.concat({
   "false Movement obstructed",
   "[ true, { name: 'minecraft:stone', state: [] } ]",
 }, "\n") .. "\n", "hardware")
-S.eq(C.alive(), false, "sem ouvintes o programa termina")
+S.eq(C.alive(), false, "no listeners, the program ends")
 S.eq(table.concat(screen), "oi[janela]", "monitor")
-S.eq(got and got.power, 7, "numero") S.eq(got and got.tags[2], "b", "array vira sequencia") S.eq(got and got.raw, "\0\255", "Buffer vira bytes")
+S.eq(got and got.power, 7, "number") S.eq(got and got.tags[2], "b", "array becomes sequence") S.eq(got and got.raw, "\0\255", "Buffer becomes bytes")
 S.done("CRAFTOS")

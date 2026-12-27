@@ -1,4 +1,4 @@
--- o navegador Nexus no computador 2 abre o servidor Node do computador 1
+-- the Nexus browser on computer 2 opens the Node server of computer 1
 package.path = "./?.lua;" .. package.path
 _ENV = _ENV or _G
 dofile("test/sim.lua")
@@ -10,7 +10,7 @@ local server = W.computer(1, {files = {["/app/server.js"] = read("test/node/app/
 server.node("/app/server.js")
 W.run(100)
 
--- o computador 2 e o do simulador do navegador: os avisos dele caem em Q
+-- computer 2 belongs to the browser simulator: its notices land in Q
 local me = W.computer(2)
 me.open.back = true
 me.push = function(...) Q[#Q + 1] = {...} end
@@ -34,20 +34,20 @@ local function find(word)
 end
 local function click(word)
   local x, y = find(word)
-  if not x then S.eq(screen(), word, "nao achei para tocar") return end
+  if not x then S.eq(screen(), word, "could not find it to tap") return end
   Q[#Q + 1] = {"mouse_click", 1, x, y}
 end
 local steps = {
-  function() S.has(screen(), "loja do pc1", "pagina do servidor") click("sobre") end,
+  function() S.has(screen(), "loja do pc1", "server page") click("sobre") end,
   function() S.has(screen(), "desde 2026", "link relativo") Q[#Q + 1] = {"key", "backspace"} end,
   function() S.has(screen(), "loja do pc1", "voltar") click("pc1:8080") for c in ("pc1:8080/comjs"):gmatch(".") do Q[#Q + 1] = {"char", c} end Q[#Q + 1] = {"key", "enter"} end,
-  function() S.has(screen(), "script somou 9", "fetch de um script da pagina") end,
+  function() S.has(screen(), "script somou 9", "fetch of a page script") end,
 }
 local n = 0
 function IDLE()
   for _ = 1, 20000 do
     if #Q > 0 then return table.remove(Q, 1) end
-    -- o servidor trabalha; depois vencem os timers do navegador, um por vez
+    -- the server works; then the browser's timers fire, one at a time
     local first
     for i, t in ipairs(timers) do if not first or t.at < timers[first].at then first = i end end
     if not W.tick(first and timers[first].at or W.now) then
@@ -60,8 +60,8 @@ function IDLE()
       steps[n]()
     end
   end
-  error("navegador sem fim")
+  error("browser never ends")
 end
 assert(loadfile("src/nexus/web.lua"))("pc1:8080")
-S.eq(n, #steps + 1, "todos os passos")
+S.eq(n, #steps + 1, "all steps")
 S.done("BROWSER")

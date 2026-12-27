@@ -11,11 +11,17 @@ const TEXT = {
   en: {
     one_person: 'Zap: leave only one person with the screen open to see a code.',
     login_code: 'Zap: code for {name}: {code} (valid 2 min, do not pass it on)',
+    at: 'Zap at http://localhost:{port} (from another computer: http://pc{id}:{port})',
+    also: 'Zap also at http://{name}',
+    no_name: 'Zap: no zap.local name ({err}); use http://pc{id}:{port}',
     login_hint: 'Zap: to sign in, open the screen of this computer and type the code in your Zap.',
   },
   pt: {
     one_person: 'Zap: deixe só uma pessoa com a tela aberta para ver um código.',
-    login_code: 'Zap: código de {name}: {code} (vale 2 min, não passe a ninguem)',
+    login_code: 'Zap: código de {name}: {code} (vale 2 min, não passe a ninguém)',
+    at: 'Zap em http://localhost:{port} (de outro computador: http://pc{id}:{port})',
+    also: 'Zap também em http://{name}',
+    no_name: 'Zap: sem o nome zap.local ({err}); use http://pc{id}:{port}',
     login_hint: 'Zap: para entrar, abra a tela deste computador e digite o código no seu Zap.',
   },
 };
@@ -393,19 +399,21 @@ module.exports = { createApp, MAXFILE };
 
 if (require.main === module) {
   const path = require('path');
+  const lang = require('craftos').settings.get('nexus.lang') === 'pt' ? 'pt' : 'en';
   const { server } = createApp({
     http: require('http'), WebSocketServer: require('ws').WebSocketServer, fs: require('fs'), path,
     players: require('craftos').players, dir: process.argv[3] || path.join(__dirname, 'dados'),
-    lang: require('craftos').settings.get('nexus.lang') === 'pt' ? 'pt' : 'en',
+    lang,
   });
   const port = Number(process.argv[2]) || 80;
   server.listen(port, () => {
     const { os, rednet, dns } = require('craftos');
-    console.log('Zap at http://localhost:' + port + ' (from another computer: http://pc' + os.getComputerID() + ':' + port + ')');
+    const say = (key, args) => console.log(fill(TEXT[lang][key], { port, id: os.getComputerID(), ...args }));
+    say('at');
     // the zap.local name is a convenience: if another computer has it (or Nexus has no DNS), Zap keeps going by pcN
     dns.register('zap', port).then(
-      name => console.log('Zap also at http://' + name),
-      e => console.log('Zap: no zap.local name (' + e.message + '); use http://pc' + os.getComputerID() + ':' + port));
+      name => say('also', { name }),
+      e => say('no_name', { err: e.message }));
     if (port !== 80) return;
     // the browser shows Zap on the home page while the server announces itself
     try {

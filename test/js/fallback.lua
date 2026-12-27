@@ -1,22 +1,22 @@
--- o script falhou e apagou a pagina: o navegador volta a pagina que o servidor mandou, sem script
+-- the script failed and erased the page: the browser goes back to the page the server sent, without script
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
 local WORDS = ("palavra "):rep(60)
 local function site(js) return "<title>t</title><div id=root><h3>TITULO</h3><p>" .. WORDS .. "</p></div><script>" .. js .. "</script>" end
 local cases = {
-  -- troca tudo por um aviso, com erro: volta
-  {"document.getElementById('root').innerHTML='<p>couldnt load</p>';setTimeout(function(){naoExiste()},1)", "palavra", "couldnt"},
-  -- sem erro, a troca vale
+  -- replaces everything with a warning, then errors: goes back
+  {"document.getElementById('root').innerHTML='<p>couldnt load</p>';setTimeout(function(){doesNotExist()},1)", "palavra", "couldnt"},
+  -- no error, the replacement holds
   {"document.getElementById('root').innerHTML='<p>pronto</p>'", "pronto", "TITULO"},
-  -- erro que nao estraga a pagina: o resto do script continua valendo
-  {"document.querySelector('h3').textContent='TITULO novo';setTimeout(function(){naoExiste()},1)", "TITULO novo", "couldnt"},
-  -- o texto continua no DOM, mas nada aparece: volta tambem
-  {"document.body.style.display='none';setTimeout(function(){naoExiste()},1)", "palavra", "couldnt"},
-  -- sem script (desligado ou porque falhou) vale o meta refresh do <noscript>, como no duckduckgo
+  -- an error that does not spoil the page: the rest of the script still holds
+  {"document.querySelector('h3').textContent='TITULO novo';setTimeout(function(){doesNotExist()},1)", "TITULO novo", "couldnt"},
+  -- the text stays in the DOM, but nothing shows: goes back too
+  {"document.body.style.display='none';setTimeout(function(){doesNotExist()},1)", "palavra", "couldnt"},
+  -- without script (disabled or because it failed) the meta refresh in <noscript> applies, as in duckduckgo
   {"", "OUTRA pagina", "TITULO", nojs = true, gets = 2},
-  {"document.getElementById('root').innerHTML='';setTimeout(function(){naoExiste()},1)", "OUTRA pagina", "TITULO", gets = 2},
-  -- com o script funcionando o noscript nao vale
+  {"document.getElementById('root').innerHTML='';setTimeout(function(){doesNotExist()},1)", "OUTRA pagina", "TITULO", gets = 2},
+  -- with the script working, the noscript does not apply
   {"", "TITULO", "OUTRA"},
 }
 local NOSCRIPT = [[<noscript><meta http-equiv="refresh" content="0; url=&quot;https://t.test/sem&quot;"/><style>body { display: none }</style></noscript>]]
@@ -37,5 +37,5 @@ assert(loadfile("/nexus/web.lua"))("https://t.test/")
 local t = {}
 for y = 1, PC.h do t[#t + 1] = PC.rows[y] and PC.rows[y][1] or "" end
 t = table.concat(t, "\n")
-assert(t:find(cases[i][2], 1, true) and not t:find(cases[i][3], 1, true), "falhou no caso " .. i .. ":\n" .. t)
-assert(gets == (cases[i].gets or 1), "falhou: caso " .. i .. " pediu " .. gets)
+assert(t:find(cases[i][2], 1, true) and not t:find(cases[i][3], 1, true), "failed in case " .. i .. ":\n" .. t)
+assert(gets == (cases[i].gets or 1), "failed: case " .. i .. " requested " .. gets)

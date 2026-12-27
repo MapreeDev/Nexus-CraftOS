@@ -1,11 +1,11 @@
--- caracteres tipograficos nao podem virar sintaxe (react.dev: o JSON da pagina e os scripts quebravam)
+-- typographic characters must not turn into syntax (react.dev: the page JSON and the scripts were breaking)
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
 local W = dofile("src/nexus/webnet.lua")
 local V = dofile("src/nexus/engine/value.lua")
-assert(not W.decode("\226\128\156a\226\128\157 \226\128\152b\226\128\153 \226\128\185c\226\128\186"):find("[\"'<>]"), "aspa curva virou aspa de sintaxe")
-assert(V.show(W.decode("\226\128\156a\226\128\157 \226\128\152b\226\128\153 \226\128\185c\226\128\186")) == "\"a\" 'b' <c>", "na tela continua legivel")
+assert(not W.decode("\226\128\156a\226\128\157 \226\128\152b\226\128\153 \226\128\185c\226\128\186"):find("[\"'<>]"), "curly quote became a syntax quote")
+assert(V.show(W.decode("\226\128\156a\226\128\157 \226\128\152b\226\128\153 \226\128\185c\226\128\186")) == "\"a\" 'b' <c>", "still readable on screen")
 assert(V.show(W.entities("&#8220;x&#8217;")) == "\"x'")
 local page = [[<title>t</title><body class=x>
 <p id=attr title="diz “oi” ‹b›">atributo</p><p>texto “curvo” ’s</p>

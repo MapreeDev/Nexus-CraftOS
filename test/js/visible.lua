@@ -1,4 +1,4 @@
--- IntersectionObserver, ResizeObserver e o evento scroll seguem a tela de verdade
+-- IntersectionObserver, ResizeObserver and the scroll event follow the real screen
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
@@ -19,16 +19,16 @@ local function find(w) for y = 1, PC.h do local x = PC.rows[y] and PC.rows[y][1]
 local first
 local steps = {
   function() first = row()
-    for _, w in ipairs{"+perto1", "-some0", "-longe0", "m+", "r900"} do assert(first:find(w, 1, true), "falhou: sem " .. w .. ": " .. first) end
-    assert(not first:find("scroll"), "falhou: scroll sem rolar")
+    for _, w in ipairs{"+perto1", "-some0", "-longe0", "m+", "r900"} do assert(first:find(w, 1, true), "failed: no " .. w .. ": " .. first) end
+    assert(not first:find("scroll"), "failed: scroll without scrolling")
     local e = {"mouse_scroll", 1, 5, 10} for _ = 1, 26 do Q[#Q + 1] = e end end,
-  function() assert(find("longe"), "falhou: nao rolou") for _ = 1, 40 do Q[#Q + 1] = {"mouse_scroll", -1, 5, 10} end end,
+  function() assert(find("longe"), "failed: did not scroll") for _ = 1, 40 do Q[#Q + 1] = {"mouse_scroll", -1, 5, 10} end end,
   function() local r = row()
-    for _, w in ipairs{"scroll", "-perto0", "+longe1"} do assert(r:find(w, 1, true), "falhou: sem " .. w .. ": " .. r) end
+    for _, w in ipairs{"scroll", "-perto0", "+longe1"} do assert(r:find(w, 1, true), "failed: no " .. w .. ": " .. r) end
     local x, y
     for i = 3, PC.h do local a = PC.rows[i][1]:find("^%s*perto%s*$") if a then x, y = 2, i end end
     Q[#Q + 1] = {"mouse_click", 1, x + 1, y} end,
-  function() assert(row():find("r600", 1, true), "falhou: sem r600: " .. row()) end,
+  function() assert(row():find("r600", 1, true), "failed: no r600: " .. row()) end,
 }
 local n, t = 0, os.clock()
 function IDLE()
@@ -40,5 +40,5 @@ function IDLE()
   return table.remove(Q, 1) or {"nada"}
 end
 assert(loadfile("/nexus/web.lua"))("https://t.test/")
-assert(n > #steps, "falhou: parou cedo")
+assert(n > #steps, "failed: stopped early")
 print("VISIBLE OK")

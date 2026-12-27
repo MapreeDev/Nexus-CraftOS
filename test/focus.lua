@@ -1,4 +1,4 @@
--- foco: outline e box-shadow viram contorno em volta; sublinhado de link sai na linha de baixo, se ela estiver livre
+-- focus: outline and box-shadow become a ring around; link underline goes on the line below, if it is free
 dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
@@ -13,37 +13,37 @@ local BODY = "<div style='height:12px'></div><p style='padding-left:16px'><a id=
 for _, css in ipairs{"a:focus{outline:2px solid #f00}", "a:focus-visible{box-shadow:0 0 0 3px rgb(255 0 0)}", "a:focus{box-shadow:0 0 #0000, 0 0 0 2px #f00}"} do
   local p, pg = page("a{text-decoration:none}" .. css, BODY)
   local st = rows(pg)
-  assert(marks(st.text[1]) + marks(st.text[3]) == 0, "sem foco, sem contorno: " .. css)
+  assert(marks(st.text[1]) + marks(st.text[3]) == 0, "no focus, no ring: " .. css)
   E.state(p, {pg}, {focus = find(p.root, "a"), visible = true})
   st = rows(pg)
-  assert(marks(st.text[1]) >= 2 and marks(st.text[3]) >= 2 and marks(st.text[2]) >= 2, "contorno em cima, dos lados e embaixo: " .. css)
-  assert(st.text[2]:find("ir", 1, true), "o texto continua")
+  assert(marks(st.text[1]) >= 2 and marks(st.text[3]) >= 2 and marks(st.text[2]) >= 2, "ring on top, sides and bottom: " .. css)
+  assert(st.text[2]:find("ir", 1, true), "the text stays")
   E.state(p, {pg}, {})
   st = rows(pg)
-  assert(marks(st.text[1]) + marks(st.text[3]) == 0, "contorno sai com o foco: " .. css)
+  assert(marks(st.text[1]) + marks(st.text[3]) == 0, "ring leaves with focus: " .. css)
 end
--- box-shadow sem foco (cartao) continua como antes
+-- box-shadow without focus (card) stays as before
 local _, pg = page("div{box-shadow:0 0 0 2px #f00}", "<div style='height:12px'></div><div style='margin-left:16px'>x</div><div style='height:12px'></div>")
-assert(marks(rows(pg).text[1]) == 0, "cartao sem foco")
--- sublinhado: link do navegador, linha de baixo livre
+assert(marks(rows(pg).text[1]) == 0, "card without focus")
+-- underline: browser link, free line below
 _, pg = page("", "<p><a href=/x>link</a> nao</p><div style='height:12px'></div><p>fim</p>")
 local st = rows(pg)
-assert(marks(st.text[2]) == 4 and st.text[2]:sub(5, 5) == " ", "sublinha so o link: " .. marks(st.text[2]))
--- com texto na linha de baixo nao risca nada; text-decoration:none tira
+assert(marks(st.text[2]) == 4 and st.text[2]:sub(5, 5) == " ", "underlines only the link: " .. marks(st.text[2]))
+-- with text on the line below it underlines nothing; text-decoration:none removes it
 _, pg = page("", "<p><a href=/x>link</a></p><p>a b</p>")
-assert(marks(rows(pg).text[2]) == 0, "linha de baixo ocupada")
+assert(marks(rows(pg).text[2]) == 0, "line below occupied")
 _, pg = page("a{text-decoration:none}", "<p><a href=/x>link</a></p><div style='height:12px'></div>")
 assert(marks(rows(pg).text[2]) == 0, "none")
--- o reset do Tailwind (text-decoration:inherit) e os valores com mais de uma palavra
+-- the Tailwind reset (text-decoration:inherit) and values with more than one word
 for _, css in ipairs{"a{text-decoration:inherit}", "a{text-decoration:initial}", "@layer base{a{text-decoration:inherit}}"} do
   _, pg = page(css, "<p><a href=/x>link</a></p><div style='height:12px'></div><p>fim</p>")
   assert(marks(rows(pg).text[2]) == 0, css)
 end
 _, pg = page("a{text-decoration:underline dotted red}", "<p><a href=/x>link</a></p><div style='height:12px'></div><p>fim</p>")
 assert(marks(rows(pg).text[2]) == 4, "underline dotted")
--- ao focar
+-- on focus
 local p
 p, pg = page("a{text-decoration:none}a:focus{text-decoration:underline}", "<p><a id=a href=/x>link</a></p><div style='height:12px'></div>")
 E.state(p, {pg}, {focus = find(p.root, "a")})
-assert(marks(rows(pg).text[2]) == 4, "sublinhado ao focar")
+assert(marks(rows(pg).text[2]) == 4, "underline on focus")
 print("FOCUS OK")

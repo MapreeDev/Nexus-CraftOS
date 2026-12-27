@@ -1,6 +1,6 @@
--- banco de desempenho do motor: luajit -joff test/js/bench/run.lua [nomes]
--- (mede tambem no Cobalt do jogo, com um main que de loadfile/io/os.clock)
--- imprime compilar e rodar em segundos (melhor de 3) e confere o resultado com o do Node
+-- engine benchmark: luajit -joff test/js/bench/run.lua [names]
+-- (also measures on the game's Cobalt, with a main that provides loadfile/io/os.clock)
+-- prints compile and run times in seconds (best of 3) and checks the result against Node's
 _ENV = _ENV or _G
 if jit then jit.off() end
 bit32 = bit32 or bit
@@ -30,12 +30,12 @@ for _, name in ipairs(names) do
     local c = os.clock()
     bc, br = math.min(bc, b - a), math.min(br, c - b)
     if not ok or v ~= WANT[name] then
-      print("FALHA " .. name .. ": " .. tostring(v)) bad = bad + 1
+      print("FAILED " .. name .. ": " .. tostring(v)) bad = bad + 1
       break
     end
   end
   tc, tr = tc + bc, tr + br
-  print(("%-12s compilar %.3f  rodar %.3f"):format(name, bc, br))
+  print(("%-12s compile %.3f  run %.3f"):format(name, bc, br))
 end
-print(("total        compilar %.3f  rodar %.3f"):format(tc, tr))
-print(bad == 0 and "BENCH OK" or "BENCH com falha")
+print(("total        compile %.3f  run %.3f"):format(tc, tr))
+print(bad == 0 and "BENCH OK" or "BENCH with failure")

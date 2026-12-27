@@ -1,4 +1,4 @@
--- endereco que devolve imagem vira pagina com a imagem, em vez de erro
+-- address that returns an image becomes a page with the image, instead of an error
 dofile("test/env.lua")
 os.epoch = os.epoch or function() return os.time() * 1000 end
 local W = assert(loadfile("src/nexus/webnet.lua"))(nil, assert(loadfile("src/nexus/sitedata.lua"))())
@@ -21,7 +21,7 @@ assert(not b and why:find("avif"), why)
 kind = "application/zip"
 assert(not W.get("https://a.com/x.zip"))
 print("IMAGE OK")
--- video: pelo nome nem baixa; pelo tipo nao le o corpo
+-- video: by name it does not even download; by type it does not read the body
 local W2 = assert(loadfile("src/nexus/webnet.lua"))(nil, assert(loadfile("src/nexus/sitedata.lua"))())
 local gets, read, sent = 0, false, nil
 http.get = function(o) gets = gets + 1 sent = o.headers
@@ -40,7 +40,7 @@ assert(sent.Referer == "https://a.com/antes?x=1", tostring(sent.Referer))
 W2.get("https://b.com/p", nil, "https://a.com/antes")
 assert(sent.Referer == "https://a.com/", tostring(sent.Referer))
 W2.get("http://b.com/p", nil, "https://a.com/antes")
-assert(sent.Referer == nil, "https para http nao manda")
+assert(sent.Referer == nil, "https to http does not send")
 W2.get("https://b.com/p")
 assert(sent.Referer == nil)
-print("MIDIA OK")
+print("MEDIA OK")

@@ -1,5 +1,5 @@
--- hidratacao: o DOM do HTML do servidor tem de ser o que o React espera (comentarios, <svg> com filhos,
--- head) e hydrateRoot adota os nos sem erro. O React de verdade vem de test/cache/reactdev (sem ele, so a parte 1).
+-- hydration: the DOM from the server HTML must be what React expects (comments, <svg> with children,
+-- head) and hydrateRoot adopts the nodes without error. The real React comes from test/cache/reactdev (without it, only part 1).
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
@@ -51,7 +51,7 @@ local log = {}
 fs.open = function(p) return {write = function(s) if p:find("js.log", 1, true) then log[#log + 1] = s end end, close = function() end} end
 local function screen() local t = {} for y = 1, PC.h do t[#t + 1] = PC.rows[y] and PC.rows[y][1] or "" end return table.concat(t, "\n") end
 local function find(word) for y = 1, PC.h do local x = PC.rows[y] and PC.rows[y][1]:find(word, 1, true) if x then return x, y end end end
-local function must(word) assert(find(word), "falhou: sem " .. word .. "\n" .. screen() .. "\n" .. (log[#log] or "")) end
+local function must(word) assert(find(word), "failed: no " .. word .. "\n" .. screen() .. "\n" .. (log[#log] or "")) end
 local n, start = 0, os.clock()
 local steps = {
   function()
@@ -70,5 +70,5 @@ function IDLE()
   steps[n]() return table.remove(Q, 1) or {"nada"}
 end
 assert(loadfile("/nexus/web.lua"))("https://t.test/")
-assert(n > #steps, "falhou: parou cedo")
-print(framework and "HYDRATE OK" or "HYDRATE OK (sem o React do cache)")
+assert(n > #steps, "failed: stopped early")
+print(framework and "HYDRATE OK" or "HYDRATE OK (without React from the cache)")

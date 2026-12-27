@@ -1,4 +1,4 @@
--- o Lua do jogo (e o LuaJIT) aceita 60 upvalues por funcao: capturas e ajudantes tem de caber
+-- the game's Lua (and LuaJIT) accept 60 upvalues per function: captures and helpers must fit
 package.path = "src/?.lua;" .. package.path
 if not bit32 then local b = require("bit") bit32 = {} for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift"} do bit32[k] = function(...) return b[k](...) % 4294967296 end end end
 local R = assert(loadfile("src/nexus/js/init.lua"))("src/nexus/js")
@@ -20,5 +20,5 @@ globalThis.f = function(o) {
   return t + ',' + s
 }]==] .. table.concat(close) .. "\nif (f({q: 1}) !== 'n1035,1045') throw new Error(f({q: 1}))"
 local ok, err = R.run(src, "up")
-assert(ok, "falhou: " .. tostring(err))
+assert(ok, "failed: " .. tostring(err))
 print("UPVALUES OK")

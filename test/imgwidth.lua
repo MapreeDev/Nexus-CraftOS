@@ -1,4 +1,4 @@
--- <img> so com width (ou so width no CSS): quando a foto chega, a altura passa a ser a dela
+-- <img> with only width (or only width in CSS): when the photo arrives, the height becomes its own
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
@@ -14,6 +14,6 @@ local function row(s) for y = 2, PC.h - 1 do local r = PC.rows[y] if r and r[1]:
 local start = os.clock()
 function IDLE() if os.clock() - start < 1.5 then return {"nada"} end return nil end
 assert(pcall(assert(loadfile("/nexus/web.lua")), "https://t.test/"))
--- 192x144 px = 12 linhas cada, abaixo da barra
-assert(row("UM") == 14 and row("DOIS") == 27, "falhou: UM na linha " .. tostring(row("UM")) .. ", DOIS na " .. tostring(row("DOIS")))
+-- 192x144 px = 12 lines each, below the bar
+assert(row("UM") == 14 and row("DOIS") == 27, "failed: UM on line " .. tostring(row("UM")) .. ", DOIS on line " .. tostring(row("DOIS")))
 print("IMGWIDTH OK")

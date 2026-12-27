@@ -6,7 +6,7 @@ import dan200.computercraft.shared.computer.menu.ComputerMenu;
 import java.nio.file.*;
 import java.util.*;
 
-/** relay/test.sh ; o jogo e de mentira, com os mesmos nomes de metodos do Minecraft e do CC */
+/** relay/test.sh ; the game is fake, with the same method names as Minecraft and CC */
 public final class PlayersTest {
     public static class Level {
         final Server server;
@@ -63,7 +63,7 @@ public final class PlayersTest {
 
     public record NotAComputer(ServerComputer getComputer) {}
 
-    // como o ComputerSystem do CC: classe nao publica, com o computador num campo privado
+    // like CC's ComputerSystem: a non-public class, with the computer in a private field
     static final class FakeSystem {
         private final ServerComputer computer = new ServerComputer();
         final Level level;
@@ -89,7 +89,7 @@ public final class PlayersTest {
         var nether = new Level(server);
         var system = new FakeSystem(world);
         var api = new PlayersApi(system, (n, a) -> EVENTS.add(n + " " + a[1]), true, new Tickets(() -> 0));
-        check(api.getNames()[0].equals("nexus_players"), "nome do global");
+        check(api.getNames()[0].equals("nexus_players"), "global name");
 
         var ana = new Player("ana", world, 3.9);
         var bia = new Player("bia", world, 40);
@@ -99,24 +99,24 @@ public final class PlayersTest {
         server.online.addAll(List.of(ana, bia, cid, eva));
 
         check(names(api.list()).equals("ana bia cid eva"), "list " + names(api.list()));
-        check(keys(api.list()).equals("name uuid"), "so o minimo: " + keys(api.list()));
+        check(keys(api.list()).equals("name uuid"), "only the minimum: " + keys(api.list()));
         check(((Map<?, ?>) list(api.list()).get(0)).get("uuid").equals(ana.id.toString()), "uuid");
 
-        // quem esta com a tela DESTE computador aberta
-        check(names(api.using()).isEmpty(), "ninguem");
+        // who has THIS computer's screen open
+        check(names(api.using()).isEmpty(), "nobody");
         ana.containerMenu = new Screen(system.computer);
-        bia.containerMenu = new Screen(new ServerComputer()); // outro computador
-        cid.containerMenu = new NotAComputer(system.computer); // tela de outro mod
+        bia.containerMenu = new Screen(new ServerComputer()); // another computer
+        cid.containerMenu = new NotAComputer(system.computer); // another mod's screen
         check(names(api.using()).equals("ana"), "using " + names(api.using()));
         check(keys(api.using()).equals("name uuid"), keys(api.using()));
 
         check(names(api.near(8)).equals("ana"), "near " + names(api.near(8)));
-        check(names(api.near(32)).equals("ana"), "outro mundo e espectador ficam de fora");
-        check(keys(api.near(8)).equals("distance name uuid"), "coordenada vazou? " + keys(api.near(8)));
-        check(((Map<?, ?>) list(api.near(8)).get(0)).get("distance").equals(3), "distancia em blocos inteiros");
+        check(names(api.near(32)).equals("ana"), "another world and spectators stay out");
+        check(keys(api.near(8)).equals("distance name uuid"), "coordinate leaked? " + keys(api.near(8)));
+        check(((Map<?, ?>) list(api.near(8)).get(0)).get("distance").equals(3), "distance in whole blocks");
         for (double r : new double[] {0, -1, 32.5, Double.NaN, Double.POSITIVE_INFINITY}) refused(api.near(r), "32");
 
-        // falha segura: nunca o jogador errado
+        // fail safe: never the wrong player
         var broken = new Screen(system.computer);
         broken.broken = true;
         bia.containerMenu = broken;
@@ -124,32 +124,32 @@ public final class PlayersTest {
         bia.containerMenu = new Object();
         var other = new PlayersApi(new Changed(world), (n, a) -> {}, true, new Tickets(() -> 0));
         refused(other.using(), "version");
-        check(names(other.list()).equals("ana bia cid eva"), "list continua sem o computador");
+        check(names(other.list()).equals("ana bia cid eva"), "list still works without the computer");
 
-        // eventos: so depois do watch, a cada 10 ticks
+        // events: only after watch, every 10 ticks
         ticks(api, 20);
-        check(EVENTS.isEmpty(), "eventos sem watch " + EVENTS);
+        check(EVENTS.isEmpty(), "events without watch " + EVENTS);
         api.watch();
         ticks(api, 20);
-        check(EVENTS.isEmpty(), "quem ja estava nao e novidade " + EVENTS);
+        check(EVENTS.isEmpty(), "those already there are not news " + EVENTS);
         var dan = new Player("dan", world, 2);
         server.online.add(dan);
         server.online.remove(cid);
         dan.containerMenu = new Screen(system.computer);
         ticks(api, 9);
-        check(EVENTS.isEmpty(), "cedo demais");
+        check(EVENTS.isEmpty(), "too early");
         ticks(api, 1);
         check(EVENTS.equals(List.of("nexus_player_join dan", "nexus_player_leave cid", "nexus_player_using dan")), EVENTS.toString());
         EVENTS.clear();
         ticks(api, 20);
-        check(EVENTS.isEmpty(), "repetiu " + EVENTS);
+        check(EVENTS.isEmpty(), "repeated " + EVENTS);
         dan.containerMenu = new Object();
         ticks(api, 10);
         dan.containerMenu = new Screen(system.computer);
         ticks(api, 10);
-        check(EVENTS.equals(List.of("nexus_player_using dan")), "abriu de novo " + EVENTS);
+        check(EVENTS.equals(List.of("nexus_player_using dan")), "opened again " + EVENTS);
 
-        // desligado pelo dono
+        // switched off by the owner
         var off = new PlayersApi(system, (n, a) -> EVENTS.add(n), false, new Tickets(() -> 0));
         EVENTS.clear();
         refused(off.list(), "players.enabled");
@@ -160,22 +160,22 @@ public final class PlayersTest {
         off.watch();
         server.online.add(new Player("fim", world, 1));
         ticks(off, 20);
-        check(EVENTS.isEmpty(), "desligado mandou evento");
+        check(EVENTS.isEmpty(), "switched-off sent an event");
 
         tickets();
 
         var file = Files.createTempFile("players", ".properties");
-        check(PlayersApi.enabled(file.resolveSibling("nao-existe-" + UUID.randomUUID())), "vem ligado");
-        check(PlayersApi.enabled(file), "vem ligado sem a chave");
+        check(PlayersApi.enabled(file.resolveSibling("no-such-file-" + UUID.randomUUID())), "on by default");
+        check(PlayersApi.enabled(file), "on by default without the key");
         Files.writeString(file, "players.enabled=false\n");
-        check(!PlayersApi.enabled(file), "false desliga");
+        check(!PlayersApi.enabled(file), "false switches it off");
         Files.writeString(file, "players.enabled=nao\n");
-        check(!PlayersApi.enabled(file), "na duvida, desligado");
+        check(!PlayersApi.enabled(file), "when in doubt, off");
         Files.delete(file);
-        System.out.println("jogadores OK");
+        System.out.println("players OK");
     }
 
-    /** bilhete de identidade: o servidor (outro computador) sabe quem e sem confiar no cliente */
+    /** ID ticket: the server (another computer) knows who it is without trusting the client */
     static void tickets() {
         var server = new Server();
         var world = new Level(server);
@@ -204,40 +204,40 @@ public final class PlayersTest {
         refused(new PlayersApi(new Changed(world), (n, a) -> {}, true, store).ticket(20, "d"), "version");
 
         var t = token(c.ticket(20, "d".repeat(64)));
-        check(t.matches("[0-9a-f]{32}") && !t.equals(token(c.ticket(20, "d"))), "bilhete " + t);
-        ana.containerMenu = new Object(); // o bilhete guarda quem era na hora
+        check(t.matches("[0-9a-f]{32}") && !t.equals(token(c.ticket(20, "d"))), "ticket " + t);
+        ana.containerMenu = new Object(); // the ticket keeps who it was at the time
         var wrong = s.redeem(t);
         refused(wrong, "invalid");
-        check(Arrays.equals(wrong, s.redeem("0".repeat(32))), "o erro revela que o bilhete existe");
-        var who = one(h.redeem(t)); // o computador errado nao queimou
+        check(Arrays.equals(wrong, s.redeem("0".repeat(32))), "the error reveals that the ticket exists");
+        var who = one(h.redeem(t)); // the wrong computer did not burn it
         check(who.equals(Map.of("uuid", ana.id.toString(), "name", "ana", "from", 10, "challenge", "d".repeat(64))), who.toString());
-        check(Arrays.equals(h.redeem(t), wrong), "reusado");
+        check(Arrays.equals(h.redeem(t), wrong), "reused");
 
         ana.containerMenu = new Screen(client.computer);
         var old = token(c.ticket(20, "d1"));
         now[0] += 59_999;
         var fresh = token(c.ticket(20, "d2"));
-        check(one(h.redeem(old)).get("challenge").equals("d1"), "o desafio e o do pedido");
+        check(one(h.redeem(old)).get("challenge").equals("d1"), "the challenge is the request's");
         now[0] += 60_000;
-        check(Arrays.equals(h.redeem(fresh), wrong), "vencido");
+        check(Arrays.equals(h.redeem(fresh), wrong), "expired");
 
-        // tetos: 4 pendentes por computador, 256 no total
+        // caps: 4 pending per computer, 256 in total
         for (int i = 0; i < Tickets.PER_COMPUTER; i++) token(c.ticket(20, ""));
         refused(c.ticket(20, ""), "pending");
         now[0] += 60_000;
-        token(c.ticket(20, "")); // os vencidos nao contam
+        token(c.ticket(20, "")); // expired ones do not count
         var full = new Tickets(() -> 0);
-        for (int i = 0; i < Tickets.TOTAL; i++) check(full.issue(i, 1, "u", "n", "") != null, "cedo " + i);
-        check(full.issue(9999, 1, "u", "n", "") == null, "sem teto total");
+        for (int i = 0; i < Tickets.TOTAL; i++) check(full.issue(i, 1, "u", "n", "") != null, "early " + i);
+        check(full.issue(9999, 1, "u", "n", "") == null, "no total cap");
     }
 
     static String token(Object[] result) {
-        check(result.length == 1, "recusado: " + Arrays.toString(result));
+        check(result.length == 1, "refused: " + Arrays.toString(result));
         return (String) result[0];
     }
 
     static Map<?, ?> one(Object[] result) {
-        check(result.length == 1, "recusado: " + Arrays.toString(result));
+        check(result.length == 1, "refused: " + Arrays.toString(result));
         return (Map<?, ?>) result[0];
     }
 
@@ -250,7 +250,7 @@ public final class PlayersTest {
     }
 
     static List<?> list(Object[] result) {
-        check(result.length == 1, "recusado: " + Arrays.toString(result));
+        check(result.length == 1, "refused: " + Arrays.toString(result));
         return (List<?>) result[0];
     }
 

@@ -1,4 +1,4 @@
--- paginas no navegador: timer cujo aviso chega enquanto o script roda, e o registro dos erros
+-- pages in the browser: a timer whose notice arrives while the script runs, and the error log
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
@@ -13,7 +13,7 @@ http.get = function(o)
   return {getResponseHeaders = function() return {["Content-Type"] = o.url:find("lento") and "text/javascript" or "text/html"} end,
     readAll = function() return b end, getResponseCode = function() return 200 end, close = function() end}
 end
--- timers de verdade: o aviso chega na hora certa, mesmo no meio de um script
+-- real timers: the notice arrives at the right time, even in the middle of a script
 local timers, id = {}, 0
 os.startTimer = function(s) id = id + 1 timers[id] = os.clock() + s return id end
 local function due() for k, at in pairs(timers) do if os.clock() >= at then timers[k] = nil Q[#Q + 1] = {"timer", k} end end end
@@ -31,14 +31,14 @@ local function screen()
 end
 local start = os.clock()
 function IDLE()
-  -- so os timers acordam o navegador: sem eventos de enfeite
+  -- only timers wake the browser: no decorative events
   while os.clock() - start < 2 do
     due()
     if #Q > 0 then return table.remove(Q, 1) end
   end
-  assert(screen():find("disparou", 1, true) and screen():find("depois", 1, true), "falhou: o timer parou\n" .. screen())
-  assert(log:find("reading 'um'", 1, true) and log:find("reading 'dois'", 1, true), "falhou: registro: " .. log)
-  assert(not log:find("currentScript", 1, true) and not log:find("cur.js:", 1, true), "falhou: currentScript: " .. log)
+  assert(screen():find("disparou", 1, true) and screen():find("depois", 1, true), "failed: the timer stopped\n" .. screen())
+  assert(log:find("reading 'um'", 1, true) and log:find("reading 'dois'", 1, true), "failed: log: " .. log)
+  assert(not log:find("currentScript", 1, true) and not log:find("cur.js:", 1, true), "failed: currentScript: " .. log)
   print("PAGE OK")
 end
 assert(loadfile("/nexus/web.lua"))("https://pagina.test/")

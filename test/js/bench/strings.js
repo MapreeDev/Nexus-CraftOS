@@ -1,4 +1,4 @@
-// charCodeAt, fatias, concatenacao, split/join e Math
+// charCodeAt, slices, concatenation, split/join and Math
 var words = "o rato roeu a roupa do rei de roma e a rainha com raiva resolveu remendar".split(" ");
 function hash(s) {
   var h = 2166136261;

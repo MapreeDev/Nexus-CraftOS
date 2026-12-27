@@ -1,4 +1,4 @@
--- servidor http no computador 1, cliente no 2, ligados por modem
+-- http server on computer 1, client on 2, linked by modem
 package.path = "./?.lua;" .. package.path
 local S = require("test/node/sim")
 local function read(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
@@ -9,7 +9,7 @@ local W = S.world()
 local server, client = W.computer(1, {files = app()}), W.computer(2, {files = app()})
 server.node("/app/server.js")
 W.run(100)
-S.eq(server.text(), "no ar na porta 8080\n", "servidor no ar")
+S.eq(server.text(), "no ar na porta 8080\n", "server up")
 client.node("/app/client.js")
 W.run(30000)
 local want = table.concat({
@@ -28,17 +28,17 @@ local want = table.concat({
   "timeout",
   "erro ECONNRESET",
 }, "\n") .. "\n"
-S.eq(client.text(), want, "cliente")
-S.eq(client.alive(), false, "cliente terminou")
-S.eq(server.alive(), true, "servidor segue no ar")
+S.eq(client.text(), want, "client")
+S.eq(client.alive(), false, "client finished")
+S.eq(server.alive(), true, "server still up")
 
--- porta em uso: outro programa no mesmo computador
+-- port in use: another program on the same computer
 local before = server.text()
 server.node("/app/server.js")
 W.run(1000)
 S.eq(server.text():sub(#before + 1), "erro EADDRINUSE listen EADDRINUSE: address already in use :::8080\n", "EADDRINUSE")
 
--- mensagens hostis pelo modem nao derrubam o servidor
+-- hostile messages over the modem do not bring down the server
 local bad = {
   "texto", 5, {}, {v = 2}, {v = 1, kind = "q"}, {v = 1, kind = "z", id = "a", seq = 1, n = 1, data = ""},
   {v = 1, kind = "q", id = "a", seq = 1, n = 9999, data = "", port = 8080, method = "GET", path = "/", headers = {}},
@@ -54,13 +54,13 @@ local bad = {
 before = server.text()
 for _, m in ipairs(bad) do server.push("rednet_message", 9, m, "nxh1") end
 W.run(1000)
-S.eq(server.text(), before, "mensagens hostis ignoradas")
-S.eq(server.alive(), true, "servidor vivo")
+S.eq(server.text(), before, "hostile messages ignored")
+S.eq(server.alive(), true, "server alive")
 server.push("terminate")
 W.run(1000)
-S.eq(server.alive(), false, "Ctrl+T encerra")
+S.eq(server.alive(), false, "Ctrl+T ends it")
 
--- o proprio computador se acessa sem modem; internet continua indo pelo http do CraftOS
+-- the computer reaches itself without a modem; internet keeps going through CraftOS http
 local W2 = S.world()
 local C = W2.computer(5, {modem = false, files = app()})
 W2.internet["https://exemplo.test/x"] = function(req) return 200, {["Content-Type"] = "text/plain"}, "da internet " .. (req.method or "") end
@@ -78,6 +78,6 @@ const s = http.createServer((q, r) => r.end('eu mesmo ' + q.url)).listen(3000, a
 ]])
 W2.run(30000)
 local text = C.text()
-for _, part in ipairs{"eu mesmo /a%20b", "eu mesmo /\n", "da internet GET", "ENETUNREACH", "ECONNREFUSED", "fechado"} do S.has(text, part, "loopback e internet") end
-S.eq(C.alive(), false, "close libera o programa")
+for _, part in ipairs{"eu mesmo /a%20b", "eu mesmo /\n", "da internet GET", "ENETUNREACH", "ECONNREFUSED", "fechado"} do S.has(text, part, "loopback and internet") end
+S.eq(C.alive(), false, "close releases the program")
 S.done("HTTP")

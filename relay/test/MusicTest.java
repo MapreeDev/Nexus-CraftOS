@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream;
 
 import static dev.mapree.nexusrelay.RelayTest.check;
 
-/** A musica: MIDI e MUS tocados pelos instrumentos GENMIDI, com um banco de mentira (senoide pura). */
+/** Music: MIDI and MUS played by the GENMIDI instruments, with a fake bank (pure sine). */
 final class MusicTest {
     static final int RATE = 48000;
 
@@ -18,21 +18,21 @@ final class MusicTest {
         host();
     }
 
-    /** OPL_II: 175 instrumentos; todos senoide pura no portador, o modulador mudo */
+    /** OPL_II: 175 instruments; all pure sine on the carrier, the modulator silent */
     static byte[] bank() {
         var b = new byte[8 + 175 * 36];
         System.arraycopy("#OPL_II#".getBytes(), 0, b, 0, 8);
         for (int i = 0; i < 175; i++) {
             int at = 8 + i * 36;
             if (i >= 128) {
-                b[at] = 1; // afinacao fixa
-                b[at + 3] = (byte) (i == 129 ? 81 : 57); // o bumbo de mentira soa em La5, o resto em La3
+                b[at] = 1; // fixed tuning
+                b[at + 3] = (byte) (i == 129 ? 81 : 57); // the fake kick sounds at A5, the rest at A3
             }
             int v = at + 4;
-            b[v + 5] = 63; // modulador no minimo
-            b[v + 7] = 0x21; // portador: sustenta, multiplica por 1
-            b[v + 8] = (byte) 0xF0; // ataque imediato, sem decaimento
-            b[v + 9] = 0x0F; // soltura rapida
+            b[v + 5] = 63; // modulator at minimum
+            b[v + 7] = 0x21; // carrier: sustain, multiply by 1
+            b[v + 8] = (byte) 0xF0; // instant attack, no decay
+            b[v + 9] = 0x0F; // fast release
         }
         return b;
     }
@@ -42,7 +42,7 @@ final class MusicTest {
         out.write(v & 127);
     }
 
-    /** uma trilha, 96 marcas por seminima (120 bpm: 192 marcas por segundo); eventos: delta, status, dados... */
+    /** one track, 96 ticks per quarter note (120 bpm: 192 ticks per second); events: delta, status, data... */
     static byte[] midi(int[]... events) {
         var track = new ByteArrayOutputStream();
         for (var e : events) {
@@ -84,7 +84,7 @@ final class MusicTest {
         return most;
     }
 
-    /** frequencia pelos cruzamentos de zero para cima */
+    /** frequency from the upward zero crossings */
     static double hertz(int[] s) {
         int up = 0, first = -1, last = 0;
         for (int i = 1; i < s.length; i++) {
@@ -99,39 +99,39 @@ final class MusicTest {
 
     static void pitch() {
         var a = render(playing(note(0, 69, 192), false), 0.5);
-        check(Math.abs(hertz(a) - 440) < 3, "La4: " + hertz(a));
-        check(loudest(a) > 15 && loudest(a) < 128, "volume de uma voz: " + loudest(a));
+        check(Math.abs(hertz(a) - 440) < 3, "A4: " + hertz(a));
+        check(loudest(a) > 15 && loudest(a) < 128, "volume of one voice: " + loudest(a));
         var high = render(playing(note(0, 81, 192), false), 0.5);
-        check(Math.abs(hertz(high) - 880) < 6, "La5: " + hertz(high));
-        // o mesmo em MUS (140 marcas por segundo): toca La4 (volume 127) e solta depois de 140
+        check(Math.abs(hertz(high) - 880) < 6, "A5: " + hertz(high));
+        // the same in MUS (140 ticks per second): plays A4 (volume 127) and releases after 140
         var mus = new byte[] {'M', 'U', 'S', 26, 9, 0, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0,
                 (byte) 0x90, (byte) (69 | 128), 127, (byte) 0x81, 12, 0x00, 69, 0x60};
         var m = playing(mus, false);
         var first = render(m, 0.5);
-        check(Math.abs(hertz(first) - 440) < 3, "La4 em MUS: " + hertz(first));
-        check(loudest(render(m, 0.4)) > 15, "o MUS parou antes de 1 s");
+        check(Math.abs(hertz(first) - 440) < 3, "A4 in MUS: " + hertz(first));
+        check(loudest(render(m, 0.4)) > 15, "MUS stopped before 1 s");
         render(m, 0.3);
-        check(loudest(render(m, 0.2)) == 0 && !m.active(), "o MUS nao parou");
+        check(loudest(render(m, 0.2)) == 0 && !m.active(), "MUS did not stop");
     }
 
     static void ends() {
-        var once = playing(note(0, 69, 38), false); // 0,2 s
+        var once = playing(note(0, 69, 38), false); // 0.2 s
         render(once, 0.5);
-        check(loudest(render(once, 0.2)) == 0 && !once.active(), "nota solta continua");
+        check(loudest(render(once, 0.2)) == 0 && !once.active(), "released note keeps playing");
         var loop = playing(note(0, 69, 38), true);
         render(loop, 0.5);
-        check(loudest(render(loop, 0.2)) > 15 && loop.active(), "nao repetiu");
-        var empty = playing(midi(), true); // musica sem duracao nao pode prender o processo
+        check(loudest(render(loop, 0.2)) > 15 && loop.active(), "did not repeat");
+        var empty = playing(midi(), true); // a song with no duration must not keep the process busy
         render(empty, 0.1);
-        check(!empty.active(), "laco vazio");
+        check(!empty.active(), "empty loop");
     }
 
     static void percussion() {
-        var kick = render(playing(note(9, 36, 192), false), 0.5); // 36 -> instrumento 129
-        check(Math.abs(hertz(kick) - 880) < 6, "percussao: " + hertz(kick));
+        var kick = render(playing(note(9, 36, 192), false), 0.5); // 36 -> instrument 129
+        check(Math.abs(hertz(kick) - 880) < 6, "percussion: " + hertz(kick));
     }
 
-    /** KSL: o instrumento 1 perde 6 dB por oitava (no chip, La4 perde uns 19 dB e La2 uns 7) */
+    /** KSL: instrument 1 loses 6 dB per octave (on the chip, A4 loses about 19 dB and A2 about 7) */
     static void scaled() {
         var b = bank();
         b[8 + 36 + 4 + 11] = (byte) 0xC0;
@@ -146,16 +146,16 @@ final class MusicTest {
             if (key == 45) low = most;
             else high = most;
         }
-        check(high > 0 && low > 3 * high, "KSL: grave " + low + ", agudo " + high);
+        check(high > 0 && low > 3 * high, "KSL: low " + low + ", high " + high);
     }
 
     static void controls() {
         var m = playing(note(0, 69, 960), false);
         render(m, 0.1);
         m.pause(true);
-        check(!m.active() && loudest(render(m, 0.1)) == 0, "pausa");
+        check(!m.active() && loudest(render(m, 0.1)) == 0, "pause");
         m.pause(false);
-        check(m.active() && loudest(render(m, 0.1)) > 15, "voltar da pausa");
+        check(m.active() && loudest(render(m, 0.1)) > 15, "resume from pause");
         int full = loudest(render(m, 0.1));
         m.volume(32);
         int low = loudest(render(m, 0.1));
@@ -164,11 +164,11 @@ final class MusicTest {
         check(!m.active(), "volume zero");
         m.volume(127);
         m.stop();
-        check(!m.active() && loudest(render(m, 0.1)) == 0, "parar");
-        var silent = new DoomMusic(); // WAD sem GENMIDI: fica mudo
+        check(!m.active() && loudest(render(m, 0.1)) == 0, "stop");
+        var silent = new DoomMusic(); // WAD without GENMIDI: stays silent
         silent.song(note(0, 69, 96));
         silent.play(true);
-        check(!silent.active() && loudest(render(silent, 0.1)) == 0, "sem banco");
+        check(!silent.active() && loudest(render(silent, 0.1)) == 0, "no bank");
     }
 
     static void hostile() {
@@ -189,7 +189,7 @@ final class MusicTest {
                 new int[] {96, 0x80, 250, 0}), false), 0.1);
     }
 
-    /** no host: a musica sai no som do quadro, e a tecla M (109) desliga e religa sem chegar ao jogo */
+    /** in the host: the music comes out with the frame's sound, and key M (109) turns it off and on without reaching the game */
     static void host() throws Exception {
         var host = new DoomHost();
         host.frame(DoomTest.screen(DoomTest.RED, DoomTest.BLUE), DoomTest.PAL);
@@ -200,15 +200,15 @@ final class MusicTest {
         host.musicPlay(true);
         Thread.sleep(60);
         int first = DoomTest.decode(host.handle("/f?s=16x8"), v).sound.length;
-        check(first >= 6 * 100, "musica no quadro: " + first + " bytes");
+        check(first >= 6 * 100, "music in the frame: " + first + " bytes");
         host.handle("/k?t=109&q=1");
-        check(host.key() == -1, "a tecla M chegou ao jogo");
+        check(host.key() == -1, "key M reached the game");
         DoomTest.decode(host.handle("/f?s=16x8"), v);
-        check(DoomTest.decode(host.handle("/f?s=16x8"), v).sound.length == 0, "M nao desligou");
+        check(DoomTest.decode(host.handle("/f?s=16x8"), v).sound.length == 0, "M did not turn it off");
         host.handle("/k?t=&q=2");
         host.handle("/k?t=109&q=3");
         Thread.sleep(60);
-        check(DoomTest.decode(host.handle("/f?s=16x8"), v).sound.length > 0, "M nao religou");
-        check(host.key() == -1, "soltar M chegou ao jogo");
+        check(DoomTest.decode(host.handle("/f?s=16x8"), v).sound.length > 0, "M did not turn it back on");
+        check(host.key() == -1, "releasing M reached the game");
     }
 }

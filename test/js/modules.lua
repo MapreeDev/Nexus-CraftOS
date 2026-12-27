@@ -1,4 +1,4 @@
--- script type=module: import estatico, dinamico e relativo, e tetos de tamanho
+-- script type=module: static, dynamic and relative import, and size caps
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")

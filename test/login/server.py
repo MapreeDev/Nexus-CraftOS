@@ -1,5 +1,5 @@
-# sites de mentira para test/login.lua: login por formulario, SPA por fetch, CORS. So em 127.0.0.1.
-# uso: python3 -I server.py ARQUIVO_DA_PORTA   (sai sozinho depois de 30 s parado ou em /quit)
+# fake sites for test/login.lua: form login, SPA via fetch, CORS. Only on 127.0.0.1.
+# usage: python3 -I server.py PORT_FILE   (exits by itself after 30 s idle, or on /quit)
 import json, os, re, sys, threading, time
 from email import message_from_bytes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

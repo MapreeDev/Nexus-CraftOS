@@ -1,4 +1,4 @@
-// exec em laco, replace com funcao, test e split
+// exec in a loop, replace with a function, test and split
 var line = "GET /a/b/c?id=42&name=nexus 200 1234ms; POST /login 302 17ms; GET /static/app.js 304 2ms; ";
 var log = line.repeat(30);
 var acc = 0;

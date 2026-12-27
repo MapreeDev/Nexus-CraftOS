@@ -1,4 +1,4 @@
-# saida do r.lua -> PNG com a proporcao do jogo: letra 6x9, ponto quadrado (aqui em dobro, 12x18)
+# output of r.lua -> PNG with the game's aspect ratio: letter 6x9, square dot (doubled here, 12x18)
 import sys
 from PIL import Image,ImageDraw,ImageFont
 src,dst,y0,n=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4])

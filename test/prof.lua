@@ -1,8 +1,9 @@
+NEXUS_DIR = "src/nexus"
 jit.off() colors=setmetatable({},{__index=function(t,k) return k end}) http={} os.queueEvent=function() end os.pullEvent=function() end
 package.path=package.path
 local W=dofile("src/nexus/webnet.lua") local E=assert(loadfile((os.getenv("ENG") or "src/nexus/engine").."/init.lua"))(os.getenv("ENG") or "src/nexus/engine")
 local base,cols=arg[2],tonumber(arg[3])
-local function cached(u) for _,n in ipairs{"test/cache/"..u:gsub("[^%w]","_"):sub(-90),"test/cache/g_"..u:gsub("[^%w]","_"):sub(-100)} do local f=io.open(n,"rb") if f then local s=f:read("*a") f:close() return W.decode(s) end end io.stderr:write("sem cache: "..u.."\n") return "" end
+local function cached(u) for _,n in ipairs{"test/cache/"..u:gsub("[^%w]","_"):sub(-90),"test/cache/g_"..u:gsub("[^%w]","_"):sub(-100)} do local f=io.open(n,"rb") if f then local s=f:read("*a") f:close() return W.decode(s) end end io.stderr:write("no cache: "..u.."\n") return "" end
 local html=io.open(arg[1],"rb"):read("*a")
 local cur,t,acc=nil,os.clock(),{} local ord={}
 local function st(s) local n=os.clock() if cur then if not acc[cur] then ord[#ord+1]=cur end acc[cur]=(acc[cur] or 0)+n-t end cur=s t=os.clock() end

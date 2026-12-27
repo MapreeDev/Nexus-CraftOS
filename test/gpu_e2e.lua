@@ -1,9 +1,9 @@
--- src/nexus/gpu.lua contra um relay de verdade por HTTP (curl): o que o Lua escreve o Java entende, e o quadro volta
---   luajit test/gpu_e2e.lua http://127.0.0.1:PORTA     (GpuRelayTest com a placa de mentira; relay/gpu/test.sh com a de verdade)
+-- src/nexus/gpu.lua against a real HTTP relay (curl): what Lua writes, Java understands, and the frame comes back
+--   luajit test/gpu_e2e.lua http://127.0.0.1:PORTA     (GpuRelayTest with the fake card; relay/gpu/test.sh with the real one)
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
-local base = assert(..., "uso: luajit test/gpu_e2e.lua URL")
+local base = assert(..., "usage: luajit test/gpu_e2e.lua URL")
 local queue = {}
 os.getComputerID = function() return 9 end
 os.startTimer = function() return -1 end
@@ -18,7 +18,7 @@ http = {request = function(o)
   local r = {getResponseCode = function() return status end, readAll = function() return data end, close = function() end}
   queue[#queue + 1] = status < 400 and {"http_success", o.url, r} or {"http_failure", o.url, "erro", r}
 end}
-local function check(ok, what) if not ok then error("falhou: " .. tostring(what), 2) end end
+local function check(ok, what) if not ok then error("failed: " .. tostring(what), 2) end end
 local function pump(s) while #queue > 0 do s.event(table.remove(queue, 1)) end end
 
 local G = assert(loadfile("/nexus/gpu.lua"))()
@@ -27,7 +27,7 @@ local s
 s = G.open(nil, function(ok, why) opened = ok or why end)
 pump(s)
 check(opened == true, opened)
-print("placa: " .. s.name)
+print("card: " .. s.name)
 
 local R, L = G.ref, G.list
 local SHADER = [[
@@ -51,10 +51,10 @@ check(s.flush("&c=1&s=30x12,10x4&f=1&p=101010,f0f0f0", function(a, why) answer =
 pump(s)
 check(type(answer) == "table", answer)
 check(#answer.errors == 0, answer.errors[1])
-check(answer.reads[7] == "abcdefgh", "leitura")
+check(answer.reads[7] == "abcdefgh", "read")
 local changed, palette = surface.apply(answer.frame)
-check(palette and next(changed) and #surface.palette == 48, "quadro")
-check(surface.palette:sub(43) == "\16\16\16\240\240\240", "as cores da pagina ficam na paleta")
+check(palette and next(changed) and #surface.palette == 48, "frame")
+check(surface.palette:sub(43) == "\16\16\16\240\240\240", "the page colours stay in the palette")
 s.close()
 pump(s)
 os.remove(body) os.remove(out)

@@ -1,4 +1,4 @@
--- disco cheio: o registro de tempos nao grava, mas o navegador segue de pe e mostra a imagem
+-- full disk: the timing log does not write, but the browser stays up and shows the image
 if jit then jit.off() end
 dofile("test/sim.lua")
 local body = {
@@ -26,6 +26,6 @@ function IDLE()
   return nil
 end
 local ok, err = pcall(assert(loadfile("/nexus/web.lua")), "https://t.test/")
-assert(tried and saved, "falhou: o teste nao chegou a gravar")
-assert(ok, "falhou: o disco cheio derrubou o navegador: " .. tostring(err))
+assert(tried and saved, "failed: the test never reached the write")
+assert(ok, "failed: the full disk crashed the browser: " .. tostring(err))
 print("FULLDISK OK")

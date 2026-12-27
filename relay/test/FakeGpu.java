@@ -3,7 +3,7 @@ package dev.mapree.nexusrelay;
 import java.io.IOException;
 import java.util.*;
 
-/** Um nexus-gpu.jar sem placa: o mesmo GpuHost, com uma "placa" de mentira. */
+/** A nexus-gpu.jar without a card: the same GpuHost, with a fake "card". */
 final class FakeGpu implements GpuBackend {
     private final Map<Integer, byte[]> buffers = new HashMap<>();
 
@@ -32,9 +32,9 @@ final class FakeGpu implements GpuBackend {
                     }
                 }
                 case "crash" -> System.exit(3);
-                case "lost" -> throw new IllegalStateException("a placa perdeu o dispositivo");
+                case "lost" -> throw new IllegalStateException("the card lost the device");
                 case "bad" -> errors.add("comando ruim");
-                // como a placa: "buffer" guarda o conteudo e "read" (buffer, inicio, tamanho, leitura) devolve
+                // like the card: "buffer" stores the content, "read" (buffer, start, size, read) returns it
                 case "buffer" -> buffers.put(((Number) c.get(1)).intValue(), c.size() > 3 ? (byte[]) c.get(3) : new byte[0]);
                 case "read" -> {
                     int from = ((Number) c.get(2)).intValue();
@@ -48,7 +48,7 @@ final class FakeGpu implements GpuBackend {
         return errors;
     }
 
-    /** canvas 1: metade esquerda vermelha, direita azul */
+    /** canvas 1: left half red, right half blue */
     @Override
     public Frame frame(int canvas) {
         if (canvas != 1) return null;

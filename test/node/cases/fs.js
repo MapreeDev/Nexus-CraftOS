@@ -24,7 +24,7 @@ fs.readFile(f, 'utf8', (err, s) => {
 })
 console.log('antes do callback')
 async function main() {
-  // renomear ou copiar por cima de uma pasta nao pode apagar o que ela tem
+  // renaming or copying over a folder must not delete what it holds
   const full = path.join(dir, 'cheia'), loose = path.join(dir, 'solto'), other = path.join(dir, 'outra')
   fs.mkdirSync(path.join(full, 'sub'), { recursive: true })
   fs.writeFileSync(loose, 'x')

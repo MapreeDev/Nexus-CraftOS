@@ -1,4 +1,4 @@
--- aviso de versao nova: o navegador de verdade, respostas controladas e o nexus.lua
+-- new version notice: the real browser, controlled replies and nexus.lua
 _ENV = _ENV or _G
 dofile("test/sim.lua")
 local VURL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/src/nexus/version.lua"
@@ -6,7 +6,7 @@ local VERSION = dofile("src/nexus/version.lua")
 assert(type(VERSION) == "number" and VERSION % 1 == 0)
 local NEW = VERSION + 4
 local fails = 0
-local function eq(a, b, m) if a ~= b then fails = fails + 1 print("FALHOU " .. m .. ": " .. tostring(a) .. " ~= " .. tostring(b)) end end
+local function eq(a, b, m) if a ~= b then fails = fails + 1 print("FAILED " .. m .. ": " .. tostring(a) .. " ~= " .. tostring(b)) end end
 
 local asked = {}
 local request, get = http.request, http.get
@@ -28,8 +28,8 @@ local function find(t, s)
     if x then return x, y end
   end
 end
-local function shows(s, m) for _, t in ipairs{MON, PC} do eq(find(t, s) ~= nil, true, m .. " (falta '" .. s .. "')") end end
-local function hides(s, m) for _, t in ipairs{MON, PC} do eq(find(t, s), nil, m .. " (nao devia ter '" .. s .. "')") end end
+local function shows(s, m) for _, t in ipairs{MON, PC} do eq(find(t, s) ~= nil, true, m .. " (missing '" .. s .. "')") end end
+local function hides(s, m) for _, t in ipairs{MON, PC} do eq(find(t, s), nil, m .. " (should not have '" .. s .. "')") end end
 
 local returned
 local script = coroutine.wrap(function()
@@ -48,66 +48,66 @@ local script = coroutine.wrap(function()
   local function blits() return PC.blits + MON.blits end
 
   coroutine.yield(true)
-  eq(#asked, 1, "consulta ao abrir a inicial")
-  eq(asked[1] and asked[1].timeout, 5, "tempo limite curto")
-  shows("YouTube", "a pagina nao espera a consulta")
+  eq(#asked, 1, "check when opening home")
+  eq(asked[1] and asked[1].timeout, 5, "short timeout")
+  shows("YouTube", "the page does not wait for the check")
 
   local before = blits()
   answer("return " .. VERSION .. "\n")
-  eq(blits(), before, "sem versao nova nao redesenha")
-  hides("Atualizar", "sem versao nova")
+  eq(blits(), before, "no new version does not repaint")
+  hides("Atualizar", "no new version")
 
   for i, bad in ipairs{"<html>return 99</html>", "return 99 os.exit()", "", "return x", "404: Not Found"} do
     reload()
-    eq(#asked, 1 + i, "recarregar consulta de novo")
+    eq(#asked, 1 + i, "reload checks again")
     before = blits()
     answer(bad)
-    eq(blits(), before, "resposta invalida nao redesenha: " .. bad)
-    hides("Atualizar", "resposta invalida")
+    eq(blits(), before, "invalid reply does not repaint: " .. bad)
+    hides("Atualizar", "invalid reply")
   end
   reload()
   before = blits()
   send({"http_failure", VURL, "sem rede"})
-  eq(blits(), before, "sem rede fica quieto")
+  eq(blits(), before, "no network stays quiet")
 
-  -- sai da inicial antes da resposta
+  -- leaves home before the reply
   reload()
   typed("mal.test")
-  shows("CLIQUE", "pagina externa")
+  shows("CLIQUE", "external page")
   before = blits()
   answer("return " .. NEW)
-  eq(blits(), before, "fora da inicial nao redesenha")
+  eq(blits(), before, "outside home does not repaint")
 
-  -- pagina externa nao dispara a atualizacao
+  -- external page does not trigger the update
   local x, y = find(PC, "CLIQUE")
   send({"mouse_click", 1, x, y})
-  eq(returned, nil, "link interno em pagina externa")
-  hides("Atualizar", "continua fora da inicial")
+  eq(returned, nil, "internal link on external page")
+  hides("Atualizar", "still outside home")
 
-  -- volta para a inicial: o botao aparece, mesmo com a pagina guardada
+  -- back to home: the button shows, even with the page kept
   send(back) send(back)
-  shows("Atualizar para a vers\227o " .. NEW, "botao")
+  shows("Atualizar para a vers\227o " .. NEW, "button")
   send({"key", "end"})
-  eq(find(MON, "vers\227o " .. VERSION) ~= nil, true, "versao atual no rodape")
+  eq(find(MON, "vers\227o " .. VERSION) ~= nil, true, "current version in the footer")
   send({"key", "home"})
-  eq(select(2, find(MON, "Atualizar")) <= 4, true, "botao no topo")
+  eq(select(2, find(MON, "Atualizar")) <= 4, true, "button at the top")
 
-  -- voltando da externa: antes de a inicial ser desenhada, o link falso ainda nao vale
+  -- going back from external: before home is drawn, the fake link is not valid yet
   typed("mal.test")
   x, y = find(PC, "CLIQUE")
   send(back, {"mouse_click", 1, x, y})
-  eq(returned, nil, "link falso durante a volta")
+  eq(returned, nil, "fake link during the return")
 
   send(back) send(back)
   answer("return " .. VERSION)
-  hides("Atualizar", "publicada voltou a ser a atual")
+  hides("Atualizar", "published version is current again")
   reload()
   answer("return " .. NEW)
-  shows("Atualizar para a vers\227o " .. NEW, "botao de novo")
+  shows("Atualizar para a vers\227o " .. NEW, "button again")
   shot(PC, "update_pc") shot(MON, "update_mon")
   x, y = find(MON, "Atualizar")
   send({"monitor_touch", "right", x, y})
-  eq("o navegador nao saiu", nil, "toque no botao")
+  eq("the browser did not quit", nil, "touch on the button")
 end)
 local over
 function IDLE()
@@ -118,13 +118,13 @@ end
 returned = nil
 local web = assert(loadfile("/nexus/web.lua"))
 returned = web()
-eq(returned, "update", "sinal para o nexus.lua")
+eq(returned, "update", "signal for nexus.lua")
 
--- ===== nexus.lua: atualiza e reabre =====
+-- ===== nexus.lua: updates and reopens =====
 local function launcher(installer, results)
   local runs, log, env = {}, {}, {}
   env.pcall, env.error, env.tostring, env.table, env.assert = pcall, error, tostring, table, assert
-  -- o instalador roda no ambiente do programa, como no jogo
+  -- the installer runs in the program's environment, as in the game
   env.load = function(s, name) local f, e = load(s, name) if f then setfenv(f, env) end return f, e end
   env.print = function(s) log[#log + 1] = tostring(s) end
   env.printError = env.print
@@ -133,7 +133,7 @@ local function launcher(installer, results)
   env.shell = {getRunningProgram = function() return "nexus.lua" end}
   env.fs = {combine = function(a, b) return a == "" and b or a .. "/" .. b end, getDir = function() return "" end}
   env.http = {get = function(o)
-    eq(o, "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/install.lua", "endereco do instalador")
+    eq(o, "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/install.lua", "installer address")
     if not installer then return nil, "sem rede" end
     return {readAll = function() return installer end, close = function() end}
   end}
@@ -142,7 +142,7 @@ local function launcher(installer, results)
   env.loadfile = function(p)
     if p == "/nexus/i18n.lua" then return lf("src/nexus/i18n.lua") end
     if p == "/nexus/lang/en.lua" then return lf("src/nexus/lang/en.lua") end
-    eq(p, "/nexus/web.lua", "abre o navegador")
+    eq(p, "/nexus/web.lua", "opens the browser")
     return function(...)
       runs[#runs + 1] = select("#", ...)
       local r = results[#runs]
@@ -151,23 +151,23 @@ local function launcher(installer, results)
     end
   end
   env._ENV = env
-  local chunk = assert(loadfile("src/nexus.lua")) -- o loadfile do simulador ignora o ambiente
+  local chunk = assert(loadfile("src/nexus.lua")) -- the simulator's loadfile ignores the environment
   setfenv(chunk, env)
-  chunk("neotrip.ai")
+  chunk("shop.test")
   return runs, table.concat(log, "\n")
 end
 local runs, text = launcher('print("Baixando 1/1") log[#log+1] = "instalou"', {"update"})
-eq(#runs, 2, "reabre depois de atualizar") eq(runs[1], 1, "com o endereco pedido") eq(runs[2], 0, "reabre na inicial")
-eq(text:find("instalou") ~= nil, true, "rodou o instalador") eq(text:find("Baixando") ~= nil, true, "mostra o progresso")
+eq(#runs, 2, "reopens after updating") eq(runs[1], 1, "with the requested address") eq(runs[2], 0, "reopens on home")
+eq(text:find("instalou") ~= nil, true, "ran the installer") eq(text:find("Baixando") ~= nil, true, "shows progress")
 runs, text = launcher('error("Falta espaco", 0)', {"update"})
-eq(#runs, 2, "reabre depois de falhar") eq(text:find("Falta espaco") ~= nil, true, "mostra o erro")
+eq(#runs, 2, "reopens after failing") eq(text:find("Falta espaco") ~= nil, true, "shows the error")
 runs, text = launcher(nil, {"update"})
-eq(#runs, 2, "reabre sem rede") eq(text:find("sem rede") ~= nil, true, "mostra o erro de rede")
+eq(#runs, 2, "reopens without network") eq(text:find("sem rede") ~= nil, true, "shows the network error")
 runs, text = launcher("isto nao e lua", {"update"})
-eq(#runs, 2, "reabre com instalador quebrado")
+eq(#runs, 2, "reopens with broken installer")
 runs = launcher('error("Terminated", 0)', {"update"})
-eq(#runs, 1, "Ctrl+T durante a atualizacao sai")
+eq(#runs, 1, "Ctrl+T during the update quits")
 runs = launcher(nil, {})
-eq(#runs, 1, "saida normal nao reabre")
+eq(#runs, 1, "normal exit does not reopen")
 
-print(fails == 0 and "UPDATE OK" or fails .. " falhas")
+print(fails == 0 and "UPDATE OK" or fails .. " failures")

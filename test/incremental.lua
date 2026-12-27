@@ -1,11 +1,11 @@
--- redesenho incremental = remontagem do zero, celula a celula e cor a cor, depois de mutacoes sorteadas
--- uso: incremental.lua [casos] [primeira semente]   (CSS=nome roda so uma folha)
+-- incremental repaint = rebuild from scratch, cell by cell and colour by colour, after random mutations
+-- usage: incremental.lua [cases] [first seed]   (CSS=name runs only one sheet)
 dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
 local CASES, FIRST = tonumber(arg and arg[1]) or 120, tonumber(arg and arg[2]) or 1
 
--- gerador proprio: a mesma semente vale em qualquer maquina
+-- own generator: the same seed gives the same result on any machine
 local seed = 1
 local function rnd(n) seed = (seed * 16807) % 2147483647 return seed % n + 1 end
 local function pick(t) return t[rnd(#t)] end
@@ -128,7 +128,7 @@ for case = FIRST, FIRST + CASES - 1 do
   local body
   local function find(n) for _, c in ipairs(n.children) do if c.tag == "body" then return c elseif c.tag then local r = find(c) if r then return r end end end end
   body = find(p.root)
-  -- as classes todas existem desde o comeco em metade dos casos: a folha nao e relida
+  -- all classes exist from the start in half of the cases: the sheet is not re-read
   if rnd(2) == 1 then add(body, element("div", {class = table.concat(CLASSES, " "), style = "display:none", ["data-x"] = "1"})) end
   for _ = 1, 3 + rnd(5) do add(body, gen(1)) end
   local cols, lines = pick{30, 51}, pick{8, 40}
@@ -168,7 +168,7 @@ for case = FIRST, FIRST + CASES - 1 do
     for i = 1, math.max(#want, #got) do if got[i] ~= want[i] and not bad then bad = "linha " .. i .. ":\n " .. tostring(got[i]):gsub("[\128-\255]", "#") .. "\n " .. tostring(want[i]):gsub("[\128-\255]", "#") end end
     if bad then
       fails = fails + 1
-      print(("FALHOU semente %d passo %d folha %s %dx%d: %s"):format(case, step, name, cols, lines, bad))
+      print(("FAILED seed %d step %d sheet %s %dx%d: %s"):format(case, step, name, cols, lines, bad))
       if os.getenv("SHOW") then show(got, pg.h) print("-- certo") show(want, full.h) print(E.D.serialize and "" or "") end
       break
     end
@@ -177,7 +177,7 @@ for case = FIRST, FIRST + CASES - 1 do
 end
 assert(fails == 0, fails .. " casos diferentes")
 
--- reaproveitamento: mudar um texto numa lista grande refaz so o caminho ate ele e so as linhas dele
+-- reuse: changing a text in a big list redoes only the path to it and only its lines
 do
   local html = {"<style>li{display:flex;justify-content:space-between}</style><body><p id=n>0</p><ul>"}
   for i = 1, 200 do html[#html + 1] = "<li><span>linha " .. i .. "</span><b>ok</b></li>" end
@@ -189,7 +189,7 @@ do
   local function boxes(f, out) out[f.b] = true for _, k in ipairs(f.kids) do boxes(k.f, out) end return out end
   local before = boxes(pg.fr, {})
   local function find(n, id) for _, c in ipairs(n.children) do if c.tag then if c.attrs.id == id then return c end local r = find(c, id) if r then return r end end end end
-  -- o primeiro redesenho e inteiro e passa a gravar o que aproveitar
+  -- the first repaint is full and starts recording what to reuse
   E.rescan(p)
   pg = E.render(p, o)
   pg.strip = E.strip(pg, 1, 25, function() end)
@@ -205,7 +205,7 @@ do
   local seen for y = 1, 3 do seen = seen or st.text[y]:match("^%s*1%s*$") end
   assert(seen, st.text[1] .. st.text[2])
 end
--- arvore de sombra: o redesenho continua com as folhas dela
+-- shadow tree: the repaint keeps going with its own sheets
 do
   local p = E.parse{html = "<body><div><template shadowrootmode=open><style>p{color:#f00}</style><p>sombra</p></template></div><p>fora</p></body>", entities = ent, load = function() return {} end}
   local o = {cols = 30, rows = 8}
@@ -213,7 +213,7 @@ do
   local first = table.concat(draw(), "\n")
   for k = 1, 3 do assert(table.concat(draw(), "\n") == first, "sombra no redesenho " .. k) end
 end
--- palavra cortada numa largura estreita volta inteira quando a mesma caixa ganha espaco
+-- a word cut at a narrow width comes back whole when the same box gets room
 do
   local p = E.parse{html = "<body style=margin:0><div style=display:flex><div style='flex:1;min-width:0;overflow:hidden'>abcdefghijklmnop</div><div style=flex-shrink:0>xxxxxxxxxxxxx</div></div></body>", entities = ent, load = function() return {} end}
   local o = {cols = 20, rows = 8}
@@ -223,4 +223,4 @@ do
   last(p.root).children[1].text = "y"
   assert(draw():find("abcdefghijklmnop", 1, true), "a palavra perdeu o comeco")
 end
-print("INCREMENTAL OK", total .. " telas")
+print("INCREMENTAL OK", total .. " screens")

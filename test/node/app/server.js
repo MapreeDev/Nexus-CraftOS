@@ -1,4 +1,4 @@
-// servidor no estilo Express, em JS puro
+// Express-style server, in plain JS
 const http = require('http')
 
 function express() {

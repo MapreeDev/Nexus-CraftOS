@@ -1,9 +1,9 @@
--- src/nexus/doom.lua de verdade contra um relay por HTTP (relay/test.sh, com o Doom falso).
+-- the real src/nexus/doom.lua against an HTTP relay (relay/test.sh, with the fake Doom).
 --   luajit test/doom_e2e.lua http://127.0.0.1:porta
--- Com um jogo de verdade, grava o que o monitor mostraria em test/out/doom_*.png:
+-- With a real game, it saves what the monitor would show in test/out/doom_*.png:
 --   luajit test/doom_e2e.lua http://127.0.0.1:porta fotos
 local base, photos = ...
-assert(base, "uso: luajit test/doom_e2e.lua http://127.0.0.1:porta [fotos]")
+assert(base, "usage: luajit test/doom_e2e.lua http://127.0.0.1:porta [fotos]")
 dofile("test/sim.lua")
 local ffi = require("ffi")
 ffi.cdef("int usleep(unsigned int); struct tv { long s; long us; }; int gettimeofday(struct tv *, void *);")
@@ -26,7 +26,7 @@ package.preload["cc.audio.dfpwm"] = function()
   return {make_decoder = function() return function(s) local t = {} for i = 1, #s * 8 do t[i] = 0 end return t end end}
 end
 
--- http.request assincrono de verdade: um curl em segundo plano por pedido
+-- real asynchronous http.request: one background curl per request
 local flying, timers, ids = {}, {}, 0
 http.request = function(o)
   local tmp = os.tmpname()
@@ -47,7 +47,7 @@ local frames, started, steps, due = 0, now(), {}, nil
 local function step(after, fn) steps[#steps + 1] = {after = after, fn = fn} end
 os.pullEvent = function()
   while true do
-    assert(now() - started < 50, "demorou demais")
+    assert(now() - started < 50, "took too long")
     local st = steps[1]
     if st and frames > 0 then
       due = due or now() + st.after
@@ -90,15 +90,15 @@ if photos then
   photo("titulo", 1.5)
   hold("backspace", 0.15, 0.3)
   photo("menu", 0.8)
-  hold("enter", 0.15) hold("enter", 0.15, 0.4) hold("enter", 0.15, 0.4) -- novo jogo, episodio, dificuldade
+  hold("enter", 0.15) hold("enter", 0.15, 0.4) hold("enter", 0.15, 0.4) -- new game, episode, difficulty
   photo("e1m1", 2.5)
-  -- atraso da tecla no jogo de verdade: virar parado, do key ao primeiro quadro diferente
+  -- key delay in the real game: turning while standing still, from key to the first different frame
   for _ = 1, 5 do
     local before, at
     local function view() local r = {} for y = 1, 40 do r[y] = MON.rows[y][1] .. MON.rows[y][3] end return table.concat(r) end
     local function wait()
       if view() == before then table.insert(steps, 1, {after = 0.001, fn = wait})
-      else say(("atraso da tecla: %.0f ms\n"):format((now() - at) * 1000)) end
+      else say(("key delay: %.0f ms\n"):format((now() - at) * 1000)) end
     end
     step(0.4, function() before, at = view(), now() return "key", "left", false end)
     step(0, wait)
@@ -112,40 +112,40 @@ if photos then
   photo("menu_no_jogo", 0.6)
   local first, at
   step(0, function() first, at = frames, now() end)
-  step(3, function() say(("quadros por segundo no menu: %.1f\n"):format((frames - first) / (now() - at))) end)
+  step(3, function() say(("frames per second in the menu: %.1f\n"):format((frames - first) / (now() - at))) end)
   hold("backspace", 0.15, 0.1)
   hold("right", 3, 0.3)
   step(0, function() first, at = frames, now() end)
   step(0.0, key("left"))
-  step(3, function() say(("quadros por segundo girando: %.1f\n"):format((frames - first) / (now() - at))) return "key_up", "left" end)
+  step(3, function() say(("frames per second turning: %.1f\n"):format((frames - first) / (now() - at))) return "key_up", "left" end)
 else
-  -- o Doom falso: a esquerda e vermelha e fica verde com uma tecla apertada
+  -- the fake Doom: the left is red and turns green while a key is held
   local function left() local c = MON.rows[20][3]:sub(31, 31) return MON.pal[tonumber(c, 16) + 1] end
   local function green(c) return math.floor(c / 256) % 256 > math.floor(c / 65536) end
   local at
-  step(0.3, function() assert(not green(left()), "comecou verde") at = now() return "key", "w", false end)
+  step(0.3, function() assert(not green(left()), "started green") at = now() return "key", "w", false end)
   local function wait()
     if green(left()) then
       local ms = (now() - at) * 1000
-      say(("atraso da tecla: %.0f ms\n"):format(ms))
-      assert(ms < 150, "atraso")
+      say(("key delay: %.0f ms\n"):format(ms))
+      assert(ms < 150, "delay")
     else
       table.insert(steps, 1, {after = 0.001, fn = wait})
     end
   end
   step(0, wait)
   step(0.2, up("w"))
-  step(0.1, function() assert(PC.rows[19][1]:find("Health 75%  Armor 20%", 1, true), "placar em texto: " .. PC.rows[19][1]) end)
-  step(0.1, key("leftCtrl")) -- o Doom falso toca um som
+  step(0.1, function() assert(PC.rows[19][1]:find("Health 75%  Armor 20%", 1, true), "scoreboard as text: " .. PC.rows[19][1]) end)
+  step(0.1, key("leftCtrl")) -- the fake Doom plays a sound
   step(0.3, up("leftCtrl"))
 end
 step(0.3, function() return "key", "q", false end)
 
 local why = assert(loadfile("src/nexus/doom.lua"))().run()
 assert(not why, why)
-assert(#steps == 0 and frames > 3, "nao chegou ao fim: " .. #steps .. " passos, " .. frames .. " quadros")
-ffi.C.usleep(200000) -- o pedido de fechar
+assert(#steps == 0 and frames > 3, "did not reach the end: " .. #steps .. " passos, " .. frames .. " quadros")
+ffi.C.usleep(200000) -- the close request
 for _, r in ipairs(flying) do for _, e in ipairs{"", ".out", ".code", ".tmp"} do os.remove(r.tmp .. e) end end
-assert(heard > 2000, "sem som: " .. heard)
-say(("som tocado: %.1f s\n"):format(heard / 48000))
+assert(heard > 2000, "no sound: " .. heard)
+say(("sound played: %.1f s\n"):format(heard / 48000))
 say("OK\n")

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Teste de fumaca do servidor da placa, de fora (so a biblioteca padrao).
+"""Smoke test for the card server, from outside (standard library only).
 
     NEXUS_GPU_TOKEN=segredo python3 smoke.py http://maquina:8793 [quadros]
 
-Abre uma sessao, desenha um triangulo vermelho sobre azul (e, se pedir quadros > 1, repete para medir) e
-confere os pontos do quadro que voltou. Sai com 0 se tudo certo.
+Opens a session, draws a red triangle over blue (and, if frames > 1, repeats to measure) and
+checks the dots of the frame that came back. Exits with 0 if all is well.
 """
 import os
 import struct
@@ -19,7 +19,7 @@ class Ref(int):
 
 
 def wire(v):
-    """os valores de Wire.java"""
+    """the values of Wire.java"""
     if v is None:
         return b"n"
     if isinstance(v, bool):
@@ -46,17 +46,17 @@ def post(path, body=b""):
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.read()
     except urllib.error.HTTPError as e:
-        sys.exit("FALHOU: %s -> %d %s" % (path.split("?")[0], e.code, e.read().decode("utf-8", "replace")))
+        sys.exit("FAILED: %s -> %d %s" % (path.split("?")[0], e.code, e.read().decode("utf-8", "replace")))
 
 
 def check(ok, what):
     if not ok:
-        sys.exit("FALHOU: " + what)
+        sys.exit("FAILED: " + what)
 
 
 def dots(frame, w, h):
-    """a cor do ponto de cima a esquerda de cada letra"""
-    check(frame[0] == 1, "o primeiro quadro traz a paleta")
+    """the color of the top-left dot of each letter"""
+    check(frame[0] == 1, "the first frame carries the palette")
     pal, rows, at = frame[1:49], frame[49], 50
     out = [[None] * w for _ in range(h)]
     for _ in range(rows):
@@ -83,15 +83,15 @@ def batch(key, query, commands):
     raw = post("/gpu/b?k=" + key + "&c=1" + query, wire(commands))
     n = struct.unpack_from("<I", raw)[0]
     head, frame = raw[4:4 + n], raw[4 + n:]
-    # cabecalho: {errors, reads}; sem erros, a lista de erros vem vazia
-    check(b"errors" + b"a\0\0\0\0" in head, "erros da placa: " + head.decode("utf-8", "replace"))
+    # header: {errors, reads}; with no errors, the error list is empty
+    check(b"errors" + b"a\0\0\0\0" in head, "card errors: " + head.decode("utf-8", "replace"))
     return frame
 
 
 BASE = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://127.0.0.1:8793"
 frames = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 key, name = post("/gpu/open").decode().split(" ", 1)
-print("placa:", name)
+print("card:", name)
 draw = ["submit", [[["rp", {"colorAttachments": [{"view": Ref(4), "loadOp": "clear", "storeOp": "store",
                                                    "clearValue": [0, 0, 1, 1]}]},
                     [["pipeline", Ref(3)], ["draw", 3]]]]]]
@@ -105,14 +105,14 @@ frame = batch(key, "&s=20x10&f=1", [
     draw])
 d = dots(frame, 20, 10)
 middle, corner = d[6][10], d[0][0]
-check(middle[0] > 200 and middle[2] < 60, "o meio devia ser vermelho: %s" % (middle,))
-check(corner[2] > 200 and corner[0] < 60, "o canto devia ser azul: %s" % (corner,))
-print("quadro certo em %.0f ms (meio %s, canto %s)" % ((time.time() - start) * 1000, middle, corner))
+check(middle[0] > 200 and middle[2] < 60, "the middle should be red: %s" % (middle,))
+check(corner[2] > 200 and corner[0] < 60, "the corner should be blue: %s" % (corner,))
+print("correct frame in %.0f ms (middle %s, corner %s)" % ((time.time() - start) * 1000, middle, corner))
 if frames > 1:
     start = time.time()
     for _ in range(frames):
         batch(key, "&s=104x52&f=1", [draw])
-    print("%d quadros: %.1f ms cada" % (frames, (time.time() - start) / frames * 1000))
+    print("%d frames: %.1f ms each" % (frames, (time.time() - start) / frames * 1000))
 if os.environ.get("SMOKE_HOLD"):
     time.sleep(float(os.environ["SMOKE_HOLD"]))
 post("/gpu/close?k=" + key)

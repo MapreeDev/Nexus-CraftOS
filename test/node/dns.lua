@@ -1,4 +1,4 @@
--- o modulo dns, require('craftos').dns e server.listen({port, name}) no nosso Node, com o mod e sem ele
+-- the dns module, require('craftos').dns and server.listen({port, name}) in our Node, with and without the mod
 package.path = "./?.lua;" .. package.path
 local S = require("test/node/sim")
 
@@ -45,7 +45,7 @@ main()
 local CLOSED = [[
 const http = require('http')
 const s = http.createServer()
-s.listen({ port: 80, name: 'breve' }, () => console.log('nao devia'))
+s.listen({ port: 80, name: 'breve' }, () => console.log('should not'))
 s.close()
 ]]
 
@@ -61,12 +61,12 @@ end
 local function run(W, ms) local t = W.now + ms W.run(ms) W.now = math.max(W.now, t) end
 
 for _, mod in ipairs{true, false} do
-  local how = mod and "com o mod: " or "sem o mod: "
+  local how = mod and "with mod: " or "without mod: "
   local W, computer, reg = world(mod)
   local server, client = computer(4, {["/s.js"] = SERVER}), computer(7, {["/c.js"] = CLIENT, ["/b.js"] = CLOSED, ["/s.js"] = SERVER})
   server.node("/s.js")
   run(W, 1500)
-  S.has(server.text(), "no ar", how .. "listen com nome: " .. server.text())
+  S.has(server.text(), "no ar", how .. "listen with name: " .. server.text())
   client.node("/c.js")
   run(W, 12000)
   local out = client.text()
@@ -76,34 +76,34 @@ for _, mod in ipairs{true, false} do
     "http ola zap.local", "ws eco oi"} do
     S.has(out, line .. "\n", how .. line)
   end
-  S.eq(client.alive(), false, how .. "o cliente termina")
+  S.eq(client.alive(), false, how .. "the client ends")
   if mod then
-    S.eq(reg.meu.id, 7, "posse fica depois que o programa sai")
-    S.eq(reg.meu.up, false, "mas fora do ar")
+    S.eq(reg.meu.id, 7, "ownership stays after the program exits")
+    S.eq(reg.meu.up, false, "but offline")
   end
 
-  -- o nome de outro: o servidor nao fica ouvindo e avisa
+  -- another's name: the server does not keep listening and warns
   local second = computer(9, {["/s.js"] = SERVER})
   second.node("/s.js")
   run(W, 1500)
-  S.has(second.text(), "erro EEXIST ouvindo false", how .. "nome ocupado: " .. second.text())
-  S.eq(second.text():find("no ar", 1, true), nil, how .. "nao anuncia")
+  S.has(second.text(), "erro EEXIST ouvindo false", how .. "name taken: " .. second.text())
+  S.eq(second.text():find("no ar", 1, true), nil, how .. "does not announce")
 
-  -- fechar antes de o registro responder nao deixa o nome no ar
+  -- closing before the registration answers does not leave the name online
   client.node("/b.js")
   run(W, 3000)
-  S.eq(client.text():find("nao devia", 1, true), nil, how .. "fechado antes")
-  if mod then S.eq(reg.breve.up, false, "fechado antes: fora do ar") end
+  S.eq(client.text():find("should not", 1, true), nil, how .. "closed before")
+  if mod then S.eq(reg.breve.up, false, "closed before: offline") end
 
   run(W, 30000)
   S.has(server.text(), "fechou", how .. "fechou")
   if mod then
-    S.eq(reg.zap.id, 4, "posse depois de fechar")
-    S.eq(reg.zap.up, false, "server.close: fora do ar")
+    S.eq(reg.zap.id, 4, "ownership after closing")
+    S.eq(reg.zap.up, false, "server.close: offline")
   end
 end
 
--- sem o mod, a disputa aparece no terminal de quem consulta
+-- without the mod, the dispute shows in the terminal of the querier
 do
   local W, computer = world(false)
   local function fake(id)
@@ -121,6 +121,6 @@ do
   run(W, 100)
   c.node("-e", "require('dns').lookup('zap.local', () => {})")
   run(W, 3000)
-  S.has(c.text(), "zap.local em disputa", "aviso no node")
+  S.has(c.text(), "zap.local em disputa", "node warning")
 end
 S.done("NODE DNS")

@@ -11,7 +11,7 @@ import java.util.concurrent.*;
 
 import static dev.mapree.nexusrelay.RelayTest.*;
 
-/** O video do disco do computador: chega em pedacos, com teto, e toca como qualquer outro. */
+/** Video on the computer's disk: it arrives in pieces, with a cap, and plays like any other. */
 final class UploadTest {
     static void all(Path fix, Path jar) throws Exception {
         var clip = Files.readAllBytes(fix.resolve("clip.mp4"));
@@ -25,13 +25,13 @@ final class UploadTest {
         return relay.handle(target);
     }
 
-    /** envia em pedacos de tamanho size e devolve o id */
+    /** sends in pieces of size bytes and returns the id */
     static String send(Relay relay, byte[] data, int size) {
         var open = ask(relay, "/up?size=" + data.length);
         check(open.status() == 200 && text(open).matches("[0-9a-f]{12}"), "/up: " + text(open));
         for (int at = 0; at < data.length; at += size) {
             var r = relay.handle("/up/" + text(open) + "?at=" + at, Arrays.copyOfRange(data, at, Math.min(data.length, at + size)));
-            check(r.status() == 200, "pedaco " + at + ": " + text(r));
+            check(r.status() == 200, "piece " + at + ": " + text(r));
         }
         return text(open);
     }
@@ -40,12 +40,12 @@ final class UploadTest {
         var r = ask(relay, open);
         check(r.status() == 200, open + ": " + text(r));
         var head = text(r).split("[ \n]");
-        check(head[1].equals("2"), "duracao " + head[1]);
+        check(head[1].equals("2"), "duration " + head[1]);
         int frames = 0;
         for (int k = 0; ; k++) {
             var c = ask(relay, "/c/" + head[0] + "/" + k);
             if (c.status() == 410) break;
-            check(c.status() == 200, "pedaco " + k + ": " + text(c));
+            check(c.status() == 200, "piece " + k + ": " + text(c));
             frames += Integer.parseInt(new String(c.body(), 0, 8, StandardCharsets.UTF_8).split(" ")[0]);
         }
         ask(relay, "/close/" + head[0]);
@@ -55,8 +55,8 @@ final class UploadTest {
     static void plays(byte[] clip) {
         var relay = new Relay(WebTest.net());
         var id = send(relay, clip, 1000);
-        check(Math.abs(frames(relay, "/open?f=" + id + "&s=32x10") - 40) <= 2, "quadros do envio");
-        check(Math.abs(frames(relay, "/open?f=" + id + "&s=32x10&t=1") - 20) <= 2, "avancar sem enviar de novo");
+        check(Math.abs(frames(relay, "/open?f=" + id + "&s=32x10") - 40) <= 2, "frames of the upload");
+        check(Math.abs(frames(relay, "/open?f=" + id + "&s=32x10&t=1") - 20) <= 2, "advance without sending again");
     }
 
     static void limits(byte[] clip) {
@@ -66,38 +66,38 @@ final class UploadTest {
         }
         var id = text(ask(relay, "/up?size=10"));
         var five = new byte[5];
-        check(ask(relay, "/open?f=" + id + "&s=32x10").status() == 409, "abriu pela metade");
-        check(relay.handle("/up/" + id + "?at=1", five).status() == 400, "fora de ordem");
-        check(relay.handle("/up/" + id + "?at=0", new byte[11]).status() == 400, "maior que o declarado");
-        check(relay.handle("/up/" + id + "?at=0", five).status() == 200, "primeiro");
-        check(relay.handle("/up/" + id + "?at=0", five).status() == 200, "repetido (a resposta se perdeu)");
-        check(relay.handle("/up/" + id + "?at=5", null).status() == 400, "sem corpo");
+        check(ask(relay, "/open?f=" + id + "&s=32x10").status() == 409, "opened half-sent");
+        check(relay.handle("/up/" + id + "?at=1", five).status() == 400, "out of order");
+        check(relay.handle("/up/" + id + "?at=0", new byte[11]).status() == 400, "larger than declared");
+        check(relay.handle("/up/" + id + "?at=0", five).status() == 200, "first");
+        check(relay.handle("/up/" + id + "?at=0", five).status() == 200, "repeated (the reply was lost)");
+        check(relay.handle("/up/" + id + "?at=5", null).status() == 400, "no body");
         check(relay.handle("/up/" + id + "?at=x", five).status() == 400, "at");
-        check(relay.handle("/up/000000000000?at=0", five).status() == 404, "envio que nao existe");
-        check(ask(relay, "/open?f=000000000000&s=32x10").status() == 404, "abrir o que nao existe");
-        check(ask(relay, "/open?f=../../etc&s=32x10").status() == 400, "id com caminho");
+        check(relay.handle("/up/000000000000?at=0", five).status() == 404, "upload that does not exist");
+        check(ask(relay, "/open?f=000000000000&s=32x10").status() == 404, "open what does not exist");
+        check(ask(relay, "/open?f=../../etc&s=32x10").status() == 400, "id with a path");
         var big = text(ask(relay, "/up?size=200000"));
-        check(relay.handle("/up/" + big + "?at=0", new byte[131073]).status() == 400, "pedaco grande demais");
+        check(relay.handle("/up/" + big + "?at=0", new byte[131073]).status() == 400, "piece too big");
 
-        // so e video o que o FFmpeg reconhece como arquivo: nada de lista que aponte para fora, nem pagina
+        // only what FFmpeg recognizes as a file counts as video: no list pointing outside, no page
         for (var text : new String[] {"#EXTM3U\n#EXTINF:2,\nfile:///etc/passwd\n#EXT-X-ENDLIST\n",
                 "ffconcat version 1.0\nfile '/etc/passwd'\n", "<!doctype html>"}) {
             var r = ask(relay, "/open?f=" + send(relay, text.getBytes(), 1000) + "&s=32x10");
-            check(r.status() == 502, "abriu " + text + ": " + text(r));
+            check(r.status() == 502, "opened " + text + ": " + text(r));
         }
 
-        // 16 MiB ao todo e 4 envios: o mais antigo sai para o novo entrar
+        // 16 MiB in all and 4 uploads: the oldest leaves for the new one to come in
         var old = new Relay(WebTest.net());
         var first = text(ask(old, "/up?size=8388608"));
         var second = text(ask(old, "/up?size=8388608"));
         ask(old, "/up?size=10");
-        check(old.handle("/up/" + first + "?at=0", five).status() == 404, "passou de 16 MiB");
-        check(old.handle("/up/" + second + "?at=0", five).status() == 200, "tirou mais do que precisava");
+        check(old.handle("/up/" + first + "?at=0", five).status() == 404, "went over 16 MiB");
+        check(old.handle("/up/" + second + "?at=0", five).status() == 200, "removed more than needed");
         for (int i = 0; i < 4; i++) ask(old, "/up?size=10");
-        check(old.handle("/up/" + second + "?at=5", five).status() == 404, "mais de 4 envios");
+        check(old.handle("/up/" + second + "?at=5", five).status() == 404, "more than 4 uploads");
     }
 
-    /** o global do mod: o pedaco vai como segundo argumento, pelo cano ate o processo de conversao */
+    /** the mod's global: the piece goes as the second argument, through the pipe to the conversion process */
     static void mod(Path jar, byte[] clip) throws Exception {
         var events = new LinkedBlockingQueue<Object[]>();
         try (var child = new Child(jar, Files.createTempDirectory("uptest"), 60_000)) {
@@ -107,17 +107,17 @@ final class UploadTest {
             for (int at = 0; at < clip.length; at += 65536) {
                 api.send("/up/" + id + "?at=" + at, ByteBuffer.wrap(clip, at, Math.min(65536, clip.length - at)).slice());
                 var e = events.poll(10, TimeUnit.SECONDS);
-                check(e[1].equals(200), "pedaco pelo cano " + at + ": " + e[1]);
+                check(e[1].equals(200), "piece through the pipe " + at + ": " + e[1]);
             }
             api.send("/open?f=" + id + "&s=32x10", null);
             var e = events.poll(30, TimeUnit.SECONDS);
-            check(e[1].equals(200), "abrir pelo cano: " + e[1]);
+            check(e[1].equals(200), "open through the pipe: " + e[1]);
             for (var bad : new Object[][] {{"/up/" + id + "?at=0", ByteBuffer.allocate(131073)}, {"sem barra", null}, {"/a b", null}}) {
                 try {
                     api.send((String) bad[0], (ByteBuffer) bad[1]);
                     check(false, "aceitou " + bad[0]);
                 } catch (dan200.computercraft.api.lua.LuaException expected) {
-                    // recusado antes de chegar ao processo
+                    // refused before reaching the process
                 }
             }
         }
@@ -132,12 +132,12 @@ final class UploadTest {
             var put = client.send(HttpRequest.newBuilder(URI.create(base + "/up/" + id + "?at=0"))
                     .POST(HttpRequest.BodyPublishers.ofByteArray(clip)).build(), HttpResponse.BodyHandlers.ofString());
             check(put.statusCode() == 200, "POST: " + put.statusCode() + " " + put.body());
-            try { // grande demais: recusado sem ler tudo (o servidor pode fechar antes de o cliente ler a resposta)
+            try { // too big: refused without reading it all (the server may close before the client reads the reply)
                 var huge = client.send(HttpRequest.newBuilder(URI.create(base + "/up/" + id + "?at=0"))
                         .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[1 << 20])).build(), HttpResponse.BodyHandlers.ofString());
-                check(huge.statusCode() == 400, "POST enorme: " + huge.statusCode());
+                check(huge.statusCode() == 400, "huge POST: " + huge.statusCode());
             } catch (java.io.IOException refused) {
-                // cortado no meio
+                // cut off in the middle
             }
         } finally {
             server.stop(0);

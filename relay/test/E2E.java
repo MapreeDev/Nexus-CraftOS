@@ -10,12 +10,12 @@ import java.util.concurrent.TimeUnit;
 
 import static dev.mapree.nexusrelay.RelayTest.check;
 
-/** O navegador (LuaJIT + simulador) tocando de um servidor local por um relay de verdade, em HTTP. */
+/** The browser (LuaJIT + simulator) playing from a local server through a real relay, over HTTP. */
 final class E2E {
     static void run(Path fix) throws Exception {
         var root = Path.of("..");
         if (!new File("/usr/bin/luajit").canExecute()) {
-            System.out.println("ponta a ponta: sem luajit, pulado");
+            System.out.println("end-to-end: no luajit, skipped");
             return;
         }
         try (var site = new WebTest.Site()) {
@@ -34,7 +34,7 @@ final class E2E {
                     var p = new ProcessBuilder(command).directory(root.toFile()).inheritIO().start();
                     boolean done = p.waitFor(40, TimeUnit.SECONDS);
                     if (!done) p.destroyForcibly();
-                    check(done && p.exitValue() == 0, "ponta a ponta " + page);
+                    check(done && p.exitValue() == 0, "end-to-end " + page);
                 }
             } finally {
                 server.stop(0);

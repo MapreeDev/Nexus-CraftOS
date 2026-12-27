@@ -1,4 +1,4 @@
--- o Lua gerado nao pode ter comando vazio (";" sozinho): o Lua 5.1 e o LuaJIT do Ubuntu recusam o script inteiro
+-- the generated Lua must not have an empty statement (a lone ";"): Lua 5.1 and Ubuntu's LuaJIT reject the whole script
 _ENV = _ENV or _G
 if not bit32 then local b = require("bit") bit32 = {} for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift"} do bit32[k] = function(...) return b[k](...) % 4294967296 end end end
 local real, bad, seen = load, nil, 0
@@ -19,8 +19,8 @@ for src, want in pairs{
   ["var a=[3], b=a\n;(b).pop(); a.length"] = 0,
 } do
   local ok, v = R.run(src, "t")
-  assert(ok and v == want, "falhou: " .. src .. " -> " .. tostring(v))
+  assert(ok and v == want, "failed: " .. src .. " -> " .. tostring(v))
 end
-assert(seen >= 5, "falhou: nada foi compilado")
-assert(not bad, "falhou: comando vazio: " .. tostring(bad))
+assert(seen >= 5, "failed: nothing was compiled")
+assert(not bad, "failed: empty statement: " .. tostring(bad))
 print("EMPTYSTAT OK")

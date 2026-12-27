@@ -1,5 +1,5 @@
--- login de ponta a ponta contra um servidor de verdade (test/login/server.py): formulario com CSRF,
--- sessao, "lembrar" que sobrevive a fechar o navegador, sair, SPA por fetch, CORS e dados dos sites
+-- end-to-end login against a real server (test/login/server.py): form with CSRF,
+-- session, "lembrar" that survives closing the browser, logout, SPA via fetch, CORS and site data
 _ENV = _ENV or _G
 if jit then jit.off() end
 local disk, open = {}, io.open
@@ -25,14 +25,14 @@ for _ = 1, 100 do
   if f then port = f:read("*a") f:close() break end
   os.execute("sleep 0.1")
 end
-assert(port, "falhou: o servidor nao subiu")
+assert(port, "failed: the server did not start")
 
--- o http do CC (test/login/client.py): https do navegador vai em http ao servidor local, cabecalhos repetidos juntos com virgula
+-- the CC http (test/login/client.py): https from the browser goes out as http to the local server, repeated headers joined with commas
 local function call(o, method)
   local req = {method, o.url, o.redirect ~= false and "1" or "0"}
   for k, v in pairs(o.headers or {}) do req[#req + 1] = k .. ": " .. v end
   local f = open(tmp .. "/req", "wb") f:write(table.concat(req, "\n"), "\n\n", o.body or "") f:close()
-  if os.execute("python3 -I test/login/client.py " .. port .. " " .. tmp .. "/req") ~= 0 then return nil, "sem resposta" end
+  if os.execute("python3 -I test/login/client.py " .. port .. " " .. tmp .. "/req") ~= 0 then return nil, "no response" end
   f = open(tmp .. "/req", "rb")
   local head, body = f:read("*a"):match("^(.-)\n\n(.*)$")
   f:close()
@@ -62,7 +62,7 @@ end
 local function find(word)
   for y = 1, PC.h do local x = PC.rows[y] and PC.rows[y][1]:find(word, 1, true) if x then return x, y end end
 end
-local function see(word) assert(find(word), "falhou: nao vi '" .. word .. "' em:\n" .. screen()) end
+local function see(word) assert(find(word), "failed: did not see '" .. word .. "' in:\n" .. screen()) end
 local function tap(word)
   see(word)
   local x, y = find(word)
@@ -72,7 +72,7 @@ local function typed(s) for c in s:gmatch(".") do Q[#Q + 1] = {"char", c} end en
 local function key(k) Q[#Q + 1] = {"key", k} Q[#Q + 1] = {"key_up", k} end
 local function visit(u) Q[#Q + 1] = {"mouse_click", 1, 10, 1} typed(u) key("enter") end
 
--- abre o navegador, roda os passos (cada um quando nada mais esta para acontecer) e fecha
+-- opens the browser, runs the steps (each one when nothing else is pending) and closes
 local function browse(start, steps)
   Q, PC.rows = {}, {}
   local n, idle = 0, 0
@@ -86,7 +86,7 @@ local function browse(start, steps)
     return table.remove(Q, 1) or {"nada"}
   end
   assert(loadfile("/nexus/web.lua"))(start)
-  assert(n > #steps, "falhou: parou no passo " .. n)
+  assert(n > #steps, "failed: stopped at step " .. n)
 end
 
 local ok, err = pcall(function()
@@ -95,35 +95,35 @@ local ok, err = pcall(function()
     function() tap("Entrar ") end,
     function() see("Ola ana (sessao)") end,
   })
-  local saved = assert(disk["/.nexus-dados"], "falhou: nada gravado")
-  assert(saved:find("lembrar", 1, true), "falhou: o 'lembrar' nao foi para o disco")
-  assert(not saved:find("s%-ana"), "falhou: cookie de sessao no disco")
-  -- fechou e abriu: so o "lembrar" sobrou
+  local saved = assert(disk["/.nexus-dados"], "failed: nothing saved")
+  assert(saved:find("lembrar", 1, true), "failed: 'lembrar' did not reach the disk")
+  assert(not saved:find("s%-ana"), "failed: session cookie on disk")
+  -- closed and reopened: only "lembrar" is left
   browse("https://loja.test/painel", {
     function() see("Ola ana (lembrado)") tap("Sair") end,
     function() see("Usuario") visit("loja.test/painel") end,
     function() see("Usuario") end,
   })
-  assert(not disk["/.nexus-dados"]:find("lembrar", 1, true), "falhou: sair nao apagou do disco")
+  assert(not disk["/.nexus-dados"]:find("lembrar", 1, true), "failed: logout did not erase from disk")
 
-  -- SPA: fetch com cookie, localStorage, XHR com FormData, CORS e WebSocket
+  -- SPA: fetch with cookie, localStorage, XHR with FormData, CORS and WebSocket
   browse("https://loja.test/spa", {
     function() see("spa fora") see("visto novo TypeError") tap("EntrarSPA") end,
     function() see("spa ana aninha") see("xhr multipart oculto") end,
   })
-  local ws = assert(sockets[1], "falhou: sem websocket")
-  assert(ws.headers.Origin == "https://loja.test", "falhou: Origin do websocket " .. tostring(ws.headers.Origin))
-  assert((ws.headers.Cookie or ""):find("xsrf=x7", 1, true), "falhou: cookie do websocket")
-  -- so o localStorage mudou: grava sem esperar o navegador fechar
+  local ws = assert(sockets[1], "failed: no websocket")
+  assert(ws.headers.Origin == "https://loja.test", "failed: websocket Origin " .. tostring(ws.headers.Origin))
+  assert((ws.headers.Cookie or ""):find("xsrf=x7", 1, true), "failed: websocket cookie")
+  -- only localStorage changed: it saves without waiting for the browser to close
   browse("https://loja.test/spa", {
     function() see("spa ana aninha") tap("spa ana") end,
-    function() assert(disk["/.nexus-dados"]:find("escuro", 1, true), "falhou: localStorage so na memoria") end,
+    function() assert(disk["/.nexus-dados"]:find("escuro", 1, true), "failed: localStorage only in memory") end,
   })
 
-  -- formularios: submit() e requestSubmit() do script, multipart e <base href>
+  -- forms: submit() and requestSubmit() from the script, multipart and <base href>
   browse("https://loja.test/jsform", {
     function() tap("Enviar") end,
-    function() see("recebi _csrf=abc extra=ok1") assert(not screen():find("botao"), "falhou: submit() nao leva botao") visit("loja.test/jsform") end,
+    function() see("recebi _csrf=abc extra=ok1") assert(not screen():find("botao"), "failed: submit() does not carry the button") visit("loja.test/jsform") end,
     function() tap("Pedir") end,
     function() see("recebi _csrf=abc extra=ok1") visit("loja.test/multi") end,
     function() tap("Mandar") end,
@@ -132,15 +132,15 @@ local ok, err = pcall(function()
     function() see("alvo certo") end,
   })
 
-  -- dados dos sites: lista, apaga um e esquece o login
+  -- site data: list, delete one and forget the login
   browse("https://loja.test/spa", {
     function() see("spa ana aninha") visit("local/dados") end,
-    function() see("Dados dos sites") see("api.test") local x, y = find("loja.test  Apagar") assert(x, "falhou: loja.test nao listado")
+    function() see("Dados dos sites") see("api.test") local x, y = find("loja.test  Apagar") assert(x, "failed: loja.test not listed")
       Q[#Q + 1] = {"mouse_click", 1, x + 12, y} Q[#Q + 1] = {"mouse_up", 1, x + 12, y} end,
-    function() see("api.test") assert(not screen():find("loja.test  Apagar", 1, true), "falhou: continua listado:\n" .. screen()) visit("loja.test/spa") end,
+    function() see("api.test") assert(not screen():find("loja.test  Apagar", 1, true), "failed: still listed:\n" .. screen()) visit("loja.test/spa") end,
     function() see("spa fora") end,
   })
-  assert(not disk["/.nexus-dados"]:find("aninha", 1, true), "falhou: apagar nao tirou do disco")
+  assert(not disk["/.nexus-dados"]:find("aninha", 1, true), "failed: delete did not remove from disk")
 end)
 call({url = "http://loja.test/quit"}, "GET")
 os.execute("rm -rf " .. tmp)

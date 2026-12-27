@@ -1,9 +1,9 @@
--- server.listen(porta, {public: true}) sobre um tunnel.lua falso que cumpre o contrato
+-- server.listen(port, {public: true}) over a fake tunnel.lua that honours the contract
 package.path = "./?.lua;" .. package.path
 local S = require("test/node/sim")
 local unpack = table.unpack or unpack
 
--- o tunel falso: entrega os pedidos que o teste puser na fila como eventos "tunel"
+-- the fake tunnel: delivers the requests the test queues as "tunel" events
 local function fake(log, why)
   return function(env)
     local M = {}
@@ -59,25 +59,25 @@ local C = run(APP, fake(log), {
   {method = "GET", path = "/ws", headers = {upgrade = "websocket", connection = "Upgrade"}, body = ""},
   {method = "GET", path = "/sair", headers = {}, body = ""},
 })
-S.eq(C.text(), "https://exemplo.trycloudflare.test\nfechado\n", "url publica e fechamento")
-S.eq(log.port, 3000, "rotulo da porta")
+S.eq(C.text(), "https://exemplo.trycloudflare.test\nfechado\n", "public url and close")
+S.eq(log.port, 3000, "port label")
 local ws, post
 for _, r in ipairs(log) do if r.status == 426 then ws = r elseif r.status == 201 then post = r end end
-S.has(ws and ws.body, "WebSocket", "websocket pelo tunel recusado com clareza")
-S.eq(post and post.body, "POST /a?b=1 ol\195\161 tunnel", "pedido e resposta")
-S.eq(post and post.headers["x-de"], "pc1", "cabecalho")
-S.eq(log.closed, true, "tunel fechado")
-S.eq(C.alive(), false, "close libera o programa")
+S.has(ws and ws.body, "WebSocket", "websocket through the tunnel refused clearly")
+S.eq(post and post.body, "POST /a?b=1 ol\195\161 tunnel", "request and reply")
+S.eq(post and post.headers["x-de"], "pc1", "header")
+S.eq(log.closed, true, "tunnel closed")
+S.eq(C.alive(), false, "close releases the program")
 
 local ERR = "require('http').createServer().on('error', e => console.log(e.code, e.message)).listen(3000, {public: true}, () => console.log('no ar'))"
 C = run(ERR, fake({}, "sem relay"))
-S.eq(C.text(), "ETUNNEL sem relay\n", "erro do tunel")
-S.eq(C.alive(), false, "erro libera a porta")
+S.eq(C.text(), "ETUNNEL sem relay\n", "tunnel error")
+S.eq(C.alive(), false, "error releases the port")
 C = run(ERR, nil)
-S.has(C.text(), "ETUNNEL", "sem tunnel.lua")
+S.has(C.text(), "ETUNNEL", "no tunnel.lua")
 
--- sem public: true o tunel nem e carregado
+-- without public: true the tunnel is not even loaded
 C = run("const s = require('http').createServer().listen(3000, () => { console.log(s.publicUrl); s.close() })",
-  function() error("nao era para abrir o tunel") end)
-S.eq(C.text(), "undefined\n", "padrao so na rede do jogo")
+  function() error("was not meant to open the tunnel") end)
+S.eq(C.text(), "undefined\n", "default only on the game network")
 S.done("PUBLIC")

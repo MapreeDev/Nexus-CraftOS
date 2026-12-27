@@ -1,4 +1,4 @@
--- Web Components: arvore de sombra desenhada, slots, estilo isolado e ciclo de vida
+-- Web Components: drawn shadow tree, slots, isolated style and lifecycle
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
@@ -48,7 +48,7 @@ local function find(s)
 end
 local function fg(s)
   local x, y = find(s)
-  if not x then return "sumiu" end
+  if not x then return "missing" end
   return ("%06x"):format(PC.pal[tonumber(PC.rows[y][2]:sub(x, x), 16) + 1] or 0)
 end
 local function near(s, r, g, b)
@@ -62,25 +62,25 @@ function IDLE()
   if step == 1 then
     print(screen())
     for _, w in ipairs{"sombra TITULO", "dentro", "resto", "fora", "titulo dois", "ana corpo", "reserva", "molde clonado",
-      "title:null>um ligado title:um>dois criado dsd=dentro fora=0"} do eq(find(w) ~= nil, true, "mostra " .. w) end
-    for _, w in ipairs{"semtitulo", "semresto", "modelo", "ninguem"} do eq(find(w), nil, "esconde " .. w) end
-    eq(near("dentro", 0, 0, 255), true, "estilo da sombra " .. fg("dentro"))
-    eq(near("fora", 255, 0, 255), true, "estilo da pagina fora " .. fg("fora"))
-    eq(near("sombra", 255, 0, 0), true, ":host herdado " .. fg("sombra"))
+      "title:null>um ligado title:um>dois criado dsd=dentro fora=0"} do eq(find(w) ~= nil, true, "shows " .. w) end
+    for _, w in ipairs{"semtitulo", "semresto", "modelo", "ninguem"} do eq(find(w), nil, "hides " .. w) end
+    eq(near("dentro", 0, 0, 255), true, "shadow style " .. fg("dentro"))
+    eq(near("fora", 255, 0, 255), true, "page style outside " .. fg("fora"))
+    eq(near("sombra", 255, 0, 0), true, ":host inherited " .. fg("sombra"))
     eq(near("TITULO", 0, 170, 0), true, "::slotted " .. fg("TITULO"))
     eq(near("titulo dois", 255, 0, 0), true, ":host(.on) " .. fg("titulo dois"))
-    eq(near("molde", 0, 170, 0), true, "estilo do template clonado " .. fg("molde"))
+    eq(near("molde", 0, 170, 0), true, "cloned template style " .. fg("molde"))
     local x, y = find("ok")
     if x then start = os.clock() return {"mouse_click", 1, x, y} end
   elseif step == 2 then
     print(screen())
-    eq(find("clicado") ~= nil, true, "clique dentro da sombra")
-    eq(find("alvo x-card") ~= nil, true, "alvo fora da sombra e o hospedeiro")
+    eq(find("clicado") ~= nil, true, "click inside the shadow")
+    eq(find("alvo x-card") ~= nil, true, "target outside the shadow is the host")
     return nil
   end
   return {"nada"}
 end
 assert(pcall(assert(loadfile("/nexus/web.lua")), "https://t.test/"))
 if NOTES and NOTES:find("error") then print(NOTES) end
-eq(step, 2, "passos")
+eq(step, 2, "steps")
 print(fails == 0 and "SOMBRA OK" or fails .. " falhas")

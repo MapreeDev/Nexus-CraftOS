@@ -1,6 +1,6 @@
--- TodoMVC de verdade no simulador: digitar, Enter, marcar e filtrar.
--- usa copias em test/cache/todomvc/<app>/ (fora do git); sem copia, o app e pulado.
---   curl -o test/cache/todomvc/<app>/<arquivo> https://todomvc.com/examples/<app>/dist/<arquivo>
+-- real TodoMVC in the simulator: type, Enter, mark and filter.
+-- uses copies in test/cache/todomvc/<app>/ (outside git); without a copy, the app is skipped.
+--   curl -o test/cache/todomvc/<app>/<file> https://todomvc.com/examples/<app>/dist/<file>
 _ENV = _ENV or _G
 if jit then jit.off() end
 local APPS = {"javascript-es5", "jquery", "react", "preact", "vue"}
@@ -13,10 +13,10 @@ if not app then
     if f then
       f:close() ran = ran + 1
       local r = os.execute((arg[-2] and arg[-2] ~= "" and arg[-2] or "luajit") .. " test/js/apps.lua " .. a)
-      if r ~= 0 and r ~= true then print("falhou: " .. a) os.exit(1) end
-    else print(a .. ": sem copia em test/cache, pulado") end
+      if r ~= 0 and r ~= true then print("failed: " .. a) os.exit(1) end
+    else print(a .. ": no copy in test/cache, skipped") end
   end
-  print(ran > 0 and "APPS OK" or "APPS OK (pulado: sem cache)")
+  print(ran > 0 and "APPS OK" or "APPS OK (skipped: no cache)")
   return
 end
 
@@ -40,31 +40,31 @@ local function screen()
   for y = 1, PC.h do t[#t + 1] = PC.rows[y] and PC.rows[y][1] or "" end
   return table.concat(t, "\n")
 end
-local function fail(what) print(table.concat(log, "\n", 1, math.min(#log, 8))) error("falhou: " .. app .. ": " .. what .. (os.getenv("SHOW") and "" or "\n" .. screen()), 0) end
+local function fail(what) print(table.concat(log, "\n", 1, math.min(#log, 8))) error("failed: " .. app .. ": " .. what .. (os.getenv("SHOW") and "" or "\n" .. screen()), 0) end
 local function find(word)
   for y = 1, PC.h do local x = PC.rows[y] and PC.rows[y][1]:find(word, 1, true) if x then return x, y end end
 end
 local function has(word) return find(word) ~= nil end
 local function click(x, y) Q[#Q + 1] = {"mouse_click", 1, x, y} end
-local function tap(word) local x, y = find(word) if not x then fail("nao achei " .. word) end click(x, y) end
+local function tap(word) local x, y = find(word) if not x then fail("did not find " .. word) end click(x, y) end
 local function type_(text)
   for c in text:gmatch(".") do Q[#Q + 1] = {"char", c} end
   Q[#Q + 1] = {"key", "enter"}
 end
 local function add(text)
   local x, y = find("What needs")
-  if not x then fail("sem o campo") end
+  if not x then fail("no field") end
   click(x, y) type_(text)
 end
--- a caixa de marcar fica a esquerda do titulo
+-- the checkbox is left of the title
 local function toggle(title)
   local x, y = find(title)
-  if not x then fail("nao achei " .. title) end
+  if not x then fail("did not find " .. title) end
   click(math.max(1, x - tonumber(os.getenv("DX") or 5)), y)
 end
 local function expect(yes, no)
-  for _, w in ipairs(yes) do if not has(w) then fail("devia mostrar " .. w) end end
-  for _, w in ipairs(no or {}) do if has(w) then fail("nao devia mostrar " .. w) end end
+  for _, w in ipairs(yes) do if not has(w) then fail("should show " .. w) end end
+  for _, w in ipairs(no or {}) do if has(w) then fail("should not show " .. w) end end
 end
 local t0, mark, times = os.clock(), nil, {}
 local steps = {
@@ -79,7 +79,7 @@ local steps = {
 local n, acted = 0, t0
 function IDLE()
   if #Q > 0 then return table.remove(Q, 1) end
-  -- espera a pagina assentar (scripts, timers e o intervalo minimo de redesenho)
+  -- wait for the page to settle (scripts, timers and the minimum repaint interval)
   if not mark then
     mark = os.clock()
     if n > 1 then times[#times + 1] = mark - acted end
@@ -94,7 +94,7 @@ function IDLE()
 end
 local ok, err = pcall(assert(loadfile("/nexus/web.lua")), base)
 if not ok then print(tostring(err)) for i = 1, math.min(#log, 8) do print(log[i]) end os.exit(1) end
-if n <= #steps then print("falhou: " .. app .. ": parou cedo") os.exit(1) end
+if n <= #steps then print("failed: " .. app .. ": stopped early") os.exit(1) end
 local worst = 0
 for _, t in ipairs(times) do worst = math.max(worst, t) end
-print(("%s: ok, carga %.2f s, pior interacao %.2f s"):format(app, times.load, worst))
+print(("%s: ok, load %.2f s, worst interaction %.2f s"):format(app, times.load, worst))

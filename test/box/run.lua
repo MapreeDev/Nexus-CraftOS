@@ -1,10 +1,10 @@
--- régua de layout: caixas do motor x caixas do Chrome (expected.json)
--- uso, na raiz do repositório: luajit test/box/run.lua [caso]
+-- layout ruler: engine boxes x Chrome boxes (expected.json)
+-- usage, from the repository root: luajit test/box/run.lua [case]
 dofile("test/env.lua")
 colors = {}
 local d = os.getenv("ENG") or "src/nexus/engine"
 local E = assert(loadfile(d .. "/init.lua"))(d)
-local TOL = {4, 6, 4, 6} -- meia célula em x, y, w, h
+local TOL = {4, 6, 4, 6} -- half a cell in x, y, w, h
 
 local function read(path)
   local f = assert(io.open(path, "rb"))
@@ -13,7 +13,7 @@ local function read(path)
   return s
 end
 
--- mesmo deslocamento que o paint.lua aplica (relative, inset e translate não mudam o fragmento)
+-- same offset that paint.lua applies (relative, inset and translate do not change the fragment)
 local function shift(s, f)
   local function val(v, base) if type(v) == "function" then return v(base) end return type(v) == "number" and v or 0 end
   local dx, dy = val(s.tx, f.w), val(s.ty, f.h)
@@ -24,7 +24,7 @@ local function shift(s, f)
   return dx, dy
 end
 
--- id -> {x, y, w, h} na página, a partir da árvore de fragmentos
+-- id -> {x, y, w, h} on the page, from the fragment tree
 local function collect(f, x, y, out)
   local dx, dy = shift(f.b.s, f)
   x, y = x + dx, y + dy
@@ -43,7 +43,7 @@ local function show(b) return ("%g,%g %gx%g"):format(unpack(b)) end
 
 local function check(name, want)
   local ok, got = pcall(boxes, name)
-  if not ok then return {"erro do motor: " .. tostring(got)}, 0 end
+  if not ok then return {"engine error: " .. tostring(got)}, 0 end
   local ids, bad, good = {}, {}, 0
   for id in pairs(want) do ids[#ids + 1] = id end
   table.sort(ids)
@@ -52,7 +52,7 @@ local function check(name, want)
     local same = g ~= nil
     for i = 1, 4 do same = same and math.abs(g[i] - w[i]) <= TOL[i] end
     if same then good = good + 1
-    else bad[#bad + 1] = ("#%s esperado %s obtido %s"):format(id, show(w), g and show(g) or "sem caixa") end
+    else bad[#bad + 1] = ("#%s expected %s got %s"):format(id, show(w), g and show(g) or "no box") end
   end
   return bad, good
 end
@@ -73,6 +73,6 @@ for line in read("test/box/expected.json"):gmatch("[^\n]+") do
     else print("XX  " .. name .. ": " .. table.concat(bad, "; ")) end
   end
 end
-if m == 0 then io.stderr:write("caso não encontrado em expected.json: " .. tostring(arg[1]) .. "\n") os.exit(2) end
+if m == 0 then io.stderr:write("case not found in expected.json: " .. tostring(arg[1]) .. "\n") os.exit(2) end
 print(("BOX %d/%d  (caixas %d/%d)"):format(n, m, nb, mb))
 os.exit(n == m and 0 or 1)

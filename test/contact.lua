@@ -1,4 +1,4 @@
--- formulario de contato (neotrip /pricing): enfeite sobre o texto, borda do campo e linhas feitas com gap
+-- contact form (site.test /pricing): decoration over the text, field border and lines made with gap
 dofile("test/env.lua")
 colors = {}
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
@@ -10,23 +10,23 @@ local function run(css, html, cols, rows, color)
     return {w = tw, h = th, px = px, a = a}
   end)
 end
--- 1. risco decorativo atras do titulo: guarda a cor dele e nao apaga texto
+-- 1. decorative stroke behind the heading: keeps its color and does not erase text
 local s = run("body{background:#1a382e;color:#fff}img{position:absolute;top:12px;left:0;width:240px;height:36px}p{margin:0}",
   "<div style='position:relative'><img src=a.svg alt=''><p>um</p><p>dois</p><p>tres</p></div>", 40, 6, 0x1E4739)
-assert(s.text[2]:find("dois") and s.text[3]:find("tres"), "falhou: o enfeite apagou o texto")
+assert(s.text[2]:find("dois") and s.text[3]:find("tres"), "failed: the decoration erased the text")
 local i = tonumber(s.bg[2]:sub(20, 20), 16)
 local c = s.pal[i + 1] or s.pal[i]
 local r = type(c) == "number" and math.floor(c / 65536) or c[1]
-assert(r < 0x60, "falhou: o enfeite foi clareado")
--- 2. linhas de 1px entre as celulas da grade, feitas com o fundo do pai
+assert(r < 0x60, "failed: the decoration was lightened")
+-- 2. 1px lines between grid cells, made with the parent background
 s = run("dl{display:grid;grid-template-columns:1fr 1fr;gap:1px;border:1px solid #aaa;background:#aaa;margin:12px 16px}dl div{background:#fff;padding:12px}",
   "<dl><div>um</div><div>dois</div><div>tres</div><div>quatro</div></dl>", 40, 9)
 local rows = 0
 for y = 1, 9 do if s.text[y]:sub(6, 14):find("^[\128-\159]+$") then rows = rows + 1 end end
-assert(rows >= 2, "falhou: faltam as linhas da grade: " .. rows)
+assert(rows >= 2, "failed: grid lines missing: " .. rows)
 local _, bars = s.text[3]:gsub("[\128-\159]", "")
-assert(bars >= 3, "falhou: faltam as colunas da grade: " .. bars)
--- botao redondo de menu sobre foto pontilhada: os tres riscos e os cantos aparecem (home da neotrip)
+assert(bars >= 3, "failed: grid columns missing: " .. bars)
+-- round menu button over a dotted photo: the three strokes and the corners show (site.test home)
 do
   local p = E.parse{html = [[<style>body{margin:0}.c{position:relative;width:160px;height:96px}img{position:absolute;inset:0;width:160px;height:96px}
     .m{position:absolute;top:24px;left:48px;width:40px;height:39px;border-radius:99px;background:rgba(255,255,255,.15)}
@@ -46,21 +46,21 @@ do
       for _, k in ipairs{f, b} do local v = s.pal[k + 1] if v and v >= 0xD0D0D0 then white = white + 1 end end
     end
   end end
-  assert(white >= 4, "falhou: icone de menu sumiu sobre a foto: " .. white)
-  assert(s.text[3]:byte(7) >= 128, "falhou: botao redondo ficou quadrado sobre a foto")
+  assert(white >= 4, "failed: menu icon vanished over the photo: " .. white)
+  assert(s.text[3]:byte(7) >= 128, "failed: round button became square over the photo")
 end
--- scale encolhe um quadro so de imagens (o aviao da neotrip), com o valor do script ou o calculado pelo CSS
+-- scale shrinks a frame of images only (the site.test plane), with the script value or the one computed by CSS
 for _, k in ipairs{"0.5", "var(--fit, tan(atan2(100cqw, 320px)))", "50%"} do
   local got
   local p = E.parse{html = "<style>body{margin:0}.c{position:relative;width:160px;height:96px}.q{position:absolute;top:0;left:0;width:320px;height:192px;transform-origin:0 0;scale:" .. k
     .. "}.q img{position:absolute;left:80px;top:48px;width:160px;height:96px}</style><div class=c><div class=q><img src=a.png></div></div>", entities = function(s) return s end, load = function() return {} end}
   E.strip(E.render(p, {cols = 40, rows = 12}), 1, 12, function(_, w, h) got = w .. "x" .. h end)
-  assert(got == "80x48", "falhou: scale " .. k .. ": " .. tostring(got))
+  assert(got == "80x48", "failed: scale " .. k .. ": " .. tostring(got))
 end
--- espaco duro num titulo nao derruba a letra grande
+-- a hard space in a heading does not drop the large letter
 s = run("h1{font-size:40px;margin:0}", "<h1>ab\160cd</h1>", 40, 5)
-assert(not table.concat(s.text):find("ab", 1, true), "falhou: titulo com espaco duro saiu em letra pequena")
--- 3. campo alto: a borda fecha em cima e embaixo, no navegador de verdade
+assert(not table.concat(s.text):find("ab", 1, true), "failed: heading with hard space came out in small letters")
+-- 3. tall field: the border closes at top and bottom, in the real browser
 dofile("test/sim.lua")
 local page = "<title>f</title><style>body{margin:0;background:#fff}input{height:60px;width:240px;border:1px solid #888;padding:12px 16px;box-sizing:border-box}</style><input placeholder=nome>"
 http.get = function() return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end, readAll = function() return page end, getResponseCode = function() return 200 end, close = function() end} end
@@ -68,9 +68,9 @@ MON = nil MONS.right = nil PC.w, PC.h = 50, 12
 function IDLE()
   local at
   for y = 1, 12 do if PC.rows[y] and PC.rows[y][1]:find("nome", 1, true) then at = y end end
-  assert(at, "falhou: sem campo")
-  assert(PC.rows[2][1]:find("\131\131\131\131"), "falhou: campo sem borda em cima")
-  assert(PC.rows[6][1]:find("\143\143\143\143"), "falhou: campo sem borda embaixo")
+  assert(at, "failed: no field")
+  assert(PC.rows[2][1]:find("\131\131\131\131"), "failed: field without top border")
+  assert(PC.rows[6][1]:find("\143\143\143\143"), "failed: field without bottom border")
   print("CONTACT OK")
 end
 assert(loadfile("/nexus/web.lua"))("https://t.test/")

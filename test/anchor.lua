@@ -1,4 +1,4 @@
--- links com #, historico, rolagem por script e link que o script segurou sem fazer nada
+-- links with #, history, scrolling by script, and a link the script held without doing anything
 if jit then jit.off() end
 local JS = arg and arg[1]
 if not JS then
@@ -26,7 +26,7 @@ http.get = function(o)
   local b = o.url:find("outra", 1, true) and page:gsub("INICIO", "OUTRA") or page
   return {getResponseHeaders = function() return {["Content-Type"] = "text/html; charset=utf-8"} end, readAll = function() return b end, getResponseCode = function() return 200 end, close = function() end}
 end
--- timers de verdade: vencem na hora marcada
+-- real timers: they expire at the set time
 local timers, id = {}, 0
 os.startTimer = function(s) id = id + 1 timers[id] = os.clock() + s / 10 return id end
 os.cancelTimer = function(i) timers[i] = nil end
@@ -55,7 +55,7 @@ if JS == "com" then
     function() bar("/doc?p=2") see("push?p=2") back() end,
     function() see("p1") assert(not PC.rows[1][1]:find("p=2", 1, true), "falhou: endereco nao voltou") assert(#asked == n0, "falhou: pushState baixou de novo") tap("vivo") end,
     function() see("vivo") end,
-    function() see("INICIO") tap("morto") end, -- o script segurou o clique e nada aconteceu: o navegador segue o link
+    function() see("INICIO") tap("morto") end, -- the script held the click and nothing happened: the browser follows the link
     function() end,
     function() see("OUTRA") back() end,
   } do steps[#steps + 1] = f end

@@ -1,5 +1,5 @@
--- casos minimos das falhas de conformidade: luajit test/js/conf/run.lua [dir-do-repo]
--- cada caso e um trecho que deve imprimir "ok"; sai com codigo 1 se algum falhar
+-- minimal cases for conformance failures: luajit test/js/conf/run.lua [repo-dir]
+-- each case is a snippet that must print "ok"; exits with code 1 if any fails
 local ROOT = arg[1] or "."
 if not bit32 then
   local bit = require("bit")
@@ -11,8 +11,8 @@ if jit then jit.off() end
 local DIR = ROOT .. "/src/nexus/js"
 local cases = assert(loadfile((arg[0]:match("^(.*)/") or ".") .. "/cases.lua"))()
 local pass = 0
--- casos "web" precisam de DOM: rodam numa pagina do navegador simulado, cada um
--- num <script>, e devolvem o resultado pelo endereco que pedem
+-- "web" cases need DOM: they run on a simulated browser page, each one
+-- in a <script>, and return the result through the address they request
 local function inPage()
   local html, got = {"<body><p>x</p>"}, {}
   for i, c in ipairs(cases) do
@@ -66,7 +66,7 @@ for i, c in ipairs(cases) do
   local got = table.concat(out, " | ")
   if c.syntax and got:find("^SyntaxError") then got = "ok" end
   if got == "ok" then pass = pass + 1
-  else print(("FALHA [%s] %s: %s"):format(group, name, (got == "" and "(sem saida)" or got):sub(1, 140))) end
+  else print(("FALHA [%s] %s: %s"):format(group, name, (got == "" and "(no output)" or got):sub(1, 140))) end
 end
 print(("%d ok, %d falhas"):format(pass, #cases - pass))
 os.exit(pass == #cases and 0 or 1)

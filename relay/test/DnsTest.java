@@ -3,7 +3,7 @@ package dev.mapree.nexusrelay;
 import java.nio.file.*;
 import java.util.*;
 
-/** relay/test.sh ; o DNS da rede do jogo: posse, disputa, reservados, limites, abandono e disco */
+/** relay/test.sh ; the game network's DNS: ownership, contention, reserved names, limits, abandonment and disk */
 public final class DnsTest {
     static final long DAY = 24L * 3600 * 1000;
 
@@ -14,14 +14,14 @@ public final class DnsTest {
         var names = new Names(file, () -> now[0]);
         var a = new DnsApi(() -> 4, names);
         var b = new DnsApi(() -> 9, names);
-        check(a.getNames()[0].equals("nexus_dns"), "nome do global");
+        check(a.getNames()[0].equals("nexus_dns"), "global name");
 
-        // o numero vem do mod: register so recebe nome e porta
+        // the number comes from the mod: register only takes a name and a port
         ok(a.register("Zap", 80));
         check(one(b.lookup("zap")).equals(Map.of("name", "zap", "id", 4, "port", 80, "up", true)), one(b.lookup("zap")).toString());
-        check(one(b.lookup("ZAP.local")).get("id").equals(4), "maiusculas e .local");
+        check(one(b.lookup("ZAP.local")).get("id").equals(4), "uppercase and .local");
 
-        // posse: quem registrou primeiro; so o dono troca, solta ou derruba
+        // ownership: whoever registered first; only the owner changes, releases or takes down
         refused(b.register("zap", 81), "EEXIST");
         refused(b.register("ZaP.LOCAL", 81), "EEXIST");
         refused(b.unregister("zap"), "EACCES");
@@ -29,7 +29,7 @@ public final class DnsTest {
         refused(b.lookup("nada"), "ENOTFOUND");
         refused(a.unregister("nada"), "ENOTFOUND");
         ok(a.register("zap", 8080));
-        check(one(a.lookup("zap")).get("port").equals(8080), "o dono troca a porta");
+        check(one(a.lookup("zap")).get("port").equals(8080), "the owner changes the port");
 
         for (var bad : new String[] {"", "a b", "a.b", "a_b", "a/b", "\u00e9", "a".repeat(33), "pc7", "PC0", "localhost", "LocalHost.local", ".local"}) {
             refused(a.register(bad, 80), "EINVAL");
@@ -39,24 +39,24 @@ public final class DnsTest {
         refused(a.register("x", 0), "EINVAL");
         refused(a.register("x", 65536), "EINVAL");
 
-        // fora do ar: a posse fica
+        // down: ownership stays
         ok(a.down("zap"));
-        check(one(b.lookup("zap")).get("up").equals(false), "fora do ar");
+        check(one(b.lookup("zap")).get("up").equals(false), "down");
         refused(b.register("zap", 80), "EEXIST");
         ok(a.register("zap", 80));
-        a.shutdown(); // computador desligou
-        check(one(b.lookup("zap")).get("up").equals(false), "desligado");
+        a.shutdown(); // computer powered off
+        check(one(b.lookup("zap")).get("up").equals(false), "powered off");
 
-        // o disco guarda; depois de reiniciar, todos fora do ar e com os mesmos donos
+        // the disk keeps it; after a restart, everything is down and keeps the same owners
         var again = new Names(file, () -> now[0]);
         var c = new DnsApi(() -> 9, again);
         check(one(c.lookup("zap")).equals(Map.of("name", "zap", "id", 4, "port", 80, "up", false)), one(c.lookup("zap")).toString());
         refused(c.register("zap", 80), "EEXIST");
         check(list(c.list()).size() == 3, "list " + list(c.list()));
         Files.writeString(file, "lixo\nzap 4 80 " + now[0] + "\nRUIM 1 1 1\nzap2 x 80 1\n");
-        check(list(new DnsApi(() -> 1, new Names(file, () -> now[0])).list()).size() == 1, "linha estragada fica de fora");
+        check(list(new DnsApi(() -> 1, new Names(file, () -> now[0])).list()).size() == 1, "broken line is left out");
 
-        // abandono: 30 dias fora do ar; no ar nao vence
+        // abandonment: 30 days down; a name that is up does not expire
         var t = new Names(dir.resolve("t.txt"), () -> now[0]);
         var d = new DnsApi(() -> 4, t);
         var e = new DnsApi(() -> 9, t);
@@ -68,22 +68,22 @@ public final class DnsTest {
         now[0] += 2 * DAY;
         refused(e.register("vivo", 80), "EEXIST");
         ok(e.register("velho", 80));
-        d.shutdown(); // vivo cai agora: os 30 dias contam daqui
+        d.shutdown(); // "vivo" goes down now: the 30 days count from here
         now[0] += 29 * DAY;
         refused(e.register("vivo", 80), "EEXIST");
         now[0] += 2 * DAY;
         refused(e.lookup("vivo"), "ENOTFOUND");
-        // o dono pede a liberacao
+        // the owner asks for release
         ok(e.unregister("velho"));
         ok(d.register("velho", 80));
 
-        // limites por computador e no total
+        // limits per computer and in total
         var full = new Names(dir.resolve("f.txt"), () -> now[0]);
         var f = new DnsApi(() -> 1, full);
         for (int i = 0; i < Names.PER_COMPUTER; i++) ok(f.register("n" + i, 80));
         refused(f.register("mais", 80), "ENOSPC");
         ok(f.register("n0", 81));
-        for (int i = Names.PER_COMPUTER; i < Names.TOTAL; i++) check(full.register(100 + i, "m" + i, 80) == null, "cedo " + i);
+        for (int i = Names.PER_COMPUTER; i < Names.TOTAL; i++) check(full.register(100 + i, "m" + i, 80) == null, "early " + i);
         check("ENOSPC".equals(full.register(9999, "cheio", 80)), "sem teto total");
         System.out.println("dns OK");
     }

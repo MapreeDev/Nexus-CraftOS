@@ -1,5 +1,5 @@
--- a pagina do Zap no navegador de verdade, com um WebSocket de mentira comandado daqui
--- "mon" repete o roteiro no tamanho do monitor; sem argumento faz os dois
+-- the Zap page in a real browser, with a fake WebSocket driven from here
+-- "mon" repeats the script at the monitor size; no argument runs both
 _ENV = _ENV or _G
 if jit then jit.off() end
 local mon = arg and arg[1] == "mon"
@@ -9,7 +9,7 @@ if mon then PC.w, PC.h = 164, 52 end
 local tag = mon and "-mon" or "-pc"
 local function photo(name) shot(PC, "zap-" .. name .. tag) end
 
--- o WebSocket falso manda cada quadro por POST /ws e recebe na resposta o que o roteiro enfileirou
+-- the fake WebSocket sends each frame by POST /ws and gets back what the script queued
 local FAKE = [==[<script>
 window.nexus = {ticket: function (c) { return Promise.resolve('bil-' + c) }};
 window.WebSocket = function (url) {
@@ -30,7 +30,7 @@ window.WebSocket = function (url) {
 </script>]==]
 local function file(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
 local sent, inbox = {}, {}
-local notes = 0 -- o speaker de mentira
+local notes = 0 -- the fake speaker
 peripheral = {getNames = function() return {"left"} end, hasType = function(_, t) return t == "speaker" end,
   wrap = function() return {playNote = function() notes = notes + 1 return true end} end}
 local function push(s) inbox[#inbox + 1] = s end
@@ -57,7 +57,7 @@ fs.open = function(p) return {write = function(s) if p:find("js.log", 1, true) t
 
 local function screen() local t = {} for y = 1, PC.h do t[#t + 1] = PC.rows[y] and PC.rows[y][1] or "" end return table.concat(t, "\n") end
 local function find(s) for y = 1, PC.h do local x = PC.rows[y] and PC.rows[y][1]:find(s, 1, true) if x then return x, y end end end
-local function fail(what) print(screen()) print(log:sub(1, 2000)) print(table.concat(sent, "\n")) error("falhou: " .. what, 0) end
+local function fail(what) print(screen()) print(log:sub(1, 2000)) print(table.concat(sent, "\n")) error("failed: " .. what, 0) end
 local function frame(pat, from) for i = from or 1, #sent do if sent[i]:find(pat) then return sent[i], i end end end
 
 local script = coroutine.wrap(function()
@@ -68,9 +68,9 @@ local script = coroutine.wrap(function()
       coroutine.yield({"nada"})
     end
   end
-  local function see(s) wait(function() return find(s) end, "devia mostrar " .. s) end
-  local function gone(s) wait(function() return not find(s) end, "nao devia mostrar " .. s) end
-  local function got(pat, from) local f, i wait(function() f, i = frame(pat, from) return f end, "quadro " .. pat) return f, i end
+  local function see(s) wait(function() return find(s) end, "should show " .. s) end
+  local function gone(s) wait(function() return not find(s) end, "should not show " .. s) end
+  local function got(pat, from) local f, i wait(function() f, i = frame(pat, from) return f end, "frame " .. pat) return f, i end
   local function tap(s) see(s) local x, y = find(s) coroutine.yield({"mouse_click", 1, x, y}) coroutine.yield({"mouse_up", 1, x, y}) end
   local function typed(s) for c in s:gmatch(".") do coroutine.yield({"char", c}) end end
   local function enter() coroutine.yield({"key", "enter"}) coroutine.yield({"key_up", "enter"}) end
@@ -96,14 +96,14 @@ local script = coroutine.wrap(function()
   tap("Bia")
   see("<b>nao e negrito</b>") see("recado numero 60") gone("recado numero 1 ")
   got('"t":"read","conv":"b","seq":62')
-  if not find("Mensagem") then fail("o campo de texto tem de caber na tela junto com o fim do historico") end
+  if not find("Mensagem") then fail("the text field must fit on screen together with the end of the history") end
 
   tap("Mensagem") typed("ola mundo")
   got('"t":"typing","to":"b"')
   enter()
   local f = got('"t":"send"')
   local cid = f:match('"cid":"([%w_-]+)"')
-  if not cid or not f:find('"text":"ola mundo"', 1, true) then fail("envio: " .. f) end
+  if not cid or not f:find('"text":"ola mundo"', 1, true) then fail("send: " .. f) end
   see("ola mundo") see("enviando") photo("conversa")
   push('{"t":"msg","m":{"seq":63,"conv":"b","from":"a","text":"ola mundo","at":0,"cid":"' .. cid .. '"}}')
   push('{"t":"ack","cid":"' .. cid .. '","seq":63}')
@@ -116,25 +116,25 @@ local script = coroutine.wrap(function()
   see("Bia digitando")
   gone("Bia digitando")
 
-  -- cai com uma mensagem sem confirmacao: volta, pede desde a ultima e reenvia com o mesmo id
+  -- drops with a message not yet confirmed: comes back, asks from the last one and resends with the same id
   typed("sumiu") enter()
   local f2, i2 = got('"text":"sumiu"')
   local cid2 = f2:match('"cid":"([%w_-]+)"')
   push('"close"')
   see("reconectando")
   local hello = got('"t":"hello"', i2)
-  if not (hello:find('"token":"tok123"', 1, true) and hello:find('"after":63', 1, true)) then fail("volta: " .. hello) end
+  if not (hello:find('"token":"tok123"', 1, true) and hello:find('"after":63', 1, true)) then fail("back: " .. hello) end
   ready('')
   local again = got('"text":"sumiu"', i2 + 1)
-  if not again:find(cid2, 1, true) then fail("reenvio com outro id: " .. again) end
+  if not again:find(cid2, 1, true) then fail("resend with another id: " .. again) end
   push('{"t":"msg","m":{"seq":64,"conv":"b","from":"a","text":"sumiu","at":0,"cid":"' .. cid2 .. '"}}')
   push('{"t":"ack","cid":"' .. cid2 .. '","seq":64}')
   gone("enviando")
-  local _, n = screen():gsub("sumiu env", "") if n ~= 1 then fail("duplicou: " .. n) end
+  local _, n = screen():gsub("sumiu env", "") if n ~= 1 then fail("duplicated: " .. n) end
 
-  -- chamada recebida: toca (tela e speaker), atende e as letras aparecem na hora
+  -- incoming call: rings (screen and speaker), is answered and the letters appear at once
   push('{"t":"ring","name":"Bia"}')
-  see("Bia est\225 chamando") wait(function() return notes >= 2 end, "o speaker toca") photo("toque")
+  see("Bia est\225 chamando") wait(function() return notes >= 2 end, "the speaker plays") photo("toque")
   tap("Atender") got('"t":"answer","ok":true')
   push('{"t":"talk","name":"Bia"}')
   see("Ao vivo com Bia")
@@ -158,24 +158,24 @@ local script = coroutine.wrap(function()
   see("Mina")
   local c = notes
   local t = os.clock() while os.clock() - t < 2.5 do due() coroutine.yield({"nada"}) end
-  if notes > c then fail("continuou tocando depois de encerrar") end
+  if notes > c then fail("kept ringing after ending") end
 
-  -- o servidor nao gravou: o texto nao se perde, vai de novo com o mesmo id
+  -- the server did not store it: the text is not lost, it is sent again with the same id
   tap("Mensagem") typed("guarde") enter()
   local f3, i3 = got('"text":"guarde"')
   local cid3 = f3:match('"cid":"([%w_-]+)"')
   push('{"t":"error","code":"disk","cid":"' .. cid3 .. '"}')
   see("conseguiu gravar") see("enviando")
   local retry = got('"text":"guarde"', i3 + 1)
-  if not retry:find(cid3, 1, true) then fail("repetiu com outro id: " .. retry) end
+  if not retry:find(cid3, 1, true) then fail("retried with another id: " .. retry) end
 
-  -- o token deixou de valer: nada do jogador anterior fica para o proximo
+  -- the token is no longer valid: nothing from the previous player stays for the next one
   push('{"t":"auth"}')
   see("Abra a tela")
   push('{"t":"ready","me":{"id":"c","name":"Caio"},"token":"tok999","people":[],"convs":[],"msgs":[]}')
   see("Zap Caio") gone("recado") gone("Mina") gone("Base") gone("guarde")
 
-  -- com desafio e navegador que da bilhete, entra sem codigo
+  -- with a challenge and a browser that gives a ticket, enters without a code
   local n = #sent
   push('{"t":"auth","challenge":"abc"}')
   got('"t":"ticket","ticket":"bil%-abc"', n + 1)
@@ -189,9 +189,9 @@ function IDLE()
 end
 local ok, err = pcall(assert(loadfile("/nexus/web.lua")), "https://zap.test/")
 if not ok then print(tostring(err)) os.exit(1) end
-if not DONE then print(screen()) print(log) print("falhou: parou cedo") os.exit(1) end
+if not DONE then print(screen()) print(log) print("failed: stopped early") os.exit(1) end
 if not mon then
   local r = os.execute((arg[-1] and arg[-1] ~= "" and arg[-1] or "luajit") .. " test/zapcli.lua mon")
-  if r ~= 0 and r ~= true then print("falhou no tamanho do monitor") os.exit(1) end
+  if r ~= 0 and r ~= true then print("failed at the monitor size") os.exit(1) end
 end
 print(mon and "monitor OK" or "ZAPCLI OK")

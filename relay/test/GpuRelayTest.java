@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
 
 import static dev.mapree.nexusrelay.RelayTest.check;
 
-/** As sessoes da placa: sem configuracao, maquina que nao responde, queda no meio, dono, segredo e teto de tempo. */
+/** Card sessions: no configuration, a machine that does not answer, a drop in the middle, owner, secret and time cap. */
 final class GpuRelayTest {
     static String jar;
 
@@ -42,7 +42,7 @@ final class GpuRelayTest {
                 deep.toByteArray(), new byte[0])) {
             try {
                 Wire.decode(bad);
-                check(false, "devia recusar " + Arrays.toString(bad));
+                check(false, "should refuse " + Arrays.toString(bad));
             } catch (IllegalArgumentException expected) {
             }
         }
@@ -75,15 +75,15 @@ final class GpuRelayTest {
         return "/gpu/b?k=" + text(r).split(" ")[0];
     }
 
-    /** sem configuracao: a recusa e imediata e nenhum processo nasce */
+    /** no configuration: refused at once and no process starts */
     static void off() throws Exception {
         try (var gpu = new Gpu(config(), System.out::println)) {
             long from = System.currentTimeMillis();
             var r = ask(gpu, 1, "/gpu/open");
-            check(r.status() == 403 && System.currentTimeMillis() - from < 300 && gpu.processes().isEmpty(), "desligado: " + text(r));
+            check(r.status() == 403 && System.currentTimeMillis() - from < 300 && gpu.processes().isEmpty(), "off: " + text(r));
         }
-        try (var gpu = new Gpu(config("gpu.enabled=true", "gpu.jar=/nao/existe.jar"), System.out::println)) {
-            check(ask(gpu, 1, "/gpu/open").status() == 502, "sem jar");
+        try (var gpu = new Gpu(config("gpu.enabled=true", "gpu.jar=/no/such.jar"), System.out::println)) {
+            check(ask(gpu, 1, "/gpu/open").status() == 502, "no jar");
         }
     }
 
@@ -98,20 +98,20 @@ final class GpuRelayTest {
             check(head.get("errors").equals(List.of("comando ruim")), "erros: " + head);
             check(((List<?>) head.get("reads")).size() == 1, "leituras");
             var frame = Arrays.copyOfRange(b, 4 + b[0], b.length);
-            check(frame[0] == 1 && (frame[49] & 255) == 4 && frame.length == 50 + 4 * (3 + 3 * 8), "quadro: " + frame.length);
-            // outro computador nao alcanca a sessao
-            check(ask(gpu, 2, one).status() == 404, "sessao alheia");
+            check(frame[0] == 1 && (frame[49] & 255) == 4 && frame.length == 50 + 4 * (3 + 3 * 8), "frame: " + frame.length);
+            // another computer cannot reach the session
+            check(ask(gpu, 2, one).status() == 404, "session of another computer");
             var two = open(gpu, 2);
-            check(ask(gpu, 3, "/gpu/open").status() == 429, "limite");
+            check(ask(gpu, 3, "/gpu/open").status() == 429, "limit");
             gpu.closeComputer(2);
-            check(ask(gpu, 2, two).status() == 404, "desligado");
+            check(ask(gpu, 2, two).status() == 404, "closed");
             open(gpu, 3);
-            check(ask(gpu, 1, "/gpu/b?k=../../etc").status() == 400, "chave invalida");
-            check(gpu.handle(1, one, new byte[Gpu.MAX_BODY + 1]).get().status() == 413, "grande demais");
+            check(ask(gpu, 1, "/gpu/b?k=../../etc").status() == 400, "invalid key");
+            check(gpu.handle(1, one, new byte[Gpu.MAX_BODY + 1]).get().status() == 413, "too big");
         }
     }
 
-    /** queda no meio e travamento: a sessao acaba, o resto segue */
+    /** drop in the middle and hang: the session ends, the rest carries on */
     static void failures() throws Exception {
         try (var gpu = local("gpu.timeout=700")) {
             for (var what : List.of("crash", "lost", "hang")) {
@@ -119,16 +119,16 @@ final class GpuRelayTest {
                 long from = System.currentTimeMillis();
                 var r = ask(gpu, 1, one, List.of(what));
                 check(r.status() == 410 || r.status() == 502, what + ": " + r.status() + " " + text(r));
-                check(System.currentTimeMillis() - from < 3000, what + " demorou");
-                check(ask(gpu, 1, one).status() == 404, what + ": a sessao sumiu");
+                check(System.currentTimeMillis() - from < 3000, what + " took too long");
+                check(ask(gpu, 1, one).status() == 404, what + ": session gone");
             }
-            // quem pede nao fica preso nem quando o processo para de ler
+            // the caller is not stuck even when the process stops reading
             var one = open(gpu, 1);
             gpu.handle(1, one, Wire.encode(List.of(List.of("hang"))));
             long from = System.currentTimeMillis();
             var big = gpu.handle(1, one, Wire.encode(List.of(List.of("x", new byte[4 << 20]))));
-            check(System.currentTimeMillis() - from < 300, "handle segurou a thread do computador");
-            check(big.get(5, TimeUnit.SECONDS).status() != 200, "travado");
+            check(System.currentTimeMillis() - from < 300, "handle blocked the computer thread");
+            check(big.get(5, TimeUnit.SECONDS).status() != 200, "hung");
             open(gpu, 1);
         }
     }
@@ -140,7 +140,7 @@ final class GpuRelayTest {
         return server;
     }
 
-    /** gpu.url: o mod de um servidor usando a placa de outra maquina, com segredo */
+    /** gpu.url: a server's mod using a card on another machine, with a secret */
     static void remote() throws Exception {
         try (var there = local("gpu.token=segredo")) {
             var server = serve(there);
@@ -150,20 +150,20 @@ final class GpuRelayTest {
                 var request = HttpRequest.newBuilder(URI.create(url + "/gpu/open?id=1")).POST(HttpRequest.BodyPublishers.noBody());
                 if (!header.isEmpty()) request.header("Authorization", header);
                 var r = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-                check(r.statusCode() == 403 && !r.body().contains("segredo"), "sem o segredo: " + r.statusCode());
+                check(r.statusCode() == 403 && !r.body().contains("segredo"), "without the secret: " + r.statusCode());
             }
             try (var here = new Gpu(config("gpu.url=" + url + "/", "gpu.token=segredo"), System.out::println)) {
                 var one = open(here, 7);
-                check(ask(here, 7, one, List.of("x")).status() == 200, "pelo outro relay");
-                check(ask(here, 8, one).status() == 404, "o id vai junto");
+                check(ask(here, 7, one, List.of("x")).status() == 200, "through the other relay");
+                check(ask(here, 8, one).status() == 404, "the id goes along");
                 here.closeComputer(7);
                 long until = System.currentTimeMillis() + 5000;
                 while (!there.processes().isEmpty() && System.currentTimeMillis() < until) Thread.sleep(50);
-                check(there.processes().isEmpty(), "desligar o computador fecha a sessao de la");
+                check(there.processes().isEmpty(), "powering off the computer closes its session there");
                 one = open(here, 7);
-                server.stop(0); // a maquina da placa caiu no meio
+                server.stop(0); // the card machine dropped in the middle
                 var r = ask(here, 7, one);
-                check(r.status() == 502 && !text(r).contains("127.0.0.1") && !text(r).contains("segredo"), "queda: " + text(r));
+                check(r.status() == 502 && !text(r).contains("127.0.0.1") && !text(r).contains("segredo"), "drop: " + text(r));
             }
         }
         for (var url : List.of("http://127.0.0.1:1", "http://10.255.255.1:9")) {
@@ -171,13 +171,13 @@ final class GpuRelayTest {
                 long from = System.currentTimeMillis();
                 var r = ask(here, 1, "/gpu/open");
                 long took = System.currentTimeMillis() - from;
-                check(r.status() == 502 && took < 1200, "nao responde: " + r.status() + " em " + took + " ms");
-                check(!text(r).contains("segredo"), "o segredo nao vaza");
+                check(r.status() == 502 && took < 1200, "no answer: " + r.status() + " in " + took + " ms");
+                check(!text(r).contains("segredo"), "the secret does not leak");
             }
         }
     }
 
-    /** o nexus-gpu.lua de verdade contra o relay, se houver luajit */
+    /** the real nexus-gpu.lua against the relay, if luajit is present */
     static void lua() throws Exception {
         var script = Path.of("../test/gpu_e2e.lua");
         if (!Files.exists(script) || !Files.isExecutable(Path.of("/usr/bin/luajit"))) return;
@@ -185,7 +185,7 @@ final class GpuRelayTest {
             var server = serve(gpu);
             var p = new ProcessBuilder("luajit", "test/gpu_e2e.lua", "http://127.0.0.1:" + server.getAddress().getPort())
                     .directory(new File("..")).inheritIO().start();
-            check(p.waitFor(30, TimeUnit.SECONDS) && p.exitValue() == 0, "gpu_e2e.lua falhou");
+            check(p.waitFor(30, TimeUnit.SECONDS) && p.exitValue() == 0, "gpu_e2e.lua failed");
             server.stop(0);
         }
     }

@@ -1,4 +1,4 @@
--- TextEncoder/TextDecoder em UTF-8 de verdade: o Next.js mede blocos de texto em bytes ("2f:Tb07,...")
+-- real TextEncoder/TextDecoder in UTF-8: Next.js measures text blocks in bytes ("2f:Tb07,...")
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
@@ -8,7 +8,7 @@ var b = new TextEncoder().encode(s);
 r.push(b.length, new TextDecoder().decode(b) === s);
 var d = new TextDecoder(), t = ''; for (var i = 0; i < b.length; i++) t += d.decode(b.slice(i, i + 1), {stream: true}); t += d.decode();
 r.push(t === s, new Blob(['é—']).size);
-document.getElementById('o').textContent = 'antes ' + r.join();
+document.getElementById('o').textContent = 'before ' + r.join();
 new Response('é—“').arrayBuffer().then(function(a){ r.push(a.byteLength); return new Blob(['ção', new Uint8Array([195, 169])]).text() })
   .then(function(x){ r.push(x === 'çãoé'); document.getElementById('o').textContent = 'fim ' + r.join() })
 </script><p>a — b… 5&nbsp;€</p>]]

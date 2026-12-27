@@ -1,4 +1,4 @@
--- o navegador pelo nome: barra, origem, fetch, ws://, bilhete preso ao numero, pagina local/rede e erros
+-- the browser by name: address bar, origin, fetch, ws://, ticket bound to the number, local/network page and errors
 package.path = "./?.lua;" .. package.path
 local S = require("test/node/sim")
 local PLAYERS = [[
@@ -60,7 +60,7 @@ end
 local function run(ms) local t = W.now W.run(ms) W.now = math.max(W.now, t + ms) end
 local function see(word)
   for _ = 1, 100 do if find(word) then return true end run(100) end
-  S.eq(b.screen(), word, "devia mostrar " .. word .. "\n" .. b.text())
+  S.eq(b.screen(), word, "should show " .. word .. "\n" .. b.text())
   S.done("DNSWEB")
   os.exit(1)
 end
@@ -77,7 +77,7 @@ local function go(address)
 end
 
 see("pagina do zap")
-S.has(b.screen():match("^[^\n]*"), "zap.local", "a barra mostra o nome")
+S.has(b.screen():match("^[^\n]*"), "zap.local", "the bar shows the name")
 see("origem http://zap.local")
 see("fetch zap.local")
 see("ws eco oi")
@@ -86,9 +86,9 @@ see("Entrar em zap.local (pc4) como Ana?")
 run(600)
 click("Sim")
 see("recebeu bilhete")
-S.eq(game.asked[1], "4 abc", "o bilhete e do numero do computador, nao do nome")
+S.eq(game.asked[1], "4 abc", "the ticket is for the computer's number, not the name")
 
--- outra pagina, e de volta so pelo nome na barra
+-- another page, and back by name only in the bar
 go("nada.local")
 see("n\227o existe na rede do jogo")
 go("zap.local")
@@ -107,15 +107,15 @@ see("n\227o existe na rede do jogo")
 go("ws://zap.local")
 see("pagina do zap")
 
--- nome comprido: o aviso usa duas linhas e nao corta quem vai entrar
+-- long name: the notice uses two lines and does not cut off who is joining
 go(long .. ".local")
 see("pagina do zap")
 click("Entrar")
 see("Entrar em pc6 como Ana?")
-S.has(b.screen(), long .. ".local ", "o nome inteiro aparece")
-S.eq(b.text():find("error", 1, true), nil, "sem erro de script: " .. b.text())
+S.has(b.screen(), long .. ".local ", "the whole name shows")
+S.eq(b.text():find("error", 1, true), nil, "no script error: " .. b.text())
 
--- sem o mod, o nome que passa a ser de outro computador aparece na barra de estado
+-- without the mod, the name that now belongs to another computer shows in the status bar
 W = S.world()
 local function host(id)
   local C = W.computer(id)

@@ -1,4 +1,4 @@
--- imagem que chega enquanto outra e decodificada tambem aparece (neotrip: so vinha depois de um F5)
+-- an image that arrives while another is decoded also shows (it used to come only after an F5 reload)
 if jit then jit.off() end
 dofile("test/sim.lua")
 local shapes = {}
@@ -18,7 +18,7 @@ http.request = function(o)
 end
 local queue = os.queueEvent
 os.queueEvent = function(e, ...)
-  -- a resposta de b chega no meio da decodificacao de a
+  -- the reply for b arrives in the middle of decoding a
   if e == "img_tick" and held then Q[#Q + 1] = {"http_success", held, answer(held)} held = nil end
   return queue(e, ...)
 end
@@ -26,6 +26,6 @@ MON = nil MONS.right = nil PC.w, PC.h = 40, 30
 local start = os.clock()
 function IDLE() if os.clock() - start < 1 then return {"nada"} end return nil end
 assert(loadfile("/nexus/web.lua"))("https://t.test/")
-assert(not held, "falhou: o teste nao chegou a decodificar")
-assert(NOTES and NOTES:find("ok https://t.test/b.svg", 1, true), "falhou: a imagem que chegou no meio nao apareceu\n" .. tostring(NOTES))
+assert(not held, "failed: the test did not get to decode")
+assert(NOTES and NOTES:find("ok https://t.test/b.svg", 1, true), "failed: the image that arrived in the middle did not show\n" .. tostring(NOTES))
 print("IMGWAIT OK")

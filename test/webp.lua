@@ -1,4 +1,4 @@
--- WebP com perda: compara com a decodificacao do Pillow (.ppm) pelo erro medio
+-- lossy WebP: compares with the Pillow decode (.ppm) by mean error
 dofile("test/env.lua")
 local function read(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
 local E = assert(loadfile("src/nexus/engine/init.lua"))("src/nexus/engine")
@@ -26,21 +26,21 @@ d = diff(im, "q") assert(d < 6, "q " .. d)
 local function le(n, k) local t = {} for i = 1, k do t[i] = string.char(n % 256) n = math.floor(n / 256) end return table.concat(t) end
 local function chunk(id, s) return id .. le(#s, 4) .. s .. (#s % 2 == 1 and "\0" or "") end
 local function riff(s) return chunk("RIFF", "WEBP" .. s) end
--- ALPH sem compressao, filtro horizontal: a 1a coluna soma a de cima
+-- ALPH without compression, horizontal filter: the 1st column adds the one above
 local al = {}
 for y = 0, 47 do al[#al + 1] = string.char(y == 0 and 0 or 4) .. string.rep("\0", 31) .. "\255" .. string.rep("\0", 31) end
 al[1] = "\0" .. al[1]:sub(2)
 local x = chunk("VP8X", string.rep("\0", 10)) .. chunk("ALPH", "\4" .. table.concat(al)) .. q:sub(13)
 im = assert(E.decode(riff(x)))
-assert(im.a, "sem alfa")
+assert(im.a, "no alpha")
 assert(im.a[1] == 0 and math.abs(im.a[64] - 255 / 255) < 0.02 and math.abs(im.a[47 * 64 + 1] - 188 / 255) < 0.001, im.a[47 * 64 + 1])
--- animado: primeiro quadro
+-- animated: first frame
 local anim = riff(chunk("VP8X", string.rep("\0", 10)) .. chunk("ANIM", string.rep("\0", 6)) .. chunk("ANMF", string.rep("\0", 16) .. q:sub(13)) .. chunk("ANMF", string.rep("\0", 16) .. a:sub(13)))
 assert(assert(E.decode(anim)).nw == 64)
--- quebrado nao derruba
+-- broken does not crash
 assert(not E.decode(riff("")))
 assert(not E.decode(q:sub(1, 24)))
--- qualquer byte estragado vira erro ou imagem, nunca excecao
+-- any damaged byte becomes an error or an image, never an exception
 for _, f in ipairs{q, a} do
   for p = 21, #f, 3 do
     local ok, e = pcall(E.decode, f:sub(1, p - 1) .. "\255\255\255" .. f:sub(p + 3))

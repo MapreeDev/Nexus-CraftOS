@@ -1,4 +1,4 @@
--- leitor de HTML: aspa sobrando nao engole o resto
+-- HTML reader: a stray quote does not swallow the rest
 local D = assert(loadfile("src/nexus/engine/dom.lua"))()
 local function text(n, out) if n.text then out[#out + 1] = n.text end for _, c in ipairs(n.children or {}) do text(c, out) end return out end
 for _, h in ipairs{
@@ -9,8 +9,8 @@ for _, h in ipairs{
 } do
   local root = D.parse(h, function(s) return s end)
   local got = table.concat(text(root, {}))
-  assert(got == "umdois", "falhou: " .. h .. " -> " .. got)
+  assert(got == "umdois", "failed: " .. h .. " -> " .. got)
 end
 local root = D.parse([[<p title="a>b" alt = 'c>d'>ok</p>]], function(s) return s end)
-assert(table.concat(text(root, {})) == "ok", "falhou: > dentro de aspas")
+assert(table.concat(text(root, {})) == "ok", "failed: > inside quotes")
 print("HTML OK")

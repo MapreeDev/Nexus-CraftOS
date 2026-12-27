@@ -1,6 +1,6 @@
--- ponta a ponta: navegador -> relay de verdade -> servidor de midia local (quem sobe tudo e relay/test.sh)
--- uso: luajit test/e2e.lua http://127.0.0.1:RELAY http://media.test:SITE/pagina
---      luajit test/e2e.lua http://127.0.0.1:RELAY disco ARQUIVO.mp4   (o video no disco do computador)
+-- end to end: browser -> real relay -> local media server (relay/test.sh starts everything)
+-- usage: luajit test/e2e.lua http://127.0.0.1:RELAY http://media.test:SITE/pagina
+--      luajit test/e2e.lua http://127.0.0.1:RELAY disco ARQUIVO.mp4   (the video on the computer's disk)
 dofile("test/sim_tv.lua")
 local relay, page, movie = arg[1], arg[2], arg[3]
 local open = io.open
@@ -22,7 +22,7 @@ if movie then
   local request = http.request
   http.request = function(o) return request(o) end
 end
--- media.test e o site local (127.0.0.1, no jogo, seria o proprio computador)
+-- media.test is the local site (127.0.0.1; in the game it would be the computer itself)
 for _, k in ipairs{"get", "request"} do
   local real = http[k]
   http[k] = function(o, ...)
@@ -38,18 +38,18 @@ step(3, function()
     local x = row(MON, y):find(movie and "video.mp4" or "Tocar", 1, true)
     if x then Q[#Q + 1] = {"monitor_touch", "right", x, y} return end
   end
-  error("sem botao de tocar:\n" .. all(MON))
+  error("no play button:\n" .. all(MON))
 end)
-step(1.5, function() assert(row(MON, 1):find("< ", 1, true), "player nao abriu:\n" .. all(MON)) first = img() end)
+step(1.5, function() assert(row(MON, 1):find("< ", 1, true), "player did not open:\n" .. all(MON)) first = img() end)
 step(1.5, function()
-  assert(img() ~= first, "imagem parada:\n" .. all(MON))
-  assert(SPK.heard > 0, "sem som")
+  assert(img() ~= first, "image is frozen:\n" .. all(MON))
+  assert(SPK.heard > 0, "no sound")
   Q[#Q + 1] = {"key", "backspace", false}
 end)
 step(1, function()
-  assert(all(MON):find(movie and "video.mp4" or "Tocar", 1, true), "nao voltou para a pagina:\n" .. all(MON))
+  assert(all(MON):find(movie and "video.mp4" or "Tocar", 1, true), "did not return to the page:\n" .. all(MON))
   print("E2E OK " .. page)
   os.exit(0)
 end)
 open_app(relay, page)
-error("o navegador saiu antes do fim")
+error("the browser exited before the end")

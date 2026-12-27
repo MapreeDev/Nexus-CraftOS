@@ -1,23 +1,23 @@
--- WebGPU na pagina, com uma placa de mentira no lugar de nexus_gpu: sem configuracao, endereco que nao
--- responde, desenho no canvas, teclas, toque, queda no meio e a protecao contra perguntar de novo
+-- WebGPU in the page, with a fake card in place of nexus_gpu: no config, an address that does not
+-- answer, drawing on the canvas, keys, touch, a drop in the middle and the guard against asking again
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
 local G = assert(loadfile("/nexus/gpu.lua"))()
-local function check(ok, what) if not ok then error("falhou: " .. tostring(what), 2) end end
+local function check(ok, what) if not ok then error("failed: " .. tostring(what), 2) end end
 
--- o fio: o que o Lua escreve o Lua le de volta (o Java confere o mesmo formato em GpuRelayTest)
+-- the wire: what Lua writes, Lua reads back (the Java side checks the same format in GpuRelayTest)
 do
   local v = G.decode(G.encode{a = G.list(1.5, "x", nil, true, false), b = {c = -7}})
   check(v.a[1] == 1.5 and v.a[2] == "x" and v.a[3] == nil and v.a[4] == true and v.a[5] == false and v.b.c == -7, "wire")
-  check(G.encode(G.ref(7)) == "r\7\0\0\0" and G.encode(G.bytes("\0\255")) == "b\2\0\0\0\0\255", "ref e bytes")
+  check(G.encode(G.ref(7)) == "r\7\0\0\0" and G.encode(G.bytes("\0\255")) == "b\2\0\0\0\0\255", "ref and bytes")
   -- the Java side parses numbers with Double.parseDouble
   check(G.encode(1 / 0) == "dInfinity\0" and G.encode(-1 / 0) == "d-Infinity\0" and G.encode(0 / 0) == "dNaN\0", "non finite numbers")
-  check(G.encode{} == "m\0\0\0\0" and G.encode(G.list()) == "a\0\0\0\0", "vazios")
+  check(G.encode{} == "m\0\0\0\0" and G.encode(G.list()) == "a\0\0\0\0", "empty")
 end
 
 keys.getName = function(k) return k end
--- relogio de mentira: um timer so dispara quando nao ha mais nada na fila (o do simulador dispara na hora)
+-- fake clock: a timer only fires when nothing else is queued (the simulator's fires at once)
 local clock, later, timers = 0, {}, 0
 os.epoch = function() clock = clock + 0.001 return clock * 1000 end
 os.startTimer = function(d)
@@ -37,7 +37,7 @@ MON = nil MONS.right = nil
 
 local function u32(n) return string.char(n % 256, math.floor(n / 256) % 256, math.floor(n / 65536) % 256, math.floor(n / 16777216) % 256) end
 local PALETTE = "\255\0\0" .. "\0\0\255" .. ("\0\0\0"):rep(12) .. "\255\255\255" .. "\0\0\0"
--- um quadro cheio: toda letra \141, vermelho sobre azul
+-- a full frame: every letter \141, red on blue
 local function frame(query)
   local out = {}
   for w, h in (query:match("&s=([%dx,]+)") or ""):gmatch("(%d+)x(%d+)") do
@@ -55,7 +55,7 @@ nexus_gpu = {request = function(path, body)
   asked[#asked + 1] = path
   local status, answer
   if path == "/gpu/open" then
-    if mode == "mudo" then return seq end -- endereco que nao responde
+    if mode == "mudo" then return seq end -- address that does not answer
     if mode == "403" then status, answer = 403, "WebGPU desligado no servidor"
     else status, answer = 200, ("a"):rep(32) .. " Placa de Teste" end
   elseif path:find("/gpu/b?", 1, true) then
@@ -81,7 +81,7 @@ const say = s => fetch('https://r.test/' + encodeURIComponent(s))
 ;(async () => {
   // libraries read the canvas size before they touch navigator.gpu
   say('early ' + document.querySelector('canvas').width + ' ' + document.createElement('canvas').height)
-  if (!navigator.gpu) return say('sem api')
+  if (!navigator.gpu) return say('no api')
   const t0 = Date.now()
   const adapter = await navigator.gpu.requestAdapter()
   if (!adapter) { say('null'); const again = await navigator.gpu.requestAdapter(); return say('de novo ' + again) }
@@ -112,7 +112,7 @@ const say = s => fetch('https://r.test/' + encodeURIComponent(s))
   addEventListener('keydown', e => say('down ' + e.key + ' ' + e.code))
   addEventListener('keyup', e => say('up ' + e.key))
   canvas.addEventListener('click', e => say('click ' + (e.offsetX > 0 && e.offsetX < 200) + ' ' + (e.offsetY >= 0 && e.offsetY < 96)))
-})().catch(e => say('erro ' + e.message))
+})().catch(e => say('error ' + e.message))
 </script>]]
 
 local said = {}
@@ -126,7 +126,7 @@ end
 local function heard(what) for _, s in ipairs(said) do if s == what then return true end end end
 local function all() return table.concat(said, " | ") .. " || " .. table.concat(asked, " ") end
 
--- roda a pagina ate "until_" dizer que acabou; step pode mexer no meio
+-- runs the page until "until_" says it is done; step may act in the middle
 local function visit(until_, step)
   said, asked, batches = {}, {}, {}
   Q, later = {}, {}
@@ -142,25 +142,25 @@ local function visit(until_, step)
 end
 local function screen() local t = {} for y = 1, PC.h do t[#t + 1] = PC.rows[y] and PC.rows[y][1] or "" end return table.concat(t, "\n") end
 
--- 1. sem relay nenhum: null na hora, sem pedido
+-- 1. no relay at all: null at once, no request
 local api = nexus_gpu
 nexus_gpu = nil
 visit(function() return heard("de novo null") end)
-check(heard("null") and heard("de novo null"), "sem configuracao: " .. all())
+check(heard("null") and heard("de novo null"), "no config: " .. all())
 nexus_gpu = api
 
--- 2. o relay recusa: null, e a resposta fica guardada
+-- 2. the relay refuses: null, and the answer is kept
 mode = "403"
 visit(function() return heard("de novo null") end)
-check(heard("null") and heard("de novo null"), "desligado: " .. all())
-check(#asked == 1, "so um pedido: " .. all())
+check(heard("null") and heard("de novo null"), "disabled: " .. all())
+check(#asked == 1, "only one request: " .. all())
 
--- 3. ninguem responde: o relogio desiste
+-- 3. nobody answers: the clock gives up
 mode = "mudo"
 visit(function() return heard("null") end)
-check(heard("null"), "mudo: " .. all())
+check(heard("null"), "silent: " .. all())
 
--- 4. com placa: o canvas aparece, o quadro segue, teclas e toque chegam
+-- 4. with a card: the canvas shows, frames keep coming, keys and touch arrive
 mode = "ok"
 local pressed, tapped, drawn, palette
 visit(function() return tapped and heard("click true true") and heard("up w") and #batches >= 6 end, function()
@@ -179,36 +179,36 @@ visit(function() return tapped and heard("click true true") and heard("up w") an
 end)
 check(heard("early 200 150"), "canvas size before navigator.gpu: " .. all())
 check(heard("canvas 200x96 true"), "canvas: " .. all())
-check(drawn and drawn:find("\141\141\141\141\141\141\141\141\141\141", 1, true), "o quadro esta na tela:\n" .. tostring(drawn) .. all())
-check(palette[1] == 0xff0000 and palette[2] == 0x0000ff, "a paleta e a do quadro")
+check(drawn and drawn:find("\141\141\141\141\141\141\141\141\141\141", 1, true), "the frame is on screen:\n" .. tostring(drawn) .. all())
+check(palette[1] == 0xff0000 and palette[2] == 0x0000ff, "the palette is the frame's")
 check(heard("lido 1"), "mapAsync: " .. all())
-check(heard("down w KeyW") and heard("up w"), "teclas: " .. all())
-check(not screen():find("yt ", 1, true), "a letra nao abriu a busca")
-check(heard("click true true"), "toque: " .. all())
+check(heard("down w KeyW") and heard("up w"), "keys: " .. all())
+check(not screen():find("yt ", 1, true), "the letter did not open the search")
+check(heard("click true true"), "touch: " .. all())
 local names, groups = {}, 0
 for _, b in ipairs(batches) do
   for _, c in ipairs(b.commands) do
     names[c[1]] = (names[c[1]] or 0) + 1
-    if c[1] == "shader" then check(c[3] == "shader \195\169", "wgsl em UTF-8") end
+    if c[1] == "shader" then check(c[3] == "shader \195\169", "wgsl in UTF-8") end
     if c[1] == "buffer" and c[4] then check(#c[4] == 16 and c[4]:sub(1, 4) == "\0\0\128\63", "mappedAtCreation") end
   end
 end
 check(names.canvas == 1 and names.shader == 1 and names.rpipe == 1 and names.view == 1 and names.group == 1 and names.buffer == 3,
-  "objetos criados uma vez so: " .. (names.view or 0) .. " vistas, " .. (names.group or 0) .. " grupos")
-check(names.submit >= 5 and names.write >= 5, "quadros seguidos")
+  "objects created only once: " .. (names.view or 0) .. " views, " .. (names.group or 0) .. " groups")
+check(names.submit >= 5 and names.write >= 5, "consecutive frames")
 local asking
 for _, b in ipairs(batches) do asking = asking or b.path:find("&s=%d+x%d+.-&p=%x%x%x%x%x%x,%x%x%x%x%x%x") end
 check(asking, batches[1].path)
-check(asked[#asked]:find("/gpu/close?k=", 1, true), "fecha ao sair: " .. asked[#asked])
+check(asked[#asked]:find("/gpu/close?k=", 1, true), "closes on exit: " .. asked[#asked])
 
--- 5. a placa cai com a pagina aberta
+-- 5. the card drops with the page open
 mode = "ok"
 local broke
 visit(function() return heard("segue") end, function()
   if #batches >= 3 and not broke then broke = true mode = "cai" end
 end)
-check(heard("perdido unknown") and heard("segue"), "queda: " .. all())
-check(screen():find("viva", 1, true), "a pagina segue:\n" .. screen())
+check(heard("perdido unknown") and heard("segue"), "drop: " .. all())
+check(screen():find("viva", 1, true), "the page keeps going:\n" .. screen())
 
 -- 6. scrolling moves the canvas with the page
 mode = "ok"
