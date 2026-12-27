@@ -33,6 +33,8 @@ nexus/node/assert.js
 nexus/node/buffer.js
 nexus/node/craftos.js
 nexus/node/craftos.lua
+nexus/node/dns.js
+nexus/node/dns.lua
 nexus/node/events.js
 nexus/node/fs.js
 nexus/node/http.js

@@ -53,7 +53,10 @@ end
 local DIR = debug.getinfo(1, "S").source:match("^@(.*)/")
 local names
 function M.names()
-  names = names or assert(loadfile(DIR .. "/names.lua", nil, env))(online)
+  if not names then
+    names = assert(loadfile(DIR .. "/names.lua", nil, env))(online)
+    names.onwarn = M.onwarn
+  end
   return names
 end
 

@@ -63,10 +63,11 @@ local function choose(name, rows)
     if r.id == known[name] then pick = r end
     disputed = disputed or r.id ~= rows[1].id
   end
-  local full = name .. ".local" -- os avisos cabem na barra de estado
+  local full, old = name .. ".local", warnings[name] -- os avisos cabem na barra de estado
   if disputed then warnings[name] = full .. " em disputa: usando pc" .. pick.id
   elseif known[name] and known[name] ~= pick.id then warnings[name] = full .. " agora \233 pc" .. pick.id .. " (era pc" .. known[name] .. ")"
   else warnings[name] = nil end
+  if M.onwarn and warnings[name] and warnings[name] ~= old then M.onwarn(warnings[name]) end
   known[name] = pick.id
   return pick
 end
