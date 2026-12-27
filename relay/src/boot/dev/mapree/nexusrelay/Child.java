@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 /**
  * O processo de conversao: nasce no primeiro pedido e sai quando fica parado ou
  * quando a entrada fecha (o que tambem acontece se o servidor morrer).
- * Pedido: "id caminho\n". Resposta: "id status tamanho\n" + bytes.
+ * Pedido: "id caminho\n", ou "id caminho tamanho\n" + bytes do corpo. Resposta: "id status tamanho\n" + bytes.
  */
 public final class Child implements AutoCloseable {
     private final List<String> command;

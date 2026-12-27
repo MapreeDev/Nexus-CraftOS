@@ -12,8 +12,13 @@ final class Screen {
     /** o que o computador tem na tela, por tamanho pedido */
     private static final class Sent {
         int w, h;
+        /** a text goes over this one: its cells are sent again when the text changes */
+        boolean small;
         byte[] cells;
     }
+
+    /** the color of the text over a small screen ("e" on the computer) */
+    private static final int WHITE = 14;
 
     private final List<Sent> sent = new ArrayList<>();
     /** as cores que a paleta tem de ter, depois das do quadro */
@@ -34,25 +39,39 @@ final class Screen {
     /** tamanhos diferentes dos do pedido anterior: recomeca */
     boolean resize(int[][] sizes) {
         boolean same = sizes.length == sent.size();
-        for (int i = 0; same && i < sizes.length; i++) same = sizes[i][0] == sent.get(i).w && sizes[i][1] == sent.get(i).h;
+        for (int i = 0; same && i < sizes.length; i++) {
+            var s = sent.get(i);
+            same = sizes[i][0] == s.w && sizes[i][1] == s.h && small(sizes[i]) == s.small;
+        }
         if (same) return false;
         sent.clear();
         for (var s : sizes) {
             var n = new Sent();
             n.w = s[0];
             n.h = s[1];
+            n.small = small(s);
             sent.add(n);
         }
         return true;
     }
 
+    private static boolean small(int[] size) {
+        return size.length > 2 && size[2] == 1;
+    }
+
+    /** sends the small screens whole again */
+    void redrawSmall() {
+        for (var s : sent) if (s.small) s.cells = null;
+    }
+
     /**
+     * text: one color is kept white for the text written over the picture.
      * dots[i]: o quadro em (w*2) x (h*3) pontos RGB do tamanho i (os de {@link #resize}); cut: as cores
      * mudaram de uma vez (nada de transicao). Devolve se ha novidade.
      */
-    boolean encode(byte[][] dots, boolean full, boolean cut, ByteArrayOutputStream body) {
+    boolean encode(byte[][] dots, boolean full, boolean cut, boolean text, ByteArrayOutputStream body) {
         var before = palette == null ? null : palette.clone();
-        choose(dots[0], cut);
+        choose(dots[0], cut, text);
         boolean newPalette = full || !Arrays.equals(before, palette), news = newPalette;
         for (int i = 0; i < dots.length; i++) {
             var s = sent.get(i);
@@ -115,12 +134,12 @@ final class Screen {
      * As 16 cores. Cena nova (ou a paleta do jogo mudando): na hora, senao o quadro sai nas cores erradas.
      * Deriva pequena: conferida de vez em quando e levada aos poucos, para a tela nao piscar.
      */
-    private void choose(byte[] rgb, boolean changed) {
+    private void choose(byte[] rgb, boolean changed, boolean text) {
         double now = palette == null || changed ? 0 : error(rgb, target);
         boolean cut = palette == null || changed || now > fit * 1.6 + 8;
         if (cut || ++age >= 10) {
             age = 0;
-            var candidate = sixteen(rgb);
+            var candidate = sixteen(rgb, text);
             double better = error(rgb, candidate);
             if (cut || now > better * 1.25 + 3) {
                 target = candidate;
@@ -132,13 +151,14 @@ final class Screen {
             int from = palette[i] & 255, to = target[i] & 255;
             palette[i] = (byte) (from + Math.max(-24, Math.min(24, to - from)));
         }
+        if (text) Arrays.fill(palette, WHITE * 3, WHITE * 3 + 3, (byte) 255);
     }
 
     /**
      * 15 cores da cena mais o preto (barras, contornos), ou 16 menos as fixas. Cada cor pesa a raiz de quanto
      * aparece: senao o fundo leva quase todas e o detalhe pequeno (texto do menu, inimigo, item) some.
      */
-    private byte[] sixteen(byte[] rgb) {
+    private byte[] sixteen(byte[] rgb, boolean text) {
         var found = new TreeMap<Integer, int[]>(); // cor em 15 bits -> {r, g, b, quantos}
         for (int at = 0; at < rgb.length; at += 3) {
             int r = rgb[at] & 255, g = rgb[at + 1] & 255, b = rgb[at + 2] & 255;
@@ -153,7 +173,7 @@ final class Screen {
             var color = new int[] {sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]};
             for (int i = (int) Math.ceil(Math.sqrt(sum[3])); i > 0; i--) sample.add(color);
         }
-        var out = Encoder.palette(sample.toArray(int[][]::new), fixed.length == 0 ? 15 : 16 - fixed.length / 3);
+        var out = Encoder.palette(sample.toArray(int[][]::new), fixed.length > 0 ? 16 - fixed.length / 3 : text ? WHITE : 15);
         System.arraycopy(fixed, 0, out, 48 - fixed.length, fixed.length);
         return out;
     }

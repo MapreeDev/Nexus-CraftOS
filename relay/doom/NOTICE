@@ -3,6 +3,7 @@ nexus-doom.jar, GPL-3.0-or-later (LICENSE). Fontes: nexus-doom-sources.jar, na m
 - Doom: codigo liberado pela id Software e mantido em Chocolate Doom (Simon Howard e outros),
   GPL-2.0-or-later, pela versao doomgeneric (https://github.com/ozkl/doomgeneric). So entram os
   arquivos com o aviso "ou qualquer versao posterior"; distribuidos aqui sob a GPL-3.0.
+  Modificado pelo Nexus: build.sh altera o m_menu.c (nome preenchido no jogo salvo).
 - Chicory (https://github.com/dylibso/chicory), Apache-2.0.
 - ASM (https://asm.ow2.io), BSD-3-Clause, (c) 2000-2011 INRIA, France Telecom.
 - wasi-libc e compiler-rt, ligados ao WebAssembly: Apache-2.0 WITH LLVM-exception, MIT e BSD.

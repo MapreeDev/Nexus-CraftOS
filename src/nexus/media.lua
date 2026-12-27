@@ -28,14 +28,14 @@ local function tags(html, low, name, inner, fn)
     i = e + 1
   end
 end
--- o melhor entre os <source>: mp4 e HLS antes do resto
+-- the best <source>: mp4, HLS and DASH before the rest
 local function source(base, list)
   local best, score
   for _, a in ipairs(list) do
     local u = link(base, a.src)
     local t = (a.type or ""):lower()
-    if u and not t:find("^audio/") and not t:find("dash") then
-      local s = (t:find("mp4") or t:find("mpegurl") or u:find("%.mp4") or u:find("%.m3u8")) and 2 or 1
+    if u and not t:find("^audio/") then
+      local s = (t:find("mp4") or t:find("mpegurl") or t:find("dash") or u:find("%.mp4") or u:find("%.m3u8") or u:find("%.mpd")) and 2 or 1
       if not score or s > score then best, score = u, s end
     end
   end
@@ -48,6 +48,23 @@ local function player(a, u)
   local low = u:lower()
   return a.allowfullscreen ~= nil or allow:find("autoplay") ~= nil or allow:find("fullscreen") ~= nil or allow:find("encrypted") ~= nil
     or low:find("player") ~= nil or low:find("embed") ~= nil or low:find("video") ~= nil
+end
+
+-- addresses written in the player's own scripts (player setup calls); relative ones count too
+local function written(html, base)
+  local seen = {}
+  for s in html:gsub("\\/", "/"):gmatch("[\"']([^\"'<>%s]+)[\"']") do
+    if s:find("/", 1, true) or s:find("^[%w_%-]+%.%w+") then
+      local u = link(base, s)
+      if u and W.isMedia(u) then seen[#seen + 1] = u end
+    end
+  end
+  return seen
+end
+-- playlists before plain files
+local function best(seen)
+  for _, u in ipairs(seen) do if u:find("%.m3u8") or u:find("%.mpd") then return u end end
+  return seen[1]
 end
 
 -- o que o HTML declara: {media = {{url=, poster=}}, frames = {url}, poster=}
@@ -115,7 +132,7 @@ function M.resolve(target, page, youtube)
   local id = youtube(first)
   if id then return {id = id} end
   if target.url then return {url = target.url, ref = target.ref or page} end
-  local queue, asked, why = {{target.frame, page, 1}}, 0, nil
+  local queue, asked, why, scripted = {{target.frame, page, 1}}, 0, nil, nil
   while queue[1] and asked < 5 do
     local u, ref, depth = unpack(table.remove(queue, 1))
     id = youtube(u)
@@ -129,21 +146,34 @@ function M.resolve(target, page, youtube)
     elseif code >= 400 then why = "O player recusou o acesso (HTTP " .. code .. ")"
     else
       local found = M.scan(html, final)
-      if found.media[1] then return {url = found.media[1].url, ref = final} end
+      local clip = found.media[1] and found.media[1].url or best(written(html, final))
+      if clip then return {url = clip, ref = final} end
+      if not scripted and html:find("<[sS][cC][rR][iI][pP][tT]") then scripted = {open = u, ref = ref} end
       if depth < 2 then for _, f in ipairs(found.frames) do queue[#queue + 1] = {f, final, depth + 1} end end
     end
   end
+  -- nothing written down: the browser opens the player page, runs it and watches what it asks for
+  if scripted then return scripted end
   return nil, why or "N\227o achei o v\237deo: o player s\243 monta por script"
 end
 
 local Page = {}
 Page.__index = Page
 function M.page(html, url)
-  return setmetatable({static = M.scan(html, url), url = url, items = {}}, Page)
+  return setmetatable({static = M.scan(html, url), url = url, items = {}, seen = {}}, Page)
+end
+-- the page p asked for the media address u by itself (fetch/XHR); true when new
+function M.saw(p, u, url)
+  p.media = p.media or M.page("", url)
+  local seen = p.media.seen
+  for _, s in ipairs(seen) do if s == u then return end end
+  if #seen >= 8 then return end
+  seen[#seen + 1] = u
+  return true
 end
 -- os players que estao na arvore agora (os do HTML e os que o script criou)
 function Page:update(root)
-  local items, static, base = {}, self.static, self.url
+  local items, static, base, asked = {}, self.static, self.url, best(self.seen)
   local function item(n, t)
     if t and #items < 8 then t.node = n items[#items + 1] = t end
   end
@@ -158,7 +188,7 @@ function Page:update(root)
             for _, s in ipairs(c.children) do if s.tag == "source" then sources[#sources + 1] = s.attrs end end
           end
           local u, m = source(base, sources), static.media[1]
-          item(c, u and {url = u, poster = a.poster} or m and {url = m.url, poster = a.poster or m.poster}
+          item(c, u and {url = u, poster = a.poster} or asked and {url = asked, poster = a.poster} or m and {url = m.url, poster = a.poster or m.poster}
             or static.frames[1] and {frame = static.frames[1], poster = a.poster})
         end
       elseif c.tag == "iframe" then
@@ -174,7 +204,7 @@ function Page:update(root)
   -- so declarado (og:video, JSON-LD), sem elemento: botao solto
   if not items[1] then
     local m = static.media[1]
-    item(nil, m and {url = m.url, poster = m.poster} or static.frames[1] and {frame = static.frames[1]})
+    item(nil, asked and {url = asked} or m and {url = m.url, poster = m.poster} or static.frames[1] and {frame = static.frames[1]})
   end
   self.items = items
 end

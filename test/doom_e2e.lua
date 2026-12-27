@@ -135,6 +135,7 @@ else
   end
   step(0, wait)
   step(0.2, up("w"))
+  step(0.1, function() assert(PC.rows[19][1]:find("Vida 75%  Armadura 20%", 1, true), "placar em texto: " .. PC.rows[19][1]) end)
   step(0.1, key("leftCtrl")) -- o Doom falso toca um som
   step(0.3, up("leftCtrl"))
 end

@@ -33,6 +33,13 @@ f = M.scan([[<iframe src="https://ads.test/b" width="1" height="1"></iframe><ifr
 <iframe src="/player?id=2" allowfullscreen></iframe><iframe data-src="https://v.test/embed/3"></iframe>]], PAGE)
 eq(table.concat(f.frames, " "), "https://site.test/player?id=2 https://v.test/embed/3", "so iframes com cara de player")
 
+-- DASH: the relay plays it, so .mpd addresses and dash sources count
+eq(W.isMedia("https://a.com/v/manifest.mpd?k=1"), true, "mpd is media")
+f = M.scan([[<video><source src="m.mpd" type="application/dash+xml"></video>]], PAGE)
+eq(f.media[1] and f.media[1].url, "https://site.test/ver/m.mpd", "dash source")
+f = M.scan([[<video><source src="a.webm" type="video/webm"><source src="stream?id=1" type="application/dash+xml"></video>]], PAGE)
+eq(f.media[1] and f.media[1].url, "https://site.test/ver/stream?id=1", "dash before webm")
+
 -- siga o iframe ate dois niveis, com o Referer de cada pagina
 local web, asked, posted = {}, {}, nil
 W.get = function(u, post, referer)
@@ -95,5 +102,33 @@ p:update(el("html", {}, el("video", {})))
 eq(p:first() and p:first().url, "https://cdn.test/og.mp4", "player sem src usa o que a pagina declara")
 p:update(el("html", {}))
 eq(p:first() and p:first().url, "https://cdn.test/og.mp4", "sem elemento: botao solto")
+
+-- addresses the page itself asked for (fetch/XHR)
+local pg = {}
+eq(M.saw(pg, "https://cdn.test/ad.mp4", PAGE), true, "new address")
+eq(M.saw(pg, "https://cdn.test/ad.mp4", PAGE), nil, "same address again")
+M.saw(pg, "https://cdn.test/live/master.m3u8?t=1", PAGE)
+M.saw(pg, "https://cdn.test/live/v1.m3u8", PAGE)
+pg.media:update(el("html", {}))
+eq(pg.media:first() and pg.media:first().url, "https://cdn.test/live/master.m3u8?t=1", "loose button: the first playlist wins over mp4")
+pg.media:update(el("html", {}, el("video", {src = "blob:https://site.test/1"})))
+eq(pg.media:first() and pg.media:first().url, "https://cdn.test/live/master.m3u8?t=1", "video fed by the script")
+pg.media:update(el("html", {}, el("video", {src = "own.mp4"})))
+eq(pg.media:first().url, "https://site.test/ver/own.mp4", "the element's own src comes first")
+for i = 1, 20 do M.saw(pg, "https://cdn.test/" .. i .. ".mp4", PAGE) end
+eq(#pg.media.seen, 8, "bounded")
+
+-- players built by script
+web["https://p4.test/player"] = [[<div id=p></div><script>jwplayer("p").setup({file:"https:\/\/cdn.test\/hls\/a.m3u8?k=1"})</script>]]
+local r4 = M.resolve({frame = "https://p4.test/player"}, PAGE, yt)
+eq(r4 and r4.url, "https://cdn.test/hls/a.m3u8?k=1", "address written in the player's script")
+eq(r4 and r4.ref, "https://p4.test/player", "its referer")
+web["https://p4.test/player"] = [[<script>var src = '/v/b.mpd'; start(src)</script>]]
+r4 = M.resolve({frame = "https://p4.test/player"}, PAGE, yt)
+eq(r4 and r4.url, "https://p4.test/v/b.mpd", "relative address in a script")
+web["https://p4.test/player"] = [[<script src="/app.js"></script><p>".mp4" "video/mp4"]]
+r4 = M.resolve({frame = "https://p4.test/player"}, PAGE, yt)
+eq(r4 and r4.open, "https://p4.test/player", "nothing written: open the player page so its scripts run")
+eq(r4 and r4.ref, PAGE, "with the embedding page as referer")
 
 print(fails == 0 and "MEDIA OK" or ("MEDIA " .. fails .. " falhas"))
