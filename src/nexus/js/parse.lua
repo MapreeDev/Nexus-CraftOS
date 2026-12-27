@@ -797,7 +797,7 @@ function R.parser(K, tick)
     return {t = "Fn", body = list, params = {}, strict = strict, lz = fc.lz, async = module and fc.awaited, program = true}
   end
   -- lazy body, on the first call
-  function P.lazy(fn)
+  local function lazy(fn)
     local part = fn.lazy.part
     use(part and R.lex(P.js, tick, true, part) or fn.lazy.toks())
     p = part and 1 or fn.lazy.from
@@ -807,6 +807,15 @@ function R.parser(K, tick)
     if part then while T[p] ~= "eof" do list[#list + 1] = statement() end
     else while p < fn.lazy.to do list[#list + 1] = statement() end end
     fn.body, fn.lz = list, fc.lz
+  end
+  -- parsing yields: an event may ask for another function of this script before this one is done
+  function P.lazy(fn)
+    local k, at, f, class, no, l = K, p, fc, inClass, noIn, loops
+    inClass, noIn, loops = 0, false, {}
+    local ok, e = pcall(lazy, fn)
+    use(k)
+    p, fc, inClass, noIn, loops = at, f, class, no, l
+    if not ok then error(e, 0) end
   end
   return P
 end
