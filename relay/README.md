@@ -98,6 +98,16 @@ Medido com Freedoom 0.13.0 na E1M1, monitor 164x52 e computador ao mesmo tempo: 
 
 **Por que um jar à parte:** um erro ou estouro de memória do jogo não derruba o servidor, e o mod não cresce para quem não usa. O motor é o [doomgeneric](https://github.com/ozkl/doomgeneric) (código do Doom, GPL) compilado para WebAssembly e rodado pelo [Chicory](https://github.com/dylibso/chicory) (Java puro, Apache-2.0): sem código nativo e sem AWT. O código dele não está neste repositório: `doom/build.sh` baixa as versões fixadas em `doom/deps.txt` (conferindo o SHA-256), junta a adaptação de `doom/c` e `doom/java` (GPL-3.0-or-later, `doom/LICENSE`) e gera `doom/build/nexus-doom.jar` e `nexus-doom-sources.jar`, os dois publicados na release. Precisa de Linux x86_64 (o compilador wasi-sdk, cerca de 200 MB); o jar gerado roda em qualquer plataforma.
 
+## DNS da rede do jogo (só no mod)
+
+Global `nexus_dns`, um registro para o servidor inteiro (o Nexus usa em `nome.local`):
+
+- `register(nome, porta)`, `unregister(nome)`, `down(nome)` (fora do ar, mantendo a posse), `lookup(nome)`, `list()`.
+- Recusa: `nil, código, motivo` (`EINVAL`, `EEXIST`, `EACCES`, `ENOSPC`, `ENOTFOUND`).
+- O dono é o id do computador que chamou, dado pelo jogo. Computador desligado fica fora do ar.
+- Guardado em `nexus-relay-dns.txt`, na pasta do servidor (não no mundo: apague ao trocar de mundo, porque os ids recomeçam).
+- Limites: 8 nomes por computador, 512 no total; nome fora do ar há 30 dias é solto.
+
 ## Jogadores (só no mod)
 
 Com o jar na pasta `mods`, `src/nexus/players.lua` mostra quem está no jogo. Somente leitura:

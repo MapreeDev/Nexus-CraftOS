@@ -341,5 +341,11 @@ if (require.main === module) {
     players: require('craftos').players, dir: path.join(__dirname, 'dados'),
   });
   const port = Number(process.argv[2]) || 80;
-  server.listen(port, () => console.log('Zap em http://localhost:' + port + ' (de outro computador: http://pcID:' + port + ')'));
+  server.listen(port, () => {
+    console.log('Zap em http://localhost:' + port + ' (de outro computador: http://pcID:' + port + ')');
+    // o nome zap.local e um conforto: se for de outro (ou o Nexus nao tiver DNS), o Zap segue por pcN
+    require('craftos').dns.register('zap', port).then(
+      name => console.log('Zap tambem em http://' + name),
+      e => console.log('Zap: sem o nome zap.local (' + e.message + '); use http://pc' + require('craftos').os.getComputerID() + ':' + port));
+  });
 }
