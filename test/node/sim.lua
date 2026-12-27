@@ -2,7 +2,7 @@
 local ok, bit = pcall(require, "bit")
 if ok and not bit32 then
   bit32 = {}
-  for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift"} do bit32[k] = function(...) return bit[k](...) % 4294967296 end end
+  for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift", "ror"} do bit32[k == "ror" and "rrotate" or k] = function(...) return bit[k](...) % 4294967296 end end
 end
 table.unpack = table.unpack or unpack
 if jit then jit.off() end
@@ -101,7 +101,7 @@ end
 -- W = M.world(); W.computer(id, {files=, modem=}) ; W.run(limite_ms)
 local event = dofile("test/event.lua")
 function M.world()
-  local W = {now = 1000000, internet = {}, computers = {}}
+  local W = {now = 1000000, internet = {}, computers = {}, hosts = {}}
   local timers, tid = {}, 0
   function W.computer(id, o)
     o = o or {}
@@ -134,6 +134,9 @@ function M.world()
       hasType = function(_, t) return t == "modem" end,
     }
     env.rednet = {
+      host = function(protocol) W.hosts[protocol] = id end,
+      unhost = function(protocol) if W.hosts[protocol] == id then W.hosts[protocol] = nil end end,
+      lookup = function(protocol) assert(next(C.open), "modem fechado") return W.hosts[protocol] end,
       open = function(side) assert(C.modem, "No such modem: " .. side) C.open[side] = true end,
       isOpen = function() return next(C.open) ~= nil end,
       send = function(to, msg, proto)

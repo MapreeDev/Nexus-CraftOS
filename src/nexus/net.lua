@@ -5,6 +5,9 @@
 -- Tudo que chega e tratado como nao confiavel.
 -- WebSocket (kind="w"): conexao com quadros numerados, confirmados e reenviados, ping e queda detectada;
 -- enderecos da internet usam o http.websocket do CraftOS.
+-- Verificacao (M.verify, so com o nexus-relay como mod): o cliente sorteia uma chave e a manda DENTRO do
+-- desafio de um bilhete, que so o computador de destino le, pelo servidor do jogo; dali em diante cada
+-- mensagem leva um contador e um HMAC (auth.lua). kind="h": hi, ok, lost.
 local env = _ENV or getfenv()
 local os = os
 local M = {CHUNK = 8192, MAXBODY = 262144, TIMEOUT = 10}
@@ -17,6 +20,15 @@ G.__nexus_ports = G.__nexus_ports or {}
 local ports = G.__nexus_ports
 local servers, pending, partial, count = {}, {}, {}, 0
 local serial = 0
+-- chaves por computador do outro lado: {key, n = contador de envio, marks = ja aceitos, player = quem e}
+G.__nexus_sessions = G.__nexus_sessions or {}
+local sessions = G.__nexus_sessions
+local hello, mine = {}, {} -- verificacoes em andamento e as que este programa fez
+local lib
+local function auth()
+  lib = lib or assert(loadfile("/nexus/auth.lua", nil, env))()
+  return lib
+end
 
 function M.parse(url)
   local scheme, host, rest = tostring(url):match("^(%a+)://([^/?#]+)([^#]*)")
@@ -45,21 +57,30 @@ local function online()
   return any
 end
 
-local function emit(to, msg)
+-- session: assina com a chave e o proximo contador
+local function emit(to, msg, session)
+  if session then
+    session.n = session.n + 1
+    msg.nonce = session.n
+    msg.mac = auth().seal(session.key, os.getComputerID(), to, msg)
+  end
   if to == os.getComputerID() then os.queueEvent("nexus_net", to, msg) return true end
   return rednet and rednet.send(to, msg, PROTO)
+end
+local function signed(from, msg, session)
+  return session ~= nil and type(msg.mac) == "string" and msg.mac == auth().seal(session.key, from, os.getComputerID(), msg)
 end
 local function newId()
   serial = serial + 1
   return os.getComputerID() .. "-" .. os.epoch("utc") .. "-" .. serial .. "-" .. math.random(1000000000)
 end
 
-local function send(to, kind, id, meta, body)
+local function send(to, kind, id, meta, body, session)
   local n = math.max(1, math.ceil(#body / M.CHUNK))
   for seq = 1, n do
     local msg = {v = 1, kind = kind, id = id, seq = seq, n = n, data = body:sub((seq - 1) * M.CHUNK + 1, seq * M.CHUNK)}
     if seq == 1 then for k, v in pairs(meta) do msg[k] = v end end
-    if not emit(to, msg) then return false end
+    if not emit(to, msg, session) then return false end
   end
   return true
 end
@@ -100,10 +121,10 @@ local conns, nconns, clock = {}, 0, nil
 local web = {} -- url -> conexao pela internet
 
 local function now() return os.epoch("utc") end
-local function control(to, t, id, side, more)
+local function control(to, t, id, side, more, session)
   local msg = {v = 1, kind = "w", t = t, id = id, s = side}
   for k, v in pairs(more or {}) do msg[k] = v end
-  emit(to, msg)
+  emit(to, msg, session)
 end
 local function arm() if not clock and nconns > 0 then clock = os.startTimer(0.5) end end
 
@@ -120,7 +141,7 @@ local function abort(c, code, reason) drop(c) closed(c, code, reason or "", fals
 
 local function transmit(c, f)
   c.sent = now()
-  control(c.peer, f.t, c.id, c.side, f)
+  control(c.peer, f.t, c.id, c.side, f, c.auth)
 end
 local function pump(c)
   while #c.unacked < W_.WINDOW and c.queue[c.head] do
@@ -152,7 +173,7 @@ end
 function Conn:close(code, reason)
   if self.done or self.state == "closing" then return end
   if self.state == "connecting" then
-    control(self.peer, "r", self.id, self.side, {code = "ECONNRESET"})
+    control(self.peer, "r", self.id, self.side, {code = "ECONNRESET"}, self.auth)
     return abort(self, 1006)
   end
   self.state, self.mine = "closing", {code = code or 1005, reason = (reason or ""):sub(1, 123)}
@@ -162,7 +183,7 @@ end
 -- derruba sem aperto de maos: o outro lado recebe um reset
 function Conn:terminate()
   if self.done then return end
-  control(self.peer, "r", self.id, self.side, {code = "ECONNRESET"})
+  control(self.peer, "r", self.id, self.side, {code = "ECONNRESET"}, self.auth)
   abort(self, 1006)
 end
 
@@ -210,29 +231,49 @@ local function frame(m)
   return false
 end
 
+-- pedido assinado para uma porta deste programa: a sessao se confere; senao avisa "lost". Devolve a
+-- sessao, ou false (nada a fazer)
+local function trusted(from, m)
+  local session = sessions[from]
+  if signed(from, m, session) then return session end
+  emit(from, {v = 1, kind = "h", t = "lost"})
+  return false
+end
+-- o contador so anda: o que foi capturado e mandado de novo nao vale
+local function fresh(session, port, nonce)
+  if type(nonce) ~= "number" or nonce <= (session.marks[port] or 0) then return false end
+  session.marks[port] = nonce
+  return true
+end
+
 local function opening(from, m)
   if not (int(m.port, 1, 65535) and type(m.path) == "string" and #m.path <= 2048 and m.path:sub(1, 1) == "/"
     and not m.path:find("[%z\1-\32\127]")) then return end
   local h = headers(m.headers)
   if not h then return end
-  local server = servers[m.port]
+  local server, session = servers[m.port], nil
+  if server and m.mac ~= nil then
+    session = trusted(from, m)
+    if not (session and fresh(session, m.port, m.nonce)) then return end
+  end
+  local function refuse(code) control(from, "r", m.id, "s", {code = code}, session) end
   if not server then
-    if not ports[m.port] then control(from, "r", m.id, "s", {code = "ECONNREFUSED"}) end
+    if not ports[m.port] then control(from, "r", m.id, "s", {code = "ECONNREFUSED"}, m.mac ~= nil and sessions[from] or nil) end
     return
   end
-  if not server.ws then return control(from, "r", m.id, "s", {code = "ENOWEBSOCKET"}) end
-  local mine = 0
-  for _, c in pairs(conns) do if c.peer == from and c.side == "s" then mine = mine + 1 end end
-  if nconns >= W_.MAXCONN or mine >= W_.PERPEER then return control(from, "r", m.id, "s", {code = "EAGAIN"}) end
+  if not server.ws then return refuse("ENOWEBSOCKET") end
+  local open = 0
+  for _, c in pairs(conns) do if c.peer == from and c.side == "s" then open = open + 1 end end
+  if nconns >= W_.MAXCONN or open >= W_.PERPEER then return refuse("EAGAIN") end
   local c = newConn(from, m.id, "s", {})
-  c.got, c.state = 1, "open"
-  local ok, protocol = server.ws(c, {path = m.path, headers = h, from = from})
+  c.got, c.state, c.auth = 1, "open", session
+  local ok, protocol = server.ws(c, {path = m.path, headers = h, from = from, player = session and session.player})
   if not ok then
     drop(c)
     c.done = true
-    return control(from, "r", m.id, "s", {code = "EREFUSED"})
+    return refuse("EREFUSED")
   end
-  control(from, "k", m.id, "s", {ack = 1})
+  control(from, "k", m.id, "s", {ack = 1}, c.auth)
   push(c, {t = "a", protocol = protocol})
 end
 
@@ -243,15 +284,18 @@ local function socket(from, m)
   if not c then
     if taken[from .. ":" .. m.id .. ":" .. side] then return end
     if m.t == "o" and m.s == "c" and m.seq == 1 then return opening(from, m) end
-    if m.t ~= "r" and m.t ~= "k" then control(from, "r", m.id, side, {code = "ECONNRESET"}) end
+    local session = signed(from, m, sessions[from]) and sessions[from] or nil
+    if m.t ~= "r" and m.t ~= "k" then control(from, "r", m.id, side, {code = "ECONNRESET"}, session) end
     return
   end
+  -- conexao verificada: o que nao vier assinado com a chave dela nao existe
+  if c.auth and not signed(from, m, c.auth) then return end
   c.heard, c.tries = now(), 0
   if m.t == "r" then
     drop(c)
     return closed(c, c.mine and c.mine.code or 1006, type(m.code) == "string" and m.code:sub(1, 32) or "", c.mine ~= nil)
   end
-  if m.t == "p" then return control(from, "k", c.id, c.side, {ack = c.got}) end
+  if m.t == "p" then return control(from, "k", c.id, c.side, {ack = c.got}, c.auth) end
   if m.t == "k" then
     if not int(m.ack, 0, c.seq) then return end
     while c.unacked[1] and c.unacked[1].seq <= m.ack do table.remove(c.unacked, 1) c.since = now() end
@@ -267,9 +311,9 @@ local function socket(from, m)
         take(c, next_)
       end
     end
-    control(from, "k", c.id, c.side, {ack = c.got})
+    control(from, "k", c.id, c.side, {ack = c.got}, c.auth)
   else
-    control(from, "k", c.id, c.side, {ack = c.got}) -- abertura repetida
+    control(from, "k", c.id, c.side, {ack = c.got}, c.auth) -- abertura repetida
   end
   if c.done and not c.unacked[1] and c.head > c.tail then drop(c) end
 end
@@ -289,7 +333,7 @@ local function tick()
     end
     if conns[c.key] then
       if t - c.heard >= W_.DEAD * 1000 then abort(c, 1006)
-      elseif c.state == "open" and t - c.sent >= W_.PING * 1000 then c.sent = t control(c.peer, "p", c.id, c.side) end
+      elseif c.state == "open" and t - c.sent >= W_.PING * 1000 then c.sent = t control(c.peer, "p", c.id, c.side, nil, c.auth) end
     end
   end
 end
@@ -323,6 +367,7 @@ function M.connect(url, protocols, on)
   if not to then return internet(url, protocols, on) end
   local me = os.getComputerID()
   local c = newConn(to, newId(), "c", on)
+  c.auth = to ~= me and sessions[to] or nil
   if to ~= me and not online() then
     os.queueEvent("nexus_net", to, {v = 1, kind = "w", t = "r", id = c.id, s = "s", code = "ECONNREFUSED"})
   else
@@ -358,30 +403,67 @@ local function finish(id, ...)
   p.cb(...)
 end
 
-local function serve(from, id, req)
+local function serve(from, id, req, session)
   local server = servers[req.port]
   if not server then
-    if not ports[req.port] then send(from, "e", id, {code = "ECONNREFUSED"}, "") end
+    if not ports[req.port] then send(from, "e", id, {code = "ECONNREFUSED"}, "", session) end
     return
   end
   local answered = false
-  req.from = from
-  if not server.http then return send(from, "s", id, {status = 426, headers = {}}, "Upgrade Required") end
+  req.from, req.player = from, session and session.player
+  if not server.http then return send(from, "s", id, {status = 426, headers = {}}, "Upgrade Required", session) end
   server.http(req, function(status, h, body)
     if answered then return false end
     answered = true
     -- o que o outro lado recusaria vira 500, nao tempo esgotado
     if #body > M.MAXBODY or not CHECK.s{status = status, headers = h} then status, h, body = 500, {}, "" end
-    return send(from, "s", id, {status = status, headers = h}, body)
+    return send(from, "s", id, {status = status, headers = h}, body, session)
   end)
+end
+
+-- a chave deste computador com "from" nao vale mais: cai o que dependia dela
+local function lost(from)
+  if not sessions[from] then return end
+  sessions[from] = nil
+  local ids, list = {}, {}
+  for id, p in pairs(pending) do if p.to == from and p.auth then ids[#ids + 1] = id end end
+  for _, id in ipairs(ids) do finish(id, "EAUTH") end
+  for _, c in pairs(conns) do if c.peer == from and c.side == "c" and c.auth then list[#list + 1] = c end end
+  for _, c in ipairs(list) do abort(c, 1006, "verificacao perdida") end
+  os.queueEvent("nexus_verified", from)
+end
+
+local function handshake(from, m)
+  if m.t == "lost" then return lost(from) end
+  if m.t == "ok" then
+    local session = hello[from]
+    if signed(from, m, session) then
+      sessions[from], hello[from], mine[from] = session, nil, true
+      os.queueEvent("nexus_verified", from)
+    end
+    return
+  end
+  local api = env.nexus_players
+  if m.t ~= "hi" or not (api and next(servers)) or type(m.ticket) ~= "string" or #m.ticket > 64 then return end
+  -- quem atesta o cliente e o jogo: o bilhete diz de que computador saiu a chave
+  local ok, who = pcall(api.redeem, m.ticket)
+  if not (ok and who and who.from == from and type(who.challenge) == "string" and who.challenge:find("^nx1")) then return end
+  local session = {key = who.challenge, n = 0, marks = {}, player = {uuid = who.uuid, name = who.name}}
+  if not signed(from, m, session) then return end
+  sessions[from] = session
+  emit(from, {v = 1, kind = "h", t = "ok"}, session)
 end
 
 local function receive(from, m)
   if type(m) == "table" and m.v == 1 and m.kind == "w" then return socket(from, m) end
+  if type(m) == "table" and m.v == 1 and m.kind == "h" then return handshake(from, m) end
   if type(m) ~= "table" or m.v ~= 1 or not CHECK[m.kind] then return end
   if type(m.id) ~= "string" or #m.id > 64 or not int(m.n, 1, MAXCHUNKS) or not int(m.seq, 1, m.n)
     or type(m.data) ~= "string" or #m.data > M.CHUNK then return end
-  if m.kind ~= "q" and not (pending[m.id] and pending[m.id].to == from) then return end
+  if m.kind ~= "q" then
+    local p = pending[m.id]
+    if not (p and p.to == from) or p.auth and not signed(from, m, p.auth) then return end
+  end
   local key = m.kind .. tostring(from) .. ":" .. m.id
   local p = partial[key]
   if m.seq == 1 then
@@ -389,6 +471,11 @@ local function receive(from, m)
     if not meta then return end
     -- porta de outra aba deste computador: ela mesma junta os pedacos
     if m.kind == "q" and not servers[meta.port] and ports[meta.port] then return end
+    local session
+    if m.kind == "q" and m.mac ~= nil and servers[meta.port] then
+      session = trusted(from, m)
+      if not session then return end
+    end
     -- cheio, sai o mais antigo: quem so manda o primeiro pedaco nao trava os outros
     if not partial[key] then
       if count < MAXPARTIAL then count = count + 1
@@ -399,16 +486,18 @@ local function receive(from, m)
       end
     end
     serial = serial + 1
-    p = {meta = meta, parts = {}, n = m.n, at = serial}
+    p = {meta = meta, parts = {}, n = m.n, at = serial, auth = session, nonce = m.nonce}
     partial[key] = p
-  end
+  elseif p and m.kind == "q" and p.auth and not signed(from, m, p.auth) then return end
   if not p or m.seq ~= #p.parts + 1 or m.n ~= p.n then return end
   p.parts[m.seq] = m.data
   if m.seq < p.n then return end
   partial[key], count = nil, count - 1
   local meta = p.meta
   meta.body = table.concat(p.parts)
-  if m.kind == "q" then serve(from, m.id, meta)
+  if m.kind == "q" then
+    if p.auth and not fresh(p.auth, meta.port, p.nonce) then return end
+    serve(from, m.id, meta, p.auth)
   elseif m.kind == "s" then finish(m.id, nil, meta.status, meta.headers, meta.body)
   else finish(m.id, meta.code) end
 end
@@ -435,6 +524,12 @@ function M.event(e)
 end
 
 ---------------------------------------------------------------- servidor e cliente
+-- computador da rede do jogo que anuncia o protocolo (rednet.host), ou nil; espera ate 2 s
+function M.find(protocol)
+  if not online() then return nil end
+  local ok, id = pcall(rednet.lookup, protocol)
+  return ok and id or nil
+end
 -- handler(req, reply) atende HTTP; M.upgrade acrescenta o WebSocket na mesma porta
 function M.listen(port, handler)
   if ports[port] then return "EADDRINUSE" end
@@ -454,9 +549,12 @@ function M.stop()
   for port in pairs(servers) do M.close(port) end
   -- quem sai avisa o outro lado, que nao precisa esperar o ping
   for _, c in pairs(conns) do
-    control(c.peer, "r", c.id, c.side, {code = "ECONNRESET"})
+    control(c.peer, "r", c.id, c.side, {code = "ECONNRESET"}, c.auth)
     taken[c.key] = nil
   end
+  -- a aprovacao era deste programa: as chaves que ele pediu saem com ele
+  for server in pairs(mine) do sessions[server] = nil end
+  mine = {}
   conns, nconns = {}, 0
   for _, c in pairs(web) do if c.ws then pcall(c.ws.close) end end
   web = {}
@@ -466,19 +564,54 @@ end
 function M.request(o, cb)
   local to, port, path = M.parse(o.url)
   local me, id = os.getComputerID(), newId()
-  pending[id] = {to = to, cb = cb, timer = os.startTimer(o.timeout or M.TIMEOUT)}
-  local function refuse(code) os.queueEvent("nexus_net", to, {v = 1, kind = "e", id = id, seq = 1, n = 1, data = "", code = code}) end
+  local session = to ~= me and sessions[to] or nil
+  pending[id] = {to = to, cb = cb, timer = os.startTimer(o.timeout or M.TIMEOUT), auth = session}
+  -- erro daqui mesmo: sem passar pela conferencia das respostas
+  local function refuse(code) pending[id].auth = nil os.queueEvent("nexus_net", to, {v = 1, kind = "e", id = id, seq = 1, n = 1, data = "", code = code}) end
   local body = o.body or ""
   if to ~= me and not online() then refuse("ENETUNREACH") return id end
   if #body > M.MAXBODY then refuse("EMSGSIZE") return id end
   local meta = {port = port, method = (o.method or (o.body and "POST" or "GET")):upper(), path = (path:gsub(" ", "%%20")), headers = o.headers or {}}
   if not CHECK.q(meta) then refuse("EINVAL")
-  elseif not send(to, "q", id, meta, body) then refuse("ENETUNREACH") end
+  elseif not send(to, "q", id, meta, body, session) then refuse("ENETUNREACH") end
   return id
 end
 function M.cancel(id)
   local p = pending[id]
   if p then pending[id] = nil os.cancelTimer(p.timer) end
+end
+
+---------------------------------------------------------------- verificacao
+function M.verified(server) return sessions[server] ~= nil end
+function M.forget(server) sessions[server], mine[server] = nil, nil end
+-- combina a chave com pc<server>. players: ticket/redeem (players.lua). true, ou nil e o motivo.
+-- Revela a ele quem esta nesta tela: so com o aceite da pessoa. Espera a resposta: chame em paralelo a M.run
+function M.verify(server, players)
+  local me = os.getComputerID()
+  if server == me or not players then return nil end
+  if sessions[server] and not sessions[server].player then return true end
+  if not online() then return nil, "sem modem" end
+  local got, fail = assert(loadfile("/nexus/get.lua", nil, env))().need("auth") -- so quem verifica baixa
+  if got ~= true then return nil, fail or "o Nexus foi atualizado" end
+  -- um bilhete para este mesmo computador e aleatoriedade do servidor do jogo, que nunca sai daqui
+  local seed, why = players.ticket(me, "")
+  if not seed then return nil, why end
+  players.redeem(seed)
+  local key = "nx1" .. auth().hmac(seed, newId()):sub(1, 61)
+  local ticket
+  ticket, why = players.ticket(server, key)
+  if not ticket then return nil, why end
+  local session = {key = key, n = 0, marks = {}}
+  hello[server] = session
+  local timer = os.startTimer(2)
+  emit(server, {v = 1, kind = "h", t = "hi", ticket = ticket}, session)
+  repeat
+    local e, a = os.pullEvent()
+  until e == "nexus_verified" and a == server or e == "timer" and a == timer
+  hello[server] = nil
+  os.cancelTimer(timer)
+  if sessions[server] == session then return true end
+  return nil, "pc" .. server .. " n\227o confirmou a chave"
 end
 
 ---------------------------------------------------------------- no lugar do http do CraftOS (navegador)

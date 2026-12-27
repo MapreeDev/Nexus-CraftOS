@@ -1,16 +1,18 @@
 -- o instalador grava exatamente o que esta em src/ e nao estraga nada se algo falhar
 local function real(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
-local disk, order, fail, list, flying, peak, FREE, die
+local disk, order, fail, list, flying, peak, FREE, die, offline, fail404
+local changed, full = {}, nil -- publicados diferentes; escrita que falha por disco cheio
 table.unpack = table.unpack or unpack -- o CraftOS tem table.unpack
 sleep = function() end
 http = {get = function(o)
-  local n = o.url:match("^base/(.*)")
+  local n = o.url:match("^base/(.*)") or o.url
   flying = flying + 1
   peak = math.max(peak, flying)
   if coroutine.running() then coroutine.yield() end -- como no jogo: outras tarefas andam
   flying = flying - 1
-  if n == fail then return nil, "404" end
-  local body = n == "files.txt" and list or real("src/" .. n)
+  if n == fail then return nil, "404", fail404 end
+  if offline then return nil, "Could not connect" end
+  local body = n == "files.txt" and list or changed[n] or (n:find("install.lua$") and real("install.lua")) or real("src/" .. n)
   return {readAll = function() return body end, close = function() end}
 end}
 parallel = {waitForAll = function(...)
@@ -29,9 +31,17 @@ parallel = {waitForAll = function(...)
   end
 end}
 fs = {exists = function(p) return disk[p] ~= nil end, getSize = function(p) return #disk[p] end, getFreeSpace = function() return FREE end,
-  open = function(p)
+  delete = function(p) disk[p] = nil end,
+  move = function(a, b) assert(disk[a] and not disk[b], "move " .. a .. " " .. b) disk[a], disk[b] = nil, disk[a] end,
+  open = function(p, mode)
     if p == die then error("disco", 0) end
-    return {write = function(s) disk[p] = s order[#order + 1] = p end, close = function() end}
+    if mode:sub(1, 1) == "r" then
+      if not disk[p] then return nil, p .. ": No such file" end
+      return {readAll = function() return disk[p] end, close = function() end}
+    end
+    return {write = function(s)
+      if full and p:find(full, 1, true) then error("Out of space", 0) end
+      disk[p] = s order[#order + 1] = p end, close = function() end}
   end}
 local out = print
 print = function() end
@@ -62,7 +72,7 @@ FREE = 1000
 refused("gravou sem espaco")
 FREE = 1e6
 for _, bad in ipairs{"nexus/../startup.lua", "startup.lua", "/nexus/web.lua", "nexusx.lua", "nexus/a b.lua",
-  "nexus/a:b.lua", "nexus\\..\\x", "rom/nexus/x.lua"} do
+  "nexus/a:b.lua", "zapx.lua", "nexus\\..\\x", "rom/nexus/x.lua"} do
   list = published .. bad .. "\n"
   assert(refused("aceitou " .. bad):find("files.txt", 1, true), "erro sem explicar: " .. bad)
 end
@@ -73,21 +83,108 @@ end
 
 list = published
 assert(run())
--- gravado sem recuo e sem comentario: mesmo bytecode, com as mesmas linhas nos erros
+local G = assert(loadfile("src/nexus/get.lua"))()
+local function optional(name) return next(G.parts(name)) ~= nil end
+for _, name in ipairs{"nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/doom.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua", "nexus/files.lua", "nexus/auth.lua", "nexus/tv.lua", "nexus/zap/server.js", "nexus/zap/client.js", "nexus/zap/client.html"} do
+  assert(optional(name), "falhou: deveria ser sob demanda: " .. name)
+end
+for _, name in ipairs{"nexus.lua", "node.lua", "doom.lua", "zap.lua", "nexus/web.lua", "nexus/js/init.lua", "nexus/engine/init.lua", "nexus/get.lua", "nexus/net.lua"} do
+  assert(not optional(name), "falhou: faz parte do nucleo: " .. name)
+end
+-- enxugar nao muda o programa nem a linha dos erros
+local function same(a, b, name)
+  assert(string.dump(assert(load(a, "=x"))) == string.dump(assert(load(b, "=x"))), "falhou: enxugar mudou " .. name)
+end
 local before, after = 0, 0
 for _, name in ipairs(all) do
-  n = n + 1
-  local want, got = real("src/" .. name), assert(disk["/" .. name], "faltou " .. name)
-  if not name:find("%.lua$") then assert(got == want, "o instalador mudou " .. name)
-  else assert(string.dump(assert(load(got, "=x"))) == string.dump(assert(load(want, "=x"))), "o instalador mudou " .. name) end
-  before, after = before + #want, after + #got
+  local want = real("src/" .. name)
+  if name:find("%.lua$") then same(G.slim(want), want, name) end
+  local got = disk["/" .. name]
+  if optional(name) then assert(not got, "falhou: instalou o que e sob demanda: " .. name)
+  else
+    n = n + 1
+    assert(got == (name:find("%.lua$") and G.slim(want) or want), "falhou: faltou ou mudou " .. name)
+    after = after + #got
+  end
+  before = before + #want
 end
-assert(after < before * 0.9, "instalado sem enxugar: " .. after .. " de " .. before)
-assert(#order == n and not disk["/files.txt"], "gravou a mais")
+for _, tricky in ipairs{'local a = 1 .. "x" -- fim\nreturn a - -1, a .. .5, {[ [[k]] ] = 2}', 'local t = {[ [=[a]=] ]=3}\nreturn t, 3 .. .5',
+  'return "a\\\n -- nao e comentario", \'--[[ nem\', [[\n  -- texto\n]], --[==[ some\n\n ]==] 1', 'local x\nx = 0x1F\nreturn x and not x or x',
+  'return "\\z\n   fim", "\\\\" -- \\'} do
+  same(G.slim(tricky), tricky, tricky)
+end
+assert(after + #disk["/nexus/manifest"] < 650000, "falhou: nucleo grande demais: " .. after)
+assert(#order == n + 1 and not disk["/files.txt"], "gravou a mais")
 assert(order[#order] == "/nexus/version.lua", "version.lua nao foi o ultimo")
 assert(peak > 1 and peak <= 8, "downloads em paralelo: " .. peak)
 
+-- atualizar: mantem o que ja esta aqui (instalacao antiga completa nao perde nada), apaga so o que era do
+-- Nexus e saiu do projeto, e nunca arquivo do jogador
+local function install(want)
+  order = {}
+  return assert(loadfile("install.lua"))("base/", want)
+end
+disk["/nexus/node/init.lua"] = "velho"
+disk["/nexus/engine/webp.lua"] = "velho"
+disk["/nexus/velho.lua"] = "era do Nexus"
+disk["/nexus/meu.lua"], disk["/startup.lua"] = "do jogador", "do jogador"
+disk["/nexus/manifest"] = disk["/nexus/manifest"] .. "nexus/velho.lua\n../startup.lua\nstartup.lua\n"
+install()
+assert(not disk["/nexus/velho.lua"], "falhou: nao apagou o que saiu do projeto")
+assert(disk["/nexus/meu.lua"] == "do jogador" and disk["/startup.lua"] == "do jogador", "falhou: apagou arquivo do jogador")
+for _, name in ipairs{"nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua"} do
+  assert(disk["/" .. name] and disk["/" .. name] ~= "velho", "falhou: atualizacao perdeu " .. name)
+end
+assert(not disk["/nexus/doom.lua"], "falhou: instalou o Doom sem ninguem usar")
+
 -- instalacao interrompida na gravacao: a versao antiga fica, e o botao volta a aparecer
-die = order[math.floor(n / 2)]
+disk = {} install() disk["/nexus/version.lua"] = nil
+die = order[math.floor(#order / 2)]
 assert(not run() and not disk["/nexus/version.lua"], "version.lua gravado antes da hora")
-out("INSTALL OK", n .. " arquivos", before .. " -> " .. after .. " bytes")
+die = nil
+full = "nexus/web.lua"
+local ok, why = run()
+assert(not ok and tostring(why):find("disco cheio") and not disk["/nexus/version.lua"], "falhou: disco cheio sem motivo: " .. tostring(why))
+full = nil
+
+---------------------------------------------------------------- sob demanda
+local function get() return assert(loadfile("src/nexus/get.lua"))() end
+local function fresh() disk, order, offline, full, fail, fail404, changed, FREE = {}, {}, false, nil, nil, nil, {}, 1e6 install() order = {} end
+local function node_files() local c = 0 for k in pairs(disk) do if k:find("^/nexus/node/") or k == "/nexus/tunnel.lua" or k == "/nexus/auth.lua" then c = c + 1 end end return c end
+local said = {}
+local function say(s) said[#said + 1] = s end
+fresh()
+offline = true
+local ok, why = get().need("node", say)
+assert(not ok and why:find("rede") and node_files() == 0, "falhou: sem rede: " .. tostring(why))
+assert(said[1] and said[1]:find("Node"), "falhou: nao avisou que ia baixar")
+offline, FREE = false, 5000
+ok, why = get().need("node", say)
+assert(not ok and why:find("espa") and why:find("KB") and node_files() == 0, "falhou: sem espaco: " .. tostring(why))
+FREE, full = 1e6, "nexus/node/ws.js"
+ok, why = get().need("node", say)
+assert(not ok and why:find("espa") and node_files() == 0, "falhou: disco cheio no meio deixou pedacos: " .. tostring(why) .. node_files())
+for k in pairs(disk) do assert(not k:find("%.new$"), "falhou: sobrou " .. k) end
+full = nil
+assert(get().need("node", say) == true and node_files() == 16, "falhou: Node sob demanda: " .. node_files())
+assert(disk["/nexus/node/init.lua"] == get().slim(real("src/nexus/node/init.lua")), "falhou: veio sem enxugar")
+said, order = {}, {}
+assert(get().need("node", say) == true and #order == 0 and #said == 0, "falhou: baixou de novo")
+assert(get().need("webp", say) == true and disk["/nexus/engine/webpl.lua"], "falhou: WebP sob demanda")
+-- a publicada mudou: atualiza tudo junto, nunca mistura
+for _, how in ipairs{"conteudo", "404"} do
+  fresh()
+  local web = real("src/nexus/web.lua") .. "\n-- novo\nlocal NOVO = 1"
+  changed["nexus/web.lua"] = web
+  if how == "404" then
+    fail, fail404 = "nexus/doom.lua", {}
+    list = published:gsub("nexus/doom%.lua\n", "nexus/doom2.lua\n")
+    changed["nexus/doom2.lua"] = "return 2"
+  else changed["nexus/doom.lua"] = "return 1" end
+  local r, e = get().need("doom", say)
+  assert(r == "updated", "falhou: " .. how .. ": " .. tostring(r) .. " " .. tostring(e))
+  assert(disk["/nexus/web.lua"] == get().slim(web), "falhou: misturou versoes")
+  if how == "conteudo" then assert(disk["/nexus/doom.lua"] == "return 1" and disk["/nexus/tunnel.lua"], "falhou: sem o que pediu") end
+  list = published
+end
+out("INSTALL OK", n .. " no nucleo", before .. " -> " .. after .. " bytes")

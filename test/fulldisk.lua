@@ -15,9 +15,17 @@ fs.open = function(p, mode)
   return {write = function() tried = true error("/nexus/tempos.log: Out of space", 0) end, close = function() end}
 end
 MON = nil MONS.right = nil PC.w, PC.h = 40, 30
-local start = os.clock()
-function IDLE() if os.clock() - start < 0.6 then return {"nada"} end return nil end
+local saved = false
+settings.set = function() end
+settings.save = function() saved = true error("Out of space", 0) end
+local start, zoomed = os.clock(), false
+function IDLE()
+  if os.clock() - start < 0.6 then return {"nada"} end
+  if not zoomed then zoomed = true Q[#Q + 1] = {"key", "equals"} return {"key", "leftCtrl"} end
+  if os.clock() - start < 1.2 then return table.remove(Q, 1) or {"nada"} end
+  return nil
+end
 local ok, err = pcall(assert(loadfile("/nexus/web.lua")), "https://t.test/")
-assert(tried, "falhou: o teste nao chegou a gravar")
+assert(tried and saved, "falhou: o teste nao chegou a gravar")
 assert(ok, "falhou: o disco cheio derrubou o navegador: " .. tostring(err))
 print("FULLDISK OK")

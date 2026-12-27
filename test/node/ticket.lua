@@ -8,10 +8,14 @@ local PLAYERS = [[
 local M = {}
 local function wait() local t = os.startTimer(0.05) repeat local _, id = os.pullEvent("timer") until id == t end
 function M.using() wait() if not GAME.mod then return nil, "sem o mod" end return GAME.here end
-function M.ticket(server, challenge) wait() if GAME.swap then GAME.here, GAME.swap = GAME.swap end GAME.asked[#GAME.asked + 1] = server .. " " .. challenge return "bilhete" .. #GAME.asked end
+function M.redeem() return {} end
+function M.ticket(server, challenge) wait()
+  if challenge == "" then return "semente" end
+  if challenge:find("^nx1") then GAME.key = challenge return "chave" end
+  if GAME.swap then GAME.here, GAME.swap = GAME.swap end GAME.asked[#GAME.asked + 1] = server .. " " .. challenge return "bilhete" .. #GAME.asked end
 return M
 ]]
-local PAGE = [==[<title>Entrar</title><p id=out>-</p><button id=b>Pedir</button> <a href=/outra>sair</a> <button id=f>Fugir</button><script>
+local PAGE = [==[<title>Entrar</title><p id=out>-</p><button id=b>Pedir</button> <button id=c>Canal</button> <a href=/outra>sair</a> <button id=f>Fugir</button><script>
 var out = document.getElementById('out'), n = 0
 function ask(challenge) {
   if (!window.nexus) { out.textContent = 'sem nexus'; return }
@@ -19,13 +23,14 @@ function ask(challenge) {
   nexus.ticket(challenge, 99).then(t => { out.textContent = i + ' recebeu ' + t }, e => { out.textContent = i + ' erro ' + e.message })
 }
 document.getElementById('b').onclick = () => ask('abc')
+document.getElementById('c').onclick = () => ask('nx1abc')
 document.getElementById('f').onclick = () => { ask('abc'); setTimeout(() => { location.href = '/outra' }, 800) }
 </script>]==]
 local SERVER = [[
 const http = require('http')
 http.createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html')
-  res.end(req.url === '/outra' ? '<title>Outra</title><p>outra pagina</p>' : req.url === '/longo' ?
+  res.end(req.url === '/quem' ? '<title>Quem</title><p>sou ' + (req.socket.player ? req.socket.player.name : 'ninguem') : req.url === '/outra' ? '<title>Outra</title><p>outra pagina</p>' : req.url === '/longo' ?
     '<p id=out></p><script>nexus.ticket("x".repeat(65)).catch(e => { document.getElementById("out").textContent = e.message })</script>' : PAGE)
 }).listen(80)
 ]]
@@ -33,6 +38,8 @@ http.createServer((req, res) => {
 local W = S.world()
 local server = W.computer(1, {files = {["/s.js"] = "const PAGE = " .. string.format("%q", PAGE):gsub("\\\n", "\\n") .. "\n" .. SERVER}})
 local b = W.computer(2)
+-- o servidor tem o mod: le a chave que veio no desafio do bilhete
+server.env.nexus_players = {redeem = function(token) return token == "chave" and {uuid = "u-ana", name = "Ana", from = 2, challenge = game.key} or nil end}
 server.node("/s.js")
 W.run(500)
 b.browser("pc1")
@@ -73,8 +80,10 @@ local function click(word, wait)
   run(wait or 700)
 end
 
+see("[n\227o verificado]")
 click("Pedir")
 see("Entrar em pc1 como Ana?")
+S.eq(game.key, nil, "sem aceite, nenhuma chave vai ao servidor")
 S.eq(#game.asked, 0, "nada e pedido antes de a pessoa aceitar")
 -- teclado e monitor nao aceitam
 b.push("key", "enter") b.push("char", "s")
@@ -91,6 +100,19 @@ S.eq(game.asked[1], "1 abc", "o servidor vem do endereco, nao da pagina")
 S.eq(find("Entrar em pc1"), nil, "o aviso some")
 click("Pedir")
 see("2 recebeu bilhete2")
+S.eq(find("[verificado]"), nil, "a pagina que ja estava aberta segue nao verificada")
+-- aprovado: dali em diante a conexao e conferida, e a pagina diz
+b.push("char", "p") for c in ("c1/quem"):gmatch(".") do b.push("char", c) end b.push("key", "enter")
+see("sou Ana")
+see("[verificado]")
+b.push("key", "backspace") run(3000)
+see("Pedir")
+-- a pagina nao pode pedir um bilhete com cara de chave de conexao
+click("Canal")
+see("erro desafio reservado")
+b.push("key", "f5") run(3000)
+click("Pedir") see("1 recebeu bilhete3")
+click("Pedir") see("2 recebeu bilhete4")
 
 -- outra pessoa na mesma tela: pergunta de novo, e o nao vale para a pagina toda
 game.here = {BIA}

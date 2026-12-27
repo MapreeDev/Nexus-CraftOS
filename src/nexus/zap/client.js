@@ -2,6 +2,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var ws, me, token = localStorage.getItem('zap'), ready = false, delay = 1000;
   var convs = {}, people = [], msgs = [], last = 0;
+  var approved = false, upgraded = false;
   var outbox = [], flying = false, serial = 0, run = Math.random().toString(36).slice(2, 8);
   var view = 'auth', open = null, picks = {}, typingAt = -1e9, typingTimer, call = null, ringTimer;
   var ERRORS = { badcode: 'código errado ou vencido: reabra a tela do servidor', full: 'servidor lotado',
@@ -161,7 +162,7 @@
       // com o bilhete do jogo o navegador pergunta e entra; sem ele, fica o código
       var socket = ws;
       if (window.nexus && m.challenge) window.nexus.ticket(m.challenge).then(function (ticket) {
-        if (ws === socket && !me) send({ t: 'ticket', ticket: ticket, after: 0 });
+        if (ws === socket && !me) { approved = true; send({ t: 'ticket', ticket: ticket, after: 0 }); }
       }).catch(function () {});
       token = me = open = null; ready = flying = false;
       convs = {}; msgs = []; outbox = []; people = []; last = 0;
@@ -170,14 +171,16 @@
     },
     ready: function (m) {
       ready = true; delay = 1000; flying = false;
-      me = m.me; people = m.people; token = m.token;
-      localStorage.setItem('zap', token);
+      me = m.me; people = m.people; token = m.token || null;
+      if (token) localStorage.setItem('zap', token); else localStorage.removeItem('zap');
       m.convs.forEach(function (c) { convs[c.id] = c; });
       m.msgs.forEach(keep);
       if (m.msgs.length) send({ t: 'got', seq: last });
       status();
       if (view === 'auth') show(open ? 'chat' : 'list');
       draw();
+      // aprovado, o navegador passa a conferir as conexoes: a proxima entra sem segredo
+      if (approved && !m.verified && !upgraded) { upgraded = true; ws.close(); return; }
       pump();
     },
     msg: function (m) {

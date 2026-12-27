@@ -24,13 +24,13 @@ local function start(p, src, answers, ...)
   local function put(x,b) F[x]=b mt=(mt or 0)+1 p.mod[x]=mt mk(x:match("^(.+)/[^/]*$")) end p.put=put
   e.fs={exists=function(x) return F[x]~=nil or D[x]==true end,isDir=function(x) return D[norm(x)]==true end,makeDir=mk,
     delete=function(x) F[x]=nil for _,k in ipairs(under(x)) do F[k]=nil end D[x]=nil end,
-    move=function(a,b) assert(F[b]==nil and F[a]) put(b,F[a]) F[a]=nil end,copy=function(a,b) assert(F[b]==nil and F[a]) put(b,F[a]) end,
+    move=function(a,b) assert(F[b]==nil and F[a]) put(b,F[a]) F[a]=nil end,copy=function(a,b) assert(F[b]==nil and F[a]) if p.full then error("Out of space",0) end put(b,F[a]) end,
     getSize=function(x) return #F[x] end,attributes=function(x) return {modified=p.mod[x],size=#F[x]} end,
     combine=function(a,b) local o={} for q in (a.."/"..b):gmatch("[^/]+") do if q==".." then if #o>0 and o[#o]~=".." then o[#o]=nil else o[#o+1]=q end elseif q~="." then o[#o+1]=q end end return table.concat(o,"/") end,
     list=function(x) x=norm(x) assert(D[x],"nao e pasta "..x) local seen,o={},{} local function add(k) if k:sub(1,#x+1)==x.."/" then local n=k:sub(#x+2):match("^[^/]+") if n and not seen[n] then seen[n]=true o[#o+1]=n end end end for k in pairs(F) do add(k) end for k in pairs(D) do add(k) end return o end,
     open=function(x,m) if m:sub(1,1)=="r" then return {readAll=function() return F[x] end,close=function() end} end
       if failWrite then return nil,"disco cheio" end
-      local b=m=="a" and F[x] or "" return {write=function(t) b=b..t end,close=function() put(x,b) end} end}
+      local b=m=="a" and F[x] or "" return {write=function(t) if p.full then error("Out of space",0) end b=b..t end,close=function() put(x,b) end} end}
   e.sleep=function(n) local t=now+n repeat p.dead=t local ev=coroutine.yield() if ev=="TERM" then error("Terminated",0) end until now>=t end
   local args={...}
   e.shell={getRunningProgram=function() return p.prog or "nexusnet.lua" end,run=function(...) p.shell=table.concat({...}," ") p.runs=p.runs or {} p.runs[#p.runs+1]=p.shell if p.noblock and not (p.once and p.shell=="shell") then return true end while true do p.dead=nil coroutine.yield() end end}
@@ -133,6 +133,27 @@ for round=1,60 do
   run(16) for i=2,4 do eq(tree(all[i]),tree(s),"aleatorio "..round) assert(all[i].co,all[i].err) end end
 -- senha errada nao acessa
 local m=pc(5,cfg("mau","errada")) eq(select(2,cli(m,"sync")),"senha errada","sync senha")
+
+-- ===== disco cheio: o jogo lanca erro na gravacao =====
+pcs={} hosts={}
+local s,a,b=pc(1,cfg"srv"),pc(2,cfg"a"),pc(3,cfg"b")
+s.prog="server/nexusnet.lua" start(s,SRC,nil,"server") start(a,SRC,nil,"share") start(b,SRC,nil,"share") run(5)
+a.full=true a.files["/nexusnet.log"]=string.rep("x",100) wr(b,"cheio","1") run(12)
+assert(a.co,"falhou: disco cheio derrubou o cliente: "..tostring(a.err))
+for k in pairs(a.files) do assert(not k:find("%.tmp$") and not k:find("%.part$"),"falhou: sobrou "..k) end
+a.full=false run(12) eq(a.files[W.."cheio"],"1","falhou: com espaco volta a sincronizar")
+s.full=true wr(b,"mais","2") run(12) assert(s.co,"falhou: disco cheio derrubou o LAB: "..tostring(s.err))
+local c=pc(4,cfg"c") assert(select(2,cli(c,"set","k","v")):find("sem espaco"),"falhou: set sem motivo")
+s.full=false run(12) eq(s.files[W.."mais"],"2","LAB volta a receber")
+local d=pc(5) d.full=true d.prog="server/nexusnet.lua" start(d,SRC,nil,"install","pc") run(5)
+assert(tostring(d.err):find("sem espaco"),"falhou: instalar sem motivo: "..tostring(d.err)) eq(d.rebooted,nil,"nao reinicia")
+local i=pc(6) i.full=true WEB=SRC i.noblock=true i.prog="wget.lua" start(i,INSTALL,nil,"pc") assert(tostring(i.err):find("sem espaco"),"falhou: instalador: "..tostring(i.err)) WEB=nil
+for k in pairs(i.files) do assert(k=="/wget.lua","falhou: ficou "..k) end
+-- o LAB que roda em segundo plano (boot) registra no log, e o log cheio nao o derruba
+pcs={} hosts={} local s,a=pc(1,{["/nexusnet.cfg"]=ser{network="casa",name="srv",pass="x",role="server"}}),pc(2,cfg"a")
+s.prog="server/nexusnet.lua" start(s,SRC,nil,"boot") run(3) s.full=true
+assert(select(2,cli(a,"set","k","v")):find("sem espaco")) assert(s.co,"falhou: "..tostring(s.err))
+eq(cli(a,"keys"),"","LAB segue atendendo")
 
 -- ===== atualizacao =====
 pcs={} hosts={} WEB=nil

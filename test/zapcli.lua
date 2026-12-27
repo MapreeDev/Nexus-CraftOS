@@ -37,8 +37,8 @@ local function push(s) inbox[#inbox + 1] = s end
 http.get = function(o)
   local path = o.url:match("^https://zap%.test(.*)$")
   local body, kind = "", "text/plain"
-  if path == "/" then body, kind = file("apps/zap/client.html"):gsub("<script src", function() return FAKE .. "<script src" end, 1), "text/html"
-  elseif path == "/client.js" then body, kind = file("apps/zap/client.js"), "text/javascript"
+  if path == "/" then body, kind = file("src/nexus/zap/client.html"):gsub("<script src", function() return FAKE .. "<script src" end, 1), "text/html"
+  elseif path == "/client.js" then body, kind = file("src/nexus/zap/client.js"), "text/javascript"
   elseif path and path:find("^/ws") then
     if o.body ~= "poll" then sent[#sent + 1] = o.body end
     body, kind = "[" .. table.concat(inbox, ",") .. "]", "application/json"

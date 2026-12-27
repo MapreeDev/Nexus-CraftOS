@@ -1,5 +1,6 @@
 doom.lua
 nexus.lua
+nexus/auth.lua
 nexus/doom.lua
 nexus/engine/css.lua
 nexus/engine/dom.lua
@@ -14,6 +15,7 @@ nexus/engine/value.lua
 nexus/engine/webp.lua
 nexus/engine/webpl.lua
 nexus/files.lua
+nexus/get.lua
 nexus/home.lua
 nexus/identity.lua
 nexus/js/bigint.lua
@@ -50,4 +52,8 @@ nexus/version.lua
 nexus/web.lua
 nexus/webnet.lua
 nexus/websocket.lua
+nexus/zap/client.html
+nexus/zap/client.js
+nexus/zap/server.js
 node.lua
+zap.lua

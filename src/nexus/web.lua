@@ -6,7 +6,6 @@ local http = net.wrap(http)
 local os = setmetatable({pullEvent = net.pull}, {__index = os})
 local W = assert(loadfile(DIR .. "/webnet.lua", nil, _ENV))(http)
 local E = assert(loadfile(DIR .. "/engine/init.lua", nil, _ENV))(DIR .. "/engine")
-local tv = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()
 local sound = assert(loadfile(DIR .. "/sound.lua", nil, _ENV))()
 local native = term.current()
 local floor, max, min = math.floor, math.max, math.min
@@ -15,7 +14,10 @@ local floor, max, min = math.floor, math.max, math.min
 local VERSION = dofile(DIR .. "/version.lua")
 local VERSION_URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/src/nexus/version.lua"
 local newer -- versao publicada, quando maior que a instalada
-local function home() return assert(loadfile(DIR .. "/home.lua", nil, _ENV))(VERSION, newer) end
+local function home(zap)
+  os.queueEvent("web_scout") -- procura de novo quem tem Zap (scout)
+  return assert(loadfile(DIR .. "/home.lua", nil, _ENV))(VERSION, newer, zap)
+end
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 local function errorHtml(url, msg)
   return '<title>Erro</title><style>body{margin:16px;background:#1c1917;color:#fafaf9}h3{color:#f87171}a{background:#ff9233;color:#1c1917;padding:8px;display:inline-block}</style><h3>N\227o consegui abrir</h3><p>'
@@ -104,7 +106,7 @@ end
 
 -- ===== estado =====
 local views = {}                       -- telas: {t=, w=, h=, touch=nome}
-local identity = assert(loadfile(DIR .. "/identity.lua", nil, _ENV))(DIR, function() return views end)
+local identity = assert(loadfile(DIR .. "/identity.lua", nil, _ENV))(DIR, function() return views end, net)
 local url, status = "local/home", ""
 local key = url                        -- chave da pagina atual em "saved"
 local parsed                           -- pagina lida (serve para redesenhar em outro tamanho)
@@ -168,6 +170,7 @@ local function chrome(v)
   local pg = v.page
   local pos = pg and pg.h > v.h - 2 and floor(100 * v.scroll / max(1, pg.h - v.h + 2)) .. "%" or ""
   local st = status ~= "" and status or (pg and pg.title or "")
+  if status == "" and pg and pg.verified ~= nil then st = (pg.verified and "[verificado] " or "[n\227o verificado] ") .. st end
   local zoom = v.w >= 26 and " -  " .. pad(v.zoom .. "%", 4) .. "  + " or ""
   local mid = pad(" ^  v  " .. E.show(st), v.w - #pos - 1 - #zoom)
   line(v, v.h, mid .. pos .. " " .. zoom, light, dark)
@@ -235,6 +238,14 @@ local function onAll(fn) for _, v in ipairs(views) do pcall(fn, v) end end
 local function drawAll() if video then return end onAll(function(v) v.t.setCursorBlink(false) v.strip = nil if not v.page then setPalette(v) end body(v) chrome(v) end) end
 local function drawBars() onAll(chrome) end
 local function setStatus(s) status = s drawBars() end
+-- partes que nao vem na instalacao (get.lua): baixa na primeira vez; devolve o motivo se nao der.
+-- se a publicada mudou, o Nexus inteiro foi atualizado e o navegador abre de novo
+function nav.part(key)
+  local ok, why = assert(loadfile(DIR .. "/get.lua", nil, _ENV))().need(key, setStatus)
+  if ok == "updated" then nav.reopen, alive, why = true, false, "Nexus atualizado" os.queueEvent("web_part") end
+  if ok ~= true then return why end
+end
+E.need = nav.part
 
 -- ===== carregar =====
 local last, light = 0, 0
@@ -497,7 +508,7 @@ local function render(p, ready_, quiet)
         r.title = "[sem estilo] " .. (r.title or "")
       end
       pg = r
-      pg.home, pg.net, pg.files, pg.media = p.home, p.net, p.files, p.media
+      pg.home, pg.net, pg.files, pg.media, pg.verified = p.home, p.net, p.files, p.media, p.verified
       made[key] = pg
     end
     v.page = pg
@@ -999,7 +1010,8 @@ local function work(j)
       return
     end
     local yt, id = youtube(j.url)
-    local via = yt and tv.find()
+    local tv = yt and not nav.part("video") and nav.mod("tv")
+    local via = tv and tv.find()
     if yt == "video" and via then -- o player roda na aba ui
       if j.gen ~= gen then error(CANCEL, 0) end
       queue, nav.auto = {}, nil
@@ -1010,16 +1022,23 @@ local function work(j)
     local html, own
     local disk = j.url:find("^local/arquivo") ~= nil
     if disk then
-      local images
-      html, images, own = nav.mod("files").page(j.url)
+      local why, images = nav.part("files")
+      if why then html = errorHtml(j.url, why)
+      else html, images, own = nav.mod("files").page(j.url) end
       for u, d in pairs(images or {}) do bytes[u] = d end
-    elseif j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
+    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
       setStatus("abrindo...")
+      -- pagina da rede do jogo: diz se veio conferida (net.verify)
       local b, kind, code, final
+      local peer = net.parse(j.url)
+      if peer and peer == os.getComputerID() then peer = nil end
+      local was = peer and net.verified(peer)
       if not yt then b, kind, code, final = W.get(j.url, j.post)
       elseif via then code, b = tv.get(via, id)
-      else b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200 end
+      elseif tv then b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200
+      else kind = "sem o player de v\237deo" end
       if j.gen ~= gen then error(CANCEL, 0) end
+      if peer then j.verified = was and net.verified(peer) or false end
       if b and not yt and final ~= j.url then -- redirecionou
         url, j.url = final, final
         if not j.post then key, j.key = final, final end
@@ -1036,6 +1055,7 @@ local function work(j)
     if skip and nav.hops < 3 then return go(skip, true) end -- no maximo duas trocas seguidas
     local p = parse(html, j.url)
     p.title = p.title or j.url
+    p.verified = j.verified
     p.home, p.net, p.files = j.url == "local/home", j.url == "local/nexusnet", own
     if not disk and (html:find("<[vViI][iIfF]") or html:find("og:video", 1, true) or html:find("VideoObject", 1, true)) then
       p.media = nav.mod("media").page(html, j.url)
@@ -1139,7 +1159,7 @@ local function zoom(v, d)
   local t = {}
   for k, z in pairs(settings.get("nexus.zoom") or {}) do t[k] = z end
   t[v.touch or "pc"] = to
-  if settings.set then settings.set("nexus.zoom", t) settings.save() end
+  if settings.set then settings.set("nexus.zoom", t) pcall(settings.save) end -- disco cheio: o zoom vale ate fechar
   F.close()
   pcall(chrome, v)
   redraw()
@@ -1382,7 +1402,9 @@ function nav.play(target)
     return kind == "video" and id or nil
   end)
   if not found then return say(why) end
-  local via = tv.find()
+  local why_tv = nav.part("video")
+  if why_tv then return say(why_tv) end
+  local via = nav.mod("tv").find()
   if not via then return say("Sem v\237deo: falta o nexus-relay.jar") end
   setStatus("")
   nav.watch(found.id and "v=" .. found.id or "u=" .. W.urlencode(found.url) .. "&r=" .. W.urlencode(found.ref), via)
@@ -1416,8 +1438,8 @@ local function ui()
     elseif k == "web_tv" and video then
       local playing = video
       local why
-      if playing.doom then why = nav.mod("doom").run()
-      else why = tv.play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
+      if playing.doom then why = nav.part("doom") or nav.mod("doom").run()
+      else why = nav.mod("tv").play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
       video = nil
       if not playing.leave then -- a pagina segue ali, na mesma rolagem
         if parsed and parsed.media then parsed.media.note = why end
@@ -1455,8 +1477,19 @@ drawAll()
 local arg1 = table.concat({...}, " ")
 url = arg1 ~= "" and address(arg1) or "local/home"
 go(url, true)
+-- o Zap so aparece na pagina inicial quando ha um servidor na rede; a busca leva 2 s, fora da carga
+local function scout()
+  while true do
+    local zap = net.find("nexus-zap")
+    if zap ~= nav.zap then
+      nav.zap = zap
+      if url == "local/home" and not F.active() then go(url, true) end
+    end
+    os.pullEvent("web_scout")
+  end
+end
 local function asker() identity.run(function() return js end, body) end
-local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker)
+local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker, scout)
 for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end
@@ -1477,4 +1510,5 @@ if netRole then -- o instalador reinicia o PC; se voltar, algo deu errado
   if not done then printError(why) end
   return
 end
+if nav.reopen then return "reopen" end
 if not alive then return "update" end -- o nexus.lua atualiza e reabre

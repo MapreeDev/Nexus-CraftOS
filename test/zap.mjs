@@ -6,7 +6,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 
-const { createApp, MAXFILE } = createRequire(import.meta.url)('../apps/zap/server.js');
+const { createApp, MAXFILE } = createRequire(import.meta.url)('../src/nexus/zap/server.js');
 const tick = () => new Promise(r => setImmediate(r));
 
 const ANA = { uuid: 'aaaa-1', name: 'Ana' }, BIA = { uuid: 'bbbb-2', name: 'Bia' }, CAIO = { uuid: 'cccc-3', name: 'Caio' };
@@ -28,14 +28,14 @@ function world(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zap-')), disk = fs) 
   w.fire = ms => { for (const t of [...w.timers]) if (t.ms === ms) { w.timers.delete(t); t.f(); } };
   w.players = players;
   w.get = url => { const res = { headers: {}, writeHead(s, h) { this.status = s; Object.assign(this.headers, h); }, end(b) { this.body = String(b ?? ''); } }; handler({ url, method: 'GET' }, res); return res; };
-  w.connect = (remote = 'pc7') => {
+  w.connect = (remote = 'pc7', player) => {
     const s = Object.assign(new EventEmitter(), { got: [], closed: false });
     s.send = d => s.got.push(JSON.parse(d));
     s.close = s.terminate = () => { if (!s.closed) { s.closed = true; s.emit('close'); } };
     s.say = async o => { s.emit('message', Buffer.from(typeof o === 'string' ? o : JSON.stringify(o))); await tick(); await tick(); };
     s.last = t => s.got.filter(m => m.t === t).at(-1);
     s.all = t => s.got.filter(m => m.t === t);
-    wss.emit('connection', s, { socket: { remoteAddress: remote } });
+    wss.emit('connection', s, { socket: { remoteAddress: remote, player } });
     return s;
   };
   // o jogador abre a tela do computador do servidor e le o codigo
@@ -201,10 +201,11 @@ const tests = {
     const token = a.last('ready').token;
     for (let i = 0; i < 100; i++) { w.time += 2000; await a.say({ t: 'send', cid: 'h' + i, to: BIA.uuid, text: i + ' ' + 'y'.repeat(490) }); }
     const files = fs.readdirSync(w.dir);
-    assert.equal(files.length, 2, files.join());
+    assert.deepEqual(files.sort(), ['zap-a.json', 'zap-b.json', 'zap.log']);
     for (const f of files) assert.ok(fs.statSync(path.join(w.dir, f)).size <= MAXFILE, f);
     // a proxima gravacao para no meio do arquivo
-    const cut = { ...fs, writeFileSync: (p, d) => { fs.writeFileSync(p, d.slice(0, d.length >> 1)); throw new Error('desligou'); } };
+    const half = f => (p, d) => { f(p, d.slice(0, d.length >> 1)); throw new Error('desligou'); };
+    const cut = { ...fs, writeFileSync: half(fs.writeFileSync), appendFileSync: half(fs.appendFileSync) };
     const w2 = world(w.dir, cut); await tick();
     const a2 = w2.connect(); await a2.say({ t: 'hello', token });
     await a2.say({ t: 'send', cid: 'perdida', to: BIA.uuid, text: 'z' });
@@ -215,6 +216,46 @@ const tests = {
     const msgs = a3.last('ready').msgs;
     assert.ok(msgs.at(-1).text.startsWith('99 '), 'o historico anterior fica inteiro');
     assert.ok(msgs.length > 10 && msgs.length < 100);
+  },
+  async 'com o historico cheio, mensagem nova nao regrava tudo'() {
+    let written = 0;
+    const count = f => (p, d) => { written += d.length; f(p, d); };
+    const w = world(undefined, { ...fs, writeFileSync: count(fs.writeFileSync), appendFileSync: count(fs.appendFileSync) });
+    await tick();
+    const a = await w.join(ANA), b = await w.join(BIA);
+    for (let i = 0; i < 80; i++) { w.time += 2000; await a.say({ t: 'send', cid: 'h' + i, to: BIA.uuid, text: i + ' ' + 'y'.repeat(490) }); }
+    written = 0;
+    for (let i = 0; i < 100; i++) {
+      w.time += 2000;
+      await a.say({ t: 'send', cid: 'n' + i, to: BIA.uuid, text: 'curta ' + i });
+      await b.say({ t: 'got', seq: a.last('ack').seq });
+      w.fire(30000);
+    }
+    assert.ok(written / 100 < 2000, 'bytes por mensagem: ' + written / 100);
+  },
+  async 'o que so esta no anexo volta, e uma linha cortada nao leva as outras'() {
+    const w = world(); await tick();
+    const a = await w.join(ANA);
+    const token = a.last('ready').token;
+    await a.say({ t: 'send', cid: 'j1', to: BIA.uuid, text: 'um' });
+    fs.appendFileSync(path.join(w.dir, 'zap.log'), '\n{"seq":99,"te');
+    const w2 = world(w.dir); await tick();
+    const a2 = w2.connect(); await a2.say({ t: 'hello', token });
+    await a2.say({ t: 'send', cid: 'j2', to: BIA.uuid, text: 'dois' });
+    const w3 = world(w.dir); await tick();
+    const a3 = w3.connect(); await a3.say({ t: 'hello', token });
+    assert.deepEqual(a3.last('ready').msgs.map(m => m.text), ['um', 'dois']);
+    assert.equal(a3.last('ready').convs[0].mine, a3.last('ready').msgs[1].seq, 'o lido de quem mandou volta junto');
+  },
+  async 'conexao verificada pela rede entra sem segredo, e os tokens antigos caem'() {
+    const w = world(); await tick();
+    const old = (await w.join(ANA)).last('ready').token;
+    const v = w.connect('pc7', { uuid: ANA.uuid, name: 'Ana' });
+    await v.say({ t: 'hello', token: 'qualquer' });
+    assert.equal(v.last('ready').me.name, 'Ana');
+    assert.deepEqual([v.last('ready').verified, v.last('ready').token], [true, undefined]);
+    const s = w.connect(); await s.say({ t: 'hello', token: old });
+    assert.equal(s.last('ready'), undefined, 'o token que passou sem verificacao nao vale mais');
   },
   async 'quem esta online no jogo'() {
     const w = world(); await tick();

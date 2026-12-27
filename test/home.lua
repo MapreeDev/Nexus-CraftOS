@@ -35,4 +35,25 @@ function IDLE()
 end
 assert(loadfile("/nexus/web.lua"))()
 assert(n > #steps, "falhou: parou cedo")
+-- sem servidor na rede o Zap nao aparece; com um, aparece sem tirar nada da vista, e o toque abre ele
+assert(not find(PC, "Zap"), "falhou: Zap sem servidor")
+local SERVER = 7
+rednet = {isOpen = function() return true end, open = function() end, send = function() return true end,
+  lookup = function(protocol) return protocol == "nexus-zap" and SERVER or nil end}
+local asked = {}
+http.request = function(o) asked[#asked + 1] = o.url return true end
+n, t = 0, os.clock()
+steps = {
+  function()
+    for name, m in pairs{computador = PC, monitor = MONS.right} do
+      assert(find(m, "Zap"), "falhou: sem o Zap no " .. name .. "\n" .. text(m))
+      for i, w in ipairs(WANT) do if i > 1 then assert(find(m, w), "falhou: " .. w .. " fora da vista no " .. name .. " com o Zap\n" .. text(m)) end end
+      shot(m, "home-zap-" .. name)
+    end
+    local x, y = find(PC, "Zap")
+    Q[#Q + 1] = {"mouse_click", 1, x, y} Q[#Q + 1] = {"mouse_up", 1, x, y} end,
+  function() assert(PC.rows[1][1]:find("pc7", 1, true), "falhou: o toque nao abriu o Zap: " .. PC.rows[1][1]) end,
+}
+assert(loadfile("/nexus/web.lua"))()
+assert(n > #steps, "falhou: parou cedo com o Zap")
 print("HOME OK")

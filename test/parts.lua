@@ -1,0 +1,62 @@
+-- o que e sob demanda e baixado no lugar onde e usado: comandos node e doom, botao Doom e imagem WebP
+_ENV = _ENV or _G
+if jit then jit.off() end
+dofile("test/sim.lua")
+local manifest = "base http://base/src/\nnexus/doom.lua 1:1\nnexus/tunnel.lua 1:1\nnexus/node/init.lua 1:1\nnexus/zap/server.js 1:1\n"
+fs = {
+  exists = function(p) return not (p == "/nexus/doom.lua" or p:find("^/nexus/node/") or p:find("^/nexus/zap/")) end,
+  getFreeSpace = function() return 1e6 end, isDir = function() return false end, list = function() return {} end,
+  open = function(p) if p == "/nexus/manifest" then return {readAll = function() return manifest end, close = function() end} end
+    return {write = function() end, close = function() end} end,
+}
+http.get = function() return nil, "Could not connect" end
+http.request = function() return true end
+
+-- comandos: sem rede, dizem o que faltou e nao quebram
+for _, cmd in ipairs{"src/node.lua", "src/doom.lua", "src/zap.lua"} do
+  local said = {}
+  local env = setmetatable({printError = function(s) said[#said + 1] = s end, print = function() end}, {__index = _G})
+  env._ENV = env
+  local lf = loadfile
+  env.loadfile = function(p) return lf(p, "t", env) end
+  local f = assert(io.open(cmd, "rb")) local src = f:read("*a") f:close()
+  local chunk = assert(load(src, "@" .. cmd, "t", env))
+  if setfenv then setfenv(chunk, env) end
+  local ok, e = pcall(chunk)
+  assert(ok, "falhou: " .. cmd .. " quebrou: " .. tostring(e))
+  assert(said[1] and said[1]:find("Sem rede"), "falhou: " .. cmd .. " sem o motivo: " .. tostring(said[1]))
+end
+
+-- motor: WebP pede a parte na primeira imagem, uma vez so, e sem ela diz o motivo
+local E = assert(loadfile("/nexus/engine/init.lua"))("src/nexus/engine")
+local f = assert(io.open("test/webp/a.webp", "rb")) local webp = f:read("*a") f:close()
+local asked = 0
+E.need = function(key) assert(key == "webp") asked = asked + 1 return "sem a parte" end
+local im, why = E.decode(webp, 10, 10, 10, 10)
+assert(not im and why == "sem a parte", "falhou: webp sem a parte: " .. tostring(why))
+E.decode(webp, 10, 10, 10, 10)
+assert(asked == 1, "falhou: pediu de novo: " .. asked)
+E = assert(loadfile("/nexus/engine/init.lua"))("src/nexus/engine")
+E.need = function() asked = asked + 1 end
+assert(E.decode(webp, 10, 10, 10, 10), "falhou: nao decodificou depois de baixar")
+
+-- botao Doom sem a parte e sem rede: avisa na tela e a pagina segue
+MON = nil MONS.right = nil PC.w, PC.h = 51, 19
+local n, t = 0, os.clock()
+local function find(w) for y = 2, PC.h - 1 do local x = PC.rows[y] and PC.rows[y][1]:find(w, 1, true) if x then return x, y end end end
+local steps = {
+  function() local x, y = find("Doom") assert(x, "falhou: sem o botao") Q[#Q + 1] = {"mouse_click", 1, x + 1, y} end,
+  function() assert(PC.rows[PC.h][1]:find("Sem rede para baixar o Doom", 1, true), "falhou: sem o motivo: " .. PC.rows[PC.h][1])
+    assert(find("Arquivos"), "falhou: a pagina nao voltou") end,
+}
+function IDLE()
+  if #Q > 0 then return table.remove(Q, 1) end
+  if os.clock() - t < 0.4 then return {"nada"} end
+  n, t = n + 1, os.clock()
+  if not steps[n] then return nil end
+  steps[n]()
+  return table.remove(Q, 1) or {"nada"}
+end
+assert(loadfile("/nexus/web.lua"))()
+assert(n > #steps, "falhou: parou cedo")
+print("PARTS OK")
