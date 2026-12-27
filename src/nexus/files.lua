@@ -65,15 +65,17 @@ local function view(path)
     return frame(n, back(path) .. "<p>O CraftOS n\227o decodifica MP4, e mandar o arquivo do disco ao relay n\227o \233 suportado: publique-o na rede e abra o endere\231o (<i>play https://...</i>).")
   end
   local s = read(path)
-  if e == "html" or e == "htm" then return W.decode(s), images end
+  if e == "html" or e == "htm" then return W.decode(s), nil, false end
   if s:sub(1, 4096):find("%z") then return frame(n, back(path) .. "<p>Arquivo bin\225rio (" .. size(#s) .. ")") end
   local cut = #s > BIG and "<p>(s\243 o come\231o)" or ""
   return frame(n, back(path) .. "<pre>" .. W.decode(s:sub(1, BIG)):gsub("&", "&amp;"):gsub("<", "&lt;") .. "</pre>" .. cut)
 end
--- pagina de um endereco local/arquivos... ou local/arquivo/...; o segundo valor sao as imagens dela
+-- pagina de um endereco local/arquivos... ou local/arquivo/...; depois, as imagens dela e se e do
+-- proprio explorador (um .html do disco nao ganha os links de arquivo)
 function F.page(url)
-  if url:find(VIEW, 1, true) == 1 then return view(W.urldecode(url:sub(#VIEW + 1))) end
-  return listing(W.urldecode(url:sub(#ROOT + 2)))
+  if url:find(VIEW, 1, true) ~= 1 then return listing(W.urldecode(url:sub(#ROOT + 2))), nil, true end
+  local html, images, own = view(W.urldecode(url:sub(#VIEW + 1)))
+  return html, images, own ~= false
 end
 
 -- ===== tocar do disco =====

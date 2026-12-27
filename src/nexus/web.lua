@@ -9,8 +9,10 @@ local floor, max, min = math.floor, math.max, math.min
 local HOME = [[<style>body{margin:0;background:#1c1917;color:#fafaf9}h1{color:#ff9233;text-align:center;margin:16px}
 p{margin:0 16px 16px;text-align:center;color:#a8a29e}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px 8px;padding:0 16px}
 .g a{background:#ff9233;color:#1c1917;padding:8px;text-align:center;display:block}
+.g.h{grid-template-columns:1fr 1fr;margin-bottom:16px}
 .u{background:#4ade80;color:#1c1917;padding:8px;text-align:center;display:block;margin:16px 16px 0}.v{color:#78716c;margin-top:16px}.g .b{background:#60a5fa}.g .c{background:#c084fc}</style>
 <title>Inicio</title><h1>Nexus</h1><p>Toque na barra de cima e escreva um site ou uma busca</p>
+<div class="g h"><a href="browser:edit:play ">Player de v&iacute;deo</a><a class=b href="browser:arquivos">Arquivos</a></div>
 <div class=g><a class=c href="https://www.youtube.com/">YouTube</a><a class=b href="browser:nexusnet">NexusNet</a><a href="https://neotrip.ai">NeoTrip</a><a class=b href="https://pt.wikipedia.org">Wikipedia</a>
 <a class=c href="https://minecraft.wiki">Minecraft Wiki</a><a href="https://tweaked.cc">CC: Tweaked</a>
 <a class=b href="https://news.ycombinator.com">Hacker News</a><a class=c href="https://html.duckduckgo.com/html/">DuckDuckGo</a></div>]]
@@ -81,7 +83,22 @@ local function youtube(u)
   local q = path:match("^/results%?.-search_query=([^&]*)")
   if q then return "pagina", "/search?q=" .. q end
 end
+local nav = {doc = {}, mods = {}}
+-- partes carregadas so quando usadas (media, files)
+function nav.mod(name)
+  nav.mods[name] = nav.mods[name] or assert(loadfile(DIR .. "/" .. name .. ".lua", nil, _ENV))(W)
+  return nav.mods[name]
+end
 local function address(s)
+  -- "play X": abre o video do endereco X, ou busca X no YouTube
+  local p = s:match("^%s*[pP][lL][aA][yY] +(.-)%s*$")
+  if p and p ~= "" then
+    if not p:find("^https?://") and (p:find(" ") or not p:match("^[%w%-]+%.[%w%.%-]+")) then
+      return "https://www.youtube.com/results?search_query=" .. W.urlencode(p)
+    end
+    nav.auto = W.normalize(p)
+    return nav.auto
+  end
   if s:lower():match("^%s*nexusnet%s*$") then return "local/nexusnet" end
   local q = s:match("^%s*[yY][tT] +(.-)%s*$")
   if q and q ~= "" then return "https://www.youtube.com/results?search_query=" .. W.urlencode(q) end
@@ -95,10 +112,9 @@ local key = url                        -- chave da pagina atual em "saved"
 local parsed                           -- pagina lida (serve para redesenhar em outro tamanho)
 local back, fwd = {}, {}
 -- navegacao dentro da mesma pagina (#ancora, pushState): nav.doc identifica o documento aberto
-local nav = {doc = {}}
 local gen, job, alive = 0, nil, true
 local running                          -- job que o worker esta fazendo (para cancelar)
-local video, relay                     -- id do video no player: enquanto isso, a pagina nao e desenhada
+local video                            -- {query, relay, leave} do video no player: enquanto isso, a pagina nao e desenhada
 local F                                -- formularios (engine/forms.lua), criado junto dos controles
 local cssCache, cssOrder = {}, {}
 
@@ -213,6 +229,7 @@ local function body(v)
     end
   end
   F.draw(v)
+  if pg.media then pg.media:draw(v, pg, nav.boxes(pg)) end
 end
 local function onAll(fn) for _, v in ipairs(views) do pcall(fn, v) end end
 local function drawAll() if video then return end onAll(function(v) v.t.setCursorBlink(false) v.strip = nil if not v.page then setPalette(v) end body(v) chrome(v) end) end
@@ -446,6 +463,7 @@ local function render(p, ready_, quiet)
   -- o monitor vem primeiro: ready_() avisa que a pagina esta pronta antes de fazer a do computador
   local made, told = {}, quiet or false
   F.page(p.root, quiet)
+  if p.media then p.media:update(p.root) end
   p.fragment = url:match("#(.+)$")
   for i, v in ipairs(views) do
     local cols = v.w
@@ -473,7 +491,7 @@ local function render(p, ready_, quiet)
         r.title = "[sem estilo] " .. (r.title or "")
       end
       pg = r
-      pg.home, pg.net = p.home, p.net
+      pg.home, pg.net, pg.files, pg.media = p.home, p.net, p.files, p.media
       made[key] = pg
     end
     v.page = pg
@@ -592,6 +610,7 @@ local function boxes(pg)
   pg.at = at
   return at
 end
+nav.boxes = boxes
 local function boxOf(at, n)
   if at[n] then return at[n] end
   for _, c in ipairs(n.children or {}) do local b = c.tag and boxOf(at, c) if b then return b end end
@@ -860,6 +879,8 @@ local function scripter()
           else
             local ok, err = pcall(function()
               E.rescan(s.p)
+              -- player criado por script numa pagina que nao declarava nenhum
+              if not s.p.media and (s.p.tags.video or s.p.tags.iframe) then s.p.media = nav.mod("media").page("", s.url) end
               for _, v in ipairs(views) do v.strip = nil end
               render(s.p, nil, true)
               drawBars()
@@ -922,13 +943,18 @@ local function work(j)
     local via = yt and tv.find()
     if yt == "video" and via then -- o player roda na aba ui
       if j.gen ~= gen then error(CANCEL, 0) end
-      queue, video, relay, status = {}, id, via, ""
-      os.queueEvent("web_tv")
+      queue, nav.auto = {}, nil
+      nav.watch("v=" .. id, via, true)
       return
     end
     pics, queue, ready, notes, born = {}, {}, {}, {}, os.epoch("utc")
-    local html
-    if j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
+    local html, own
+    local disk = j.url:find("^local/arquivo") ~= nil
+    if disk then
+      local images
+      html, images, own = nav.mod("files").page(j.url)
+      for u, d in pairs(images or {}) do bytes[u] = d end
+    elseif j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
       setStatus("abrindo...")
       local b, kind, code, final
       if not yt then b, kind, code, final = W.get(j.url, j.post)
@@ -948,12 +974,19 @@ local function work(j)
     end
     local p = parse(html, j.url)
     p.title = p.title or j.url
-    p.home, p.net = j.url == "local/home", j.url == "local/nexusnet"
+    p.home, p.net, p.files = j.url == "local/home", j.url == "local/nexusnet", own
+    if not disk and (html:find("<[vViI][iIfF]") or html:find("og:video", 1, true) or html:find("VideoObject", 1, true)) then
+      p.media = nav.mod("media").page(html, j.url)
+    end
     parsed = p
     for _, v in ipairs(views) do v.scroll = 0 end
     render(p, done)
+    if nav.auto == j.url then -- "play endereco": ja abre o player
+      nav.auto = nil
+      os.queueEvent("web_play")
+    end
     if url:find("#", 1, true) then nav.toHash() end
-    if settings.get("nexus.js", true) and not p.home and not j.nojs and hasScript(p.root) then
+    if settings.get("nexus.js", true) and not p.home and not disk and not j.nojs and hasScript(p.root) then
       -- pagina com script nao e guardada: voltar roda tudo de novo
       js = {p = p, html = html, size = letters(p.root), url = j.url, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
       os.queueEvent("web_js")
@@ -961,7 +994,7 @@ local function work(j)
       if told then drawBars() else done() end
       return
     end
-    if p.net then if told then drawBars() else done() end return end -- mostra o estado de agora: nao e guardada
+    if p.net or disk then if told then drawBars() else done() end return end -- mostra o estado de agora: nao e guardada
     local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
     local k = j.key .. "|" .. sizes()
@@ -1211,6 +1244,11 @@ local function click(v, x, y)
   end
   local pg = v.page
   if not pg then return end
+  if pg.media then
+    local watch = not v.pop and pg.media:hit(v, x, y)
+    if pg.media.note then pg.media.note = nil pcall(body, v) end
+    if watch then nav.play(watch) return end
+  end
   local px, py = x - max(0, floor((v.w - pg.w) / 2)), y - 1 + v.scroll
   -- o desenho tocado vale para este toque, mesmo que o estado novo mude a pagina
   local st = v.strip
@@ -1240,6 +1278,14 @@ local function click(v, x, y)
   if hit == "browser:update" and pg.home then alive = false return end
   if type(hit) ~= "string" then return end
   if hit == "browser:nexusnet" and pg.home then go("local/nexusnet") return end
+  if hit == "browser:arquivos" and pg.home then go("local/arquivos") return end
+  -- so as paginas do proprio explorador alcancam o disco
+  local file = pg.files and hit:match("^browser:file:(.*)$")
+  if file then
+    local u, source = nav.mod("files").open(file)
+    if u then go(u) else nav.watch("u=", source) end
+    return
+  end
   local role = pg.net and hit:match("^browser:net:(%a+)$")
   if role then netRole, alive = role, false return end
   -- o toque abriu um menu que so o :hover mostra: o proximo segue o link
@@ -1251,6 +1297,30 @@ local function click(v, x, y)
     local u = nav.resolve(hit)
     if u then go(u) end
   end
+end
+-- leave: a pagina e o proprio video (YouTube); ao sair, volta para a anterior
+function nav.watch(query, relay, leave)
+  video, status = {query = query, relay = relay, leave = leave}, ""
+  os.queueEvent("web_tv")
+end
+function nav.play(target)
+  if not target then return end
+  setStatus("procurando o v\237deo...")
+  local function say(why) -- uma linha na propria pagina; o proximo toque apaga
+    local m = parsed and parsed.media
+    if not m then return setStatus(why) end
+    m.note, status = why, ""
+    drawAll()
+  end
+  local found, why = nav.mod("media").resolve(target, url, function(u)
+    local kind, id = youtube(u)
+    return kind == "video" and id or nil
+  end)
+  if not found then return say(why) end
+  local via = tv.find()
+  if not via then return say("Sem v\237deo: falta o nexus-relay.jar") end
+  setStatus("")
+  nav.watch(found.id and "v=" .. found.id or "u=" .. W.urlencode(found.url) .. "&r=" .. W.urlencode(found.ref), via)
 end
 local function ui()
   local timer, ctrl
@@ -1272,10 +1342,16 @@ local function ui()
       elseif c == keys.pageUp then scroll(views[1], -(views[1].h - 5)) elseif c == keys.pageDown then scroll(views[1], views[1].h - 5)
       elseif c == keys.home then scroll(views[1], -1e6) elseif c == keys["end"] then scroll(views[1], 1e6)
       elseif c == keys.f5 then go(url, true) elseif c == keys.backspace or c == keys.left then goBack() elseif c == keys.right then goFwd() end
+    elseif k == "web_play" then nav.play(parsed and parsed.media and parsed.media:first())
     elseif k == "web_tv" and video then
-      tv.play({relay = relay, id = video, t = 0, views = function() return views end, detect = detect, decode = W.decode})
+      local playing = video
+      local why = tv.play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode})
       video = nil
-      if #back > 0 then goBack() else go("local/home", true) end
+      if not playing.leave then -- a pagina segue ali, na mesma rolagem
+        if parsed and parsed.media then parsed.media.note = why end
+        drawAll()
+        if not (views[1].page and views[#views].page) then redraw() end
+      elseif #back > 0 then goBack() else go("local/home", true) end
     elseif k == "mouse_click" then click(main, e[3], e[4])
     elseif k == "mouse_up" then release()
     elseif k == "mouse_drag" then

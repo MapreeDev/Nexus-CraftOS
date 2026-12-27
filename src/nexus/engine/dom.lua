@@ -232,7 +232,7 @@ function M.parse(html, ent, tick, js)
               elseif name == "script" and js then node.code = body end
             end
             if name == "svg" or name == "textarea" or name == "script" and js then add(node)
-            elseif js then
+            elseif js or name == "iframe" then -- o iframe de um player ocupa lugar (media.lua)
               -- o React conta estes nos ao hidratar; o desenho os ignora
               node.ghost = true
               local body = node.body

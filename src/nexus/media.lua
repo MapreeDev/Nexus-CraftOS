@@ -43,7 +43,7 @@ local function source(base, list)
 end
 -- iframe com cara de player: os de anuncio e de mapa ficam de fora
 local function player(a, u)
-  if (tonumber(a.width) or 100) < 100 or (tonumber(a.height) or 100) < 100 or u:find("maps") then return false end
+  if (tonumber(a.width) or 100) < 60 or (tonumber(a.height) or 100) < 60 or u:find("maps") then return false end
   local allow = a.allow or ""
   local low = u:lower()
   return a.allowfullscreen ~= nil or allow:find("autoplay") ~= nil or allow:find("fullscreen") ~= nil or allow:find("encrypted") ~= nil
@@ -120,7 +120,7 @@ function M.resolve(target, page, youtube)
       if depth < 2 then for _, f in ipairs(found.frames) do queue[#queue + 1] = {f, final, depth + 1} end end
     end
   end
-  return nil, why or "N\227o achei o endere\231o do v\237deo: o player monta tudo por script"
+  return nil, why or "N\227o achei o v\237deo: o player s\243 monta por script"
 end
 
 local Page = {}
@@ -201,6 +201,12 @@ function Page:draw(v, pg, at)
     local x = max(1, v.w - #LABEL + 1)
     put(x, 2, LABEL:sub(1, v.w), fg, bg)
     plays[1] = {x, 2, v.w, 2, self.items[1]}
+  end
+  -- por que nao tocou: no alto da pagina, em quantas linhas precisar
+  local note = self.note or ""
+  for i = 0, (#note - 1) / v.w do
+    local s = note:sub(i * v.w + 1, (i + 1) * v.w)
+    put(1, 2 + i, s .. (" "):rep(v.w - #s), fg, bg)
   end
 end
 function Page:hit(v, x, y)
