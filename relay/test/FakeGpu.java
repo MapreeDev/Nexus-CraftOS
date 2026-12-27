@@ -5,6 +5,8 @@ import java.util.*;
 
 /** Um nexus-gpu.jar sem placa: o mesmo GpuHost, com uma "placa" de mentira. */
 final class FakeGpu implements GpuBackend {
+    private final Map<Integer, byte[]> buffers = new HashMap<>();
+
     public static void main(String[] args) throws IOException {
         var out = System.out;
         System.setOut(System.err);
@@ -32,7 +34,13 @@ final class FakeGpu implements GpuBackend {
                 case "crash" -> System.exit(3);
                 case "lost" -> throw new IllegalStateException("a placa perdeu o dispositivo");
                 case "bad" -> errors.add("comando ruim");
-                case "read" -> reads.put(((Number) c.get(1)).intValue(), (byte[]) c.get(2));
+                // como a placa: "buffer" guarda o conteudo e "read" (buffer, inicio, tamanho, leitura) devolve
+                case "buffer" -> buffers.put(((Number) c.get(1)).intValue(), c.size() > 3 ? (byte[]) c.get(3) : new byte[0]);
+                case "read" -> {
+                    int from = ((Number) c.get(2)).intValue();
+                    var data = buffers.getOrDefault(((Wire.Ref) c.get(1)).id(), new byte[0]);
+                    reads.put(((Number) c.get(4)).intValue(), Arrays.copyOfRange(data, from, from + ((Number) c.get(3)).intValue()));
+                }
                 default -> {
                 }
             }

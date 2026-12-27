@@ -699,6 +699,7 @@ end
 D.cookies[1] = D.cookies[1] or {}
 
 local function setter(n, k, v)
+  if D.set and D.set(n, k, v) then return true end -- webgpu.lua: canvas.width
   if n.text or n.comment then
     if k == "textContent" or k == "data" or k == "nodeValue" then
       if n.comment then n.comment = str(v) else n.text = str(v) end

@@ -90,7 +90,8 @@ final class GpuRelayTest {
     static void sessions() throws Exception {
         try (var gpu = local("gpu.sessions=2")) {
             var one = open(gpu, 1);
-            var r = ask(gpu, 1, one + "&c=1&s=8x4&f=1", List.of("bad"), List.of("read", 5, new byte[] {9}));
+            var r = ask(gpu, 1, one + "&c=1&s=8x4&f=1", List.of("bad"),
+                    List.of("buffer", 3, Map.of(), new byte[] {9}), List.of("read", new Wire.Ref(3), 0, 1, 5));
             check(r.status() == 200, text(r));
             var b = r.body();
             var head = (Map<?, ?>) Wire.decode(Arrays.copyOfRange(b, 4, 4 + b[0]));

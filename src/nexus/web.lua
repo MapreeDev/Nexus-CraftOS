@@ -108,6 +108,7 @@ local back, fwd = {}, {}
 local gen, job, alive = 0, nil, true
 local running                          -- job que o worker esta fazendo (para cancelar)
 local video                            -- {query, relay, leave} do video no player: enquanto isso, a pagina nao e desenhada
+local js                               -- pagina com script ativa: {p, R, D, wait, tasks, dirty}
 local F                                -- formularios (engine/forms.lua), criado junto dos controles
 local cssCache, cssOrder = {}, {}
 
@@ -200,7 +201,10 @@ local function body(v)
   local pg = v.page
   local rows = v.h - 2
   local st = pg and strip(pg, v.scroll, rows)
-  if pg and v.strip ~= st then setPalette(v, st) v.strip = st chrome(v) end
+  local fresh = pg and v.strip ~= st
+  if fresh then setPalette(v, st) v.strip = st end
+  local map = js and js.gpu and pg and js.gpu.palette(v, pg, st) -- com um <canvas> da placa na tela
+  if fresh or v.repaint then v.repaint = nil chrome(v) end
   if not pg then
     for y = 2, v.h - 1 do line(v, y, "", v.light or "0", v.dark or "f") end
     F.draw(v)
@@ -216,14 +220,18 @@ local function body(v)
     if st.text[y] then
       local a, z = (" "):rep(side), (" "):rep(rest)
       local da, dz = d:rep(side), d:rep(rest)
-      v.t.blit(a .. st.text[y] .. z, da .. st.fg[y] .. dz, da .. st.bg[y] .. dz)
+      local fg, bg = st.fg[y], st.bg[y]
+      if map then fg, bg = fg:gsub(".", map), bg:gsub(".", map) end
+      v.t.blit(a .. st.text[y] .. z, da .. fg .. dz, da .. bg .. dz)
     else
       local l = st.bg[st.b]:sub(-1)
+      l = map and map[l] or l
       v.t.blit((" "):rep(v.w), d:rep(v.w), d:rep(side) .. l:rep(v.w - side - rest) .. d:rep(rest))
     end
   end
   F.draw(v)
   if pg.media then pg.media:draw(v, pg, nav.boxes(pg)) end
+  if js and js.gpu then js.gpu.draw(v, pg) end
   identity.draw(v)
 end
 local function onAll(fn) for _, v in ipairs(views) do pcall(fn, v) end end
@@ -517,7 +525,6 @@ end
 
 -- ===== JavaScript =====
 -- o motor so e carregado quando a pagina tem script; qualquer falha deixa o navegador como antes
-local js          -- pagina com script ativa: {p, R, D, wait, tasks, dirty}
 local go          -- definido mais abaixo
 local restate      -- idem (estados do CSS)
 local storage, cookies = {}, {}
@@ -689,6 +696,7 @@ local function request(u, method, body, headers, cb)
 end
 function reply(e)
   local s = js
+  if s and s.gpu and s.gpu.event(e) then return end
   local list = s and s.wait[e[2]]
   if not list or (e[1] ~= "http_success" and e[1] ~= "http_failure") then return end
   -- um pedido, uma resposta: dois POST para o mesmo endereco nao dividem a primeira
@@ -699,9 +707,12 @@ function reply(e)
   if r then
     pcall(function()
       code = r.getResponseCode()
-      text = W.decode(r.readAll() or "")
+      local raw = r.readAll() or ""
+      text = W.decode(raw)
       got = r.getResponseHeaders()
       kind = got["Content-Type"] or got["content-type"] or ""
+      -- a placa abre a imagem: precisa dos bytes como vieram, nao do texto
+      if s.gpu and kind:find("^image/") then s.raw = s.raw or {} s.raw[s.R.bytes.utf8(text)] = raw end
       r.close()
     end)
   end
@@ -745,6 +756,18 @@ local function loadModule(s, spec, from)
     s.mods[u] = src
   end
   if src then return src, u end
+end
+-- navigator.gpu: js/webgpu.lua so e carregado quando a pagina toca nele
+function nav.webgpu(s)
+  if s.gpu then return s.gpu end
+  nav.G = nav.G or assert(loadfile(DIR .. "/gpu.lua", nil, _ENV))()
+  s.gpu = assert(loadfile(DIR .. "/js/webgpu.lua", nil, _ENV))()(s.R, s.D, {G = nav.G, api = nexus_gpu, log = jslog, boxes = nav.boxes,
+    post = function(f) s.tasks[#s.tasks + 1] = f os.queueEvent("web_js") end,
+    views = function() return s == js and views or {} end, page = function() return views[1] and views[1].page end,
+    target = function() return F.active() end, colors = setPalette, redraw = function() onAll(body) end,
+    changed = function() s.dirty = true os.queueEvent("web_js") end,
+    raw = function(t) return s.raw and s.raw[t] end})
+  return s.gpu
 end
 local function boot(s)
   local ok, R = pcall(function() return assert(loadfile(DIR .. "/js/init.lua", nil, _ENV))(DIR .. "/js", W.cp) end)
@@ -800,6 +823,9 @@ local function boot(s)
   s.D = D
   D.flatten = E.S.flatten
   guard(function() assert(loadfile(DIR .. "/js/webapi.lua", nil, _ENV))()(R, D) end)
+  guard(function()
+    R.define(R.G(R.global, "navigator"), "gpu", {get = R.FN(function() return nav.webgpu(s).gpu end, "gpu", 0), configurable = true})
+  end)
   R.hidden(R.global, "__audible", R.FN(function() return sound.active(s) end, "__audible", 0))
   -- window.nexus.ticket so existe em pagina da rede do jogo, e o servidor do bilhete e o do endereco
   local server = net.parse(s.url)
@@ -904,6 +930,7 @@ local function scripter()
       if s == js and s.D then
         local nt = s.R.nextTimer()
         if nt and nt <= 0 then guard(function() s.R.runTimers() s.R.jobs() end) end
+        if s == js and s.gpu then guard(s.gpu.pump) end
         if s == js and s.dirty and os.epoch("utc") - drawn >= 200 and not video then
           s.dirty = false
           drawn = os.epoch("utc")
@@ -1079,6 +1106,7 @@ function go(u, keep, cached, post, k)
   hover, active = nil, nil
   identity.cancel()
   for _, c in ipairs(js and js.sockets or {}) do c:close(1001) end
+  if js and js.gpu then js.gpu.stop() end
   js = nil -- scripts, timers e pedidos da pagina anterior morrem aqui
   start({url = u, key = key, cached = cached, post = post})
   if u == "local/home" then pcall(http.request, {url = VERSION_URL, timeout = 5}) end
@@ -1308,6 +1336,7 @@ local function click(v, x, y)
     if pg.media.note then pg.media.note = nil pcall(body, v) end
     if watch then nav.play(watch) return end
   end
+  if js and js.gpu and not v.pop and js.gpu.click(v, x, y) then return end -- toque no <canvas> da placa
   local px, py = x - max(0, floor((v.w - pg.w) / 2)), y - 1 + v.scroll
   -- o desenho tocado vale para este toque, mesmo que o estado novo mude a pagina
   local st = v.strip
@@ -1400,6 +1429,7 @@ local function ui()
     elseif versionReply(e) or k == "timer" and nav.timer(e[2]) then -- aviso de versao nova; link segurado pelo script
     elseif ctrl and k == "key" and ZKEY[e[2]] then zoom(views[1], ZKEY[e[2]])
     elseif F.event(e) then -- o campo com foco ou a barra usou
+    elseif js and js.gpu and js.gpu.input(e) then -- teclas do jogo na pagina
     elseif k == "char" or k == "paste" then F.open(e[2])
     elseif k == "key" then
       local c = e[2]
@@ -1452,6 +1482,7 @@ url = arg1 ~= "" and address(arg1) or "local/home"
 go(url, true)
 local function asker() identity.run(function() return js end, body) end
 local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker)
+if js and js.gpu then pcall(js.gpu.stop) end
 for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end

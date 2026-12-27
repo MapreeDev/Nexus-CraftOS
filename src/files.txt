@@ -14,6 +14,7 @@ nexus/engine/value.lua
 nexus/engine/webp.lua
 nexus/engine/webpl.lua
 nexus/files.lua
+nexus/gpu.lua
 nexus/home.lua
 nexus/identity.lua
 nexus/js/bigint.lua
@@ -26,6 +27,7 @@ nexus/js/lib.lua
 nexus/js/lib2.lua
 nexus/js/parse.lua
 nexus/js/webapi.lua
+nexus/js/webgpu.lua
 nexus/media.lua
 nexus/net.lua
 nexus/node/assert.js
@@ -43,6 +45,7 @@ nexus/node/url.js
 nexus/node/util.js
 nexus/node/ws.js
 nexus/players.lua
+nexus/screen.lua
 nexus/sound.lua
 nexus/tunnel.lua
 nexus/tv.lua
