@@ -1064,9 +1064,43 @@ function R.COPY(to, from, skip)
   end
   return to
 end
+-- true when no prototype on the chain has an enumerable key
+local function bareChain(o)
+  while o do
+    if getmetatable(o).proxy or rawget(o, ACC) then return false end
+    local s = rawget(o, false)
+    if s then
+      local ne = rawget(o, NE)
+      if not ne then return false end
+      for i = 1, s.n do local k = s[i] if k and not ne[k] then return false end end
+    end
+    o = protoOf(o)
+  end
+  return true
+end
+local function none() end
+-- a plain object enumerates its shape, which only ever grows by switching to another table
+-- (dictionary shapes excepted): the same shape at a step means nothing was deleted
+local function shapeKeys(o)
+  local m = getmetatable(o)
+  if m.arr or m.fun or m.proxy or m.getown or rawget(o, ACC) or rawget(o, NE) then return nil end
+  local s = rawget(o, false)
+  if s and (s.dict or s.int) or not bareChain(protoOf(o)) then return nil end
+  if not s then return none end
+  local i = 0
+  return function()
+    while true do
+      i = i + 1
+      local k = s[i]
+      if k == nil then return nil end
+      if type(k) == "string" and (rawget(o, false) == s or R.HAS(o, k)) then return i, k end
+    end
+  end
+end
 function R.FORIN(x)
-  if x == nil or x == NULL then return function() end end
+  if x == nil or x == NULL then return none end
   if type(x) == "string" then x = R.toObject(x) end
+  if type(x) == "table" then local f = shapeKeys(x) if f then return f end end
   local keys, seen, o = {}, {}, x
   while type(o) == "table" do
     for _, k in ipairs(ownKeys(o)) do if not seen[k] then seen[k] = true keys[#keys + 1] = k end end

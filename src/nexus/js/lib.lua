@@ -314,6 +314,8 @@ local function sameValue(a, b)
 end
 def(ObjectCtor, "is", 2, function(_, a, b) return sameValue(a, b) end)
 local function hasOwn(o, k)
+  -- a raw string key is always an own property
+  if type(o) == "table" and type(k) == "string" and rawget(o, k) ~= nil then return true end
   o = toObject(o)
   if type(k) ~= "table" then k = TOS(k) end
   return (R.getown(o, k))
