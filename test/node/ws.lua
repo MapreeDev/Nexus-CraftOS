@@ -65,4 +65,32 @@ W.run(1000)
 S.has(cli.text(), "fila cheia", "envio tem limite")
 S.has(srv.text(), "fechou 1006", "saida do cliente avisa o servidor sem esperar o ping")
 S.has(srv.text(), " true", "ordem da rajada")
+
+-- como no pacote ws: terminate() derruba a conexao no lado do servidor, e send depois de fechar nao lanca
+W = S.world()
+srv = W.computer(1, {files = {["/s.js"] = [[
+const { WebSocketServer } = require('ws')
+new WebSocketServer({ port: 1 }).on('connection', ws => {
+  ws.on('message', () => {
+    ws.terminate()
+    ws.send('tarde')
+    ws.send('tarde', e => console.log('send', !!e))
+    console.log('segue vivo')
+  })
+  ws.on('close', () => console.log('fechou'))
+})
+]]}})
+cli = W.computer(2, {files = {["/c.js"] = [[
+const ws = new WebSocket('ws://pc1:1')
+ws.onopen = () => ws.send('oi')
+ws.onclose = () => { console.log('cliente fechou'); ws.send('tarde') ; console.log('sem erro') }
+]]}})
+srv.node("/s.js")
+W.run(100)
+cli.node("/c.js")
+W.run(5000)
+S.has(srv.text(), "segue vivo", "terminate no servidor: " .. srv.text())
+S.has(srv.text(), "send true", "o callback recebe o erro")
+S.has(srv.text(), "fechou", "o servidor ve o fechamento")
+S.has(cli.text(), "sem erro", "send depois de fechar no cliente")
 S.done("WS")

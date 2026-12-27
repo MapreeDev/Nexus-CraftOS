@@ -23,13 +23,17 @@ class WebSocket extends EventEmitter {
   send(data, options, cb) {
     if (typeof options === 'function') { cb = options; options = {}; }
     const binary = options && options.binary !== undefined ? options.binary : typeof data !== 'string';
+    this._deliver(() => this._ws.send(binary ? payload(data) : String(data)), cb);
+  }
+  // como no ws: so lanca se ainda conectando; fechando ou fechado, o erro vai para o callback
+  _deliver(push, cb) {
+    const state = this.readyState;
+    if (state === 0) throw new Error('WebSocket is not open: readyState 0');
     let error;
-    try {
-      if (this.readyState !== 1) throw new Error('WebSocket is not open: readyState ' + this.readyState);
-      this._ws.send(binary ? payload(data) : String(data));
-    } catch (e) { error = e; }
+    if (state !== 1) error = new Error('WebSocket is not open: readyState ' + state);
+    else try { push(); } catch (e) { error = e; }
     if (cb) process.nextTick(cb, error);
-    else if (error) throw error;
+    else if (error && state === 1) throw error;
   }
   close(code, reason) { this._ws.close(code, reason); }
   terminate() { this._ws.close(); }
@@ -46,10 +50,13 @@ class Peer extends WebSocket {
   send(data, options, cb) {
     if (typeof options === 'function') { cb = options; options = {}; }
     const binary = options && options.binary !== undefined ? options.binary : typeof data !== 'string';
-    const ok = this._state === 1 && this._conn.send(binary ? payload(data) : String(data), binary);
-    const error = ok ? undefined : new Error('WebSocket is not open: readyState ' + this._state);
-    if (cb) process.nextTick(cb, error);
-    else if (error) throw error;
+    this._deliver(() => {
+      if (!this._conn.send(binary ? payload(data) : String(data), binary)) throw new Error('mensagem grande demais ou fila de envio cheia');
+    }, cb);
+  }
+  terminate() {
+    this._state = 2;
+    this._conn.terminate();
   }
   close(code, reason) {
     if (this._state >= 2) return;
