@@ -84,7 +84,7 @@ R.jobs = drain
 local function hold(n) handles = handles + n end
 
 -- um laco sincrono comprido tambem precisa ceder, senao o CraftOS mata o programa
-local inbox, ceded = {}, os.epoch("utc")
+local inbox, ceded, intask = {}, os.epoch("utc"), 0
 R.tick = function()
   if os.epoch("utc") - ceded < 1000 then return end
   local stopped
@@ -93,7 +93,7 @@ R.tick = function()
     repeat
       local e = event(os.pullEventRaw())
       if e[1] == "terminate" then stopped = true
-      elseif e[1] ~= "node_yield" then inbox[#inbox + 1] = e end
+      elseif e[1] ~= "node_yield" and intask == 0 then inbox[#inbox + 1] = e end -- numa corrotina o laco ja os tratou
     until stopped or e[1] == "node_yield"
   end)
   ceded = os.epoch("utc")
@@ -104,7 +104,9 @@ end
 -- cada uma recebe todos os eventos que pedir, como no parallel do CraftOS
 local tasks = {}
 local function resume(t, ...)
+  intask = intask + 1
   local ok, filter = co.resume(t.co, ...)
+  intask = intask - 1
   if not ok then tasks[t] = nil return guard(error, filter, 0) end
   if co.status(t.co) == "dead" then tasks[t] = nil else t.filter = filter end
 end
@@ -125,6 +127,7 @@ local function block(f)
   end
 end
 local bridge -- modulo craftos, quando carregado
+local tunnels = {} -- abertos, para fechar na saida
 local players -- players.lua
 local function listeners(o)
   local names = R.call(R.G(o, "eventNames"), o)
@@ -539,6 +542,34 @@ native = obj{
     hold(1)
   end),
   unlisten = fn(function(port) if net.close(port) then hold(-1) end end),
+  -- endereco publico (tunnel.lua): devolve {url, close} ou o motivo
+  publish = fn(function(port, handler)
+    local t, why
+    block(function()
+      local ok, a, b = pcall(function()
+        return assert(loadfile(DIR .. "/tunnel.lua", nil, env))().open{port = port, onRequest = function(req, reply)
+          if (req.headers or {}).upgrade then
+            return reply{status = 426, headers = {["content-type"] = "text/plain"}, body = "WebSocket pelo endereco publico ainda nao existe"}
+          end
+          incoming(handler, req, "tunnel", function(status, h, body) return reply{status = status, headers = h, body = body} end)
+        end}
+      end)
+      t, why = ok and a, ok and b or a
+    end)
+    if not t then return tostring(why) end
+    hold(1)
+    local task = spawn(t.run)
+    local open = true
+    local function close()
+      if not open then return end
+      open, tunnels[task] = false, nil
+      tasks[task] = nil
+      hold(-1)
+      pcall(t.close)
+    end
+    tunnels[task] = close
+    return obj{url = t.url, close = fn(close)}
+  end),
   -- WebSocket do servidor: accept(conn, path, headers, from) diz se aceita
   upgrade = fn(function(port, accept)
     net.upgrade(port, function(conn, req)
@@ -727,6 +758,7 @@ return function(args)
   end)
   if exitHook then exiting = false pcall(R.call, exitHook, nil, code) end
   net.stop()
+  for _, close in pairs(tunnels) do close() end
   if not ok and e ~= EXIT then error(e, 0) end
   return code
 end

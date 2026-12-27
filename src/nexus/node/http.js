@@ -138,6 +138,8 @@ class Server extends EventEmitter {
     if (handler) this.on('request', handler);
     this.listening = false;
     this._port = null;
+    this._tunnel = null;
+    this.publicUrl = undefined;
     this._onRequest = (method, url, headers, body, from, reply) => {
       const req = new IncomingMessage(headers, body);
       Object.assign(req, { method, url, socket: { remoteAddress: from } });
@@ -161,6 +163,17 @@ class Server extends EventEmitter {
       process.nextTick(() => this.emit('error', e));
       return this;
     }
+    // publico (fora do jogo) so com public: true escrito no codigo
+    if (options.public) {
+      const tunnel = native.publish(port, this._onRequest);
+      if (typeof tunnel === 'string') {
+        native.unlisten(port);
+        process.nextTick(() => this.emit('error', fail('ETUNNEL', tunnel)));
+        return this;
+      }
+      this._tunnel = tunnel;
+      this.publicUrl = tunnel.url;
+    }
     this._port = port;
     this.listening = true;
     if (done) this.once('listening', done);
@@ -177,6 +190,7 @@ class Server extends EventEmitter {
     }
     this.listening = false;
     native.unlisten(this._port);
+    if (this._tunnel) this._tunnel.close();
     if (cb) this.once('close', cb);
     process.nextTick(() => this.emit('close'));
     return this;

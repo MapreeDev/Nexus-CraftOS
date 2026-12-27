@@ -56,6 +56,7 @@ O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os c
   - `peripheral.find(tipo)` devolve o primeiro ou `undefined`; `findAll(tipo)` devolve Array. `craftos.speaker`, `monitor`, `printer`, `drive` e `modem` são atalhos.
   - Eventos do jogo: `craftos.on('redstone', f)`, `on('monitor_touch', f)`, `await craftos.once('modem_message')` (devolve os argumentos em Array). Ter ouvinte mantém o programa vivo.
 - Jogadores (só com o `nexus-relay` como mod no servidor): `const {players} = require('craftos')`; `await players.list()`, `players.using()` (quem está com a tela deste computador aberta), `players.near(8)` (até 32 blocos, com distância) e `players.on('join'|'leave'|'using', p => …)`. Sem o mod, o erro tem `code` `ENOPLAYERS`.
+- Público (fora do jogo): `server.listen(3000, {public: true}, () => console.log(server.publicUrl))` pede um endereço ao túnel (`nexus/tunnel.lua`, com o `nexus-relay`). Sem `public: true` o servidor só existe na rede do jogo. Falha do túnel vira o evento `error` com `code` `ETUNNEL`. WebSocket pelo endereço público ainda não existe: responde 426.
 - Fora: `net`/`tls`, `child_process`, `cluster`, streams completos, `npm install`, WebAssembly, `import ... with {}`.
 
 ## Desenvolver
