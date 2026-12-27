@@ -183,3 +183,13 @@ print(fails==0 and "ABA OK" or fails.." falhas")
 do local _, q = page([[<style>body{margin:0}nav{height:48px;overflow:hidden}div{height:46px}hr{margin:0;border:0;height:2px;background:#fd8c73}</style><nav><div></div><hr></nav>]], 20)
 eq(blocks(q.text[4] or ""), 20, "risco na ultima linha da caixa") end
 print(fails==0 and "CORTE OK" or fails.." falhas")
+-- a background image never asks the browser to rebuild the page: its stand-in node already has a ratio
+do local got
+local p = E.parse{html = "<style>div{width:80px;height:24px;background:url(a.svg) no-repeat}</style><div></div>", entities = function(s) return s end, load = function() return {} end}
+E.strip(E.render(p, {cols = 20, rows = 10}), 1, 4, function(b) got = b end)
+eq(got and got.n.attrs.nxratio ~= nil, true, "background stand-in has a ratio") end
+print(fails==0 and "BGRATIO OK" or fails.." falhas")
+-- 24px text that is not a heading stays plain
+do local _, q = page("<style>body{margin:0}div{font-size:24px}</style><div>Milk</div>", 20)
+eq(q.text[1]:sub(1,4), "Milk", "24px body text stays plain") end
+print(fails==0 and "PLAIN24 OK" or fails.." falhas")

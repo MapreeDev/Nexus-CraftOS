@@ -3,9 +3,10 @@ return function(V, C)
 local M = {}
 local CW, CH = 8, 12 -- px de CSS por letra; mudam com o zoom
 -- titulo em blocos (2 ou 3 linhas): vale o tamanho na tela; texto comum nunca, nem com zoom
-local function level(fs)
-  local px = fs >= 20 and fs * V.zoom or 0
-  return px >= 40 and 3 or px >= 24 and 2
+-- from 24px up only a heading counts: 24px body text (TodoMVC items) stays plain
+local function level(s)
+  local px = s.fs >= 20 and s.fs * V.zoom or 0
+  return px >= 40 and 3 or (px >= 28 or s.title and px >= 24) and 2
 end
 local max, min, floor, ceil = math.max, math.min, math.floor, math.ceil
 local split, trim = V.split, V.trim
@@ -120,7 +121,7 @@ local function typed(d)
     local u = bi:match('url%(%s*"(.-)"%s*%)') or bi:match("url%(%s*'(.-)'%s*%)") or bi:match("url%(%s*(.-)%s*%)")
     if u and u ~= "" then
       -- caixa falsa que o carregador de imagens entende como uma foto
-      local im = {src = u, n = {attrs = {width = "1"}}, alt = "", s = {color = s.color, fit = "contain"}}
+      local im = {src = u, n = {attrs = {width = "1", nxratio = 1}}, alt = "", s = {color = s.color, fit = "contain"}}
       if u:sub(1, 5) == "data:" then im.src, im.svg = nil, V.dataSvg(u) end
       local size = split(trim(d["background-size"] or "auto"), " ")
       if size[1] == "cover" then im.s.fit = "cover"
@@ -310,6 +311,7 @@ function M.build(root, bk, tk)
         elseif dp ~= "none" then
           local cs = styleOf(cd)
           local at = c.attrs
+          if s.title or c.tag == "h1" or c.tag == "h2" or c.tag == "h3" then cs = copy(cs) cs.title = true end
           if REPL[c.tag] or c.tag == "input" or c.tag == "select" or c.tag == "textarea" then cs = copy(cs) end
           if at.bgcolor or at.width and (c.tag == "table" or c.tag == "td" or c.tag == "th") then
             cs = copy(cs)
@@ -473,7 +475,7 @@ local function flatten(kids, out)
     if k.br then out[#out + 1] = {br = true}
     elseif k.text then
       local t, ws = V.show(k.text), s.ws
-      if level(s.fs) then t = t:gsub("\160", " ") end
+      if level(s) then t = t:gsub("\160", " ") end
       if ws == "pre" or ws == "pre-wrap" or ws == "pre-line" or ws == "break-spaces" then
         local first = true
         for ln in (t:gsub("\r", ""):gsub("\t", "    ") .. "\n"):gmatch("(.-)\n") do
@@ -493,7 +495,7 @@ local function flatten(kids, out)
           if (a or #t + 1) > p then out[#out + 1] = {sp = true, b = k, nw = nw} end
           if not a then break end
           local w = t:sub(a, b)
-          local big = level(s.fs)
+          local big = level(s)
           out[#out + 1] = {w = w, b = k, nw = nw, c = big and V.bigWidth(w, 2) or nil, c3 = big == 3 and V.bigWidth(w, 3) or nil}
           p = b + 1
           if p > #t then break end
@@ -529,7 +531,7 @@ local function inlineMM(items)
   for _, t in ipairs(items) do
     if t.br then mx = max(mx, cur) mn = max(mn, word) cur, word, pend = 0, 0, 0
     elseif t.sp then
-      if cur > 0 then pend = level(t.b.s.fs) == 3 and 2 * CW or CW end
+      if cur > 0 then pend = level(t.b.s) == 3 and 2 * CW or CW end
       if not t.nw then mn = max(mn, word) word = 0 elseif word > 0 then word = word + CW end
     elseif t.w then
       local big = t.c3 or t.c
@@ -736,7 +738,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
   for l = 3, 2, -1 do
     local k, ok, total = l == 3 and "c3" or "c", true, 0
     for _, t in ipairs(its) do
-      if t.w and level(t.b.s.fs) then
+      if t.w and level(t.b.s) then
         local c = t[k]
         if not c or c * CW > cw then ok = false break end
         total = total + (c + l - 1) * CW
@@ -791,13 +793,13 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           tw = f.w + ml + mr
           f = {f = f, ml = ml, mt = mt, h = f.h + mt + mb}
         end
-        local bsp = lv == 3 and sp and level(sp.b.s.fs)
+        local bsp = lv == 3 and sp and level(sp.b.s)
         local lead = sp and (bsp and 2 or 1) * CW or 0
         if real and w + lead + tw > wmax and not (t.w and t.nw and (sp == nil or sp.nw)) then
           if t.keep then i = i + 1 end
           break
         end
-        if sp then line[#line + 1] = {x = w, w = bsp and "  " or " ", b = sp.b, big = level(sp.b.s.fs) and lv} w = w + lead sp = nil end
+        if sp then line[#line + 1] = {x = w, w = bsp and "  " or " ", b = sp.b, big = level(sp.b.s) and lv} w = w + lead sp = nil end
         if t.w and tw > wmax and not t.nw and not real then
           -- palavra maior que a linha: corta
           local c = max(1, floor((wmax - w) / CW))
