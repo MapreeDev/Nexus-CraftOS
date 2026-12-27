@@ -7,6 +7,8 @@ local function wait() local t = os.startTimer(0.1) repeat local _, id = os.pullE
 function M.list() wait() return {{uuid = "u1", name = "Ana"}, {uuid = "u2", name = "Bia"}} end
 function M.using() return {} end
 function M.near(r) wait() if r > 32 then return nil, "raio maior que 32" end return {{uuid = "u1", name = "Ana", distance = 3}} end
+function M.ticket(server, challenge) wait() return ("t-%d-%s"):format(server, challenge) end
+function M.redeem(t) wait() if t ~= "t-5-xyz" then return nil, "bilhete invalido" end return {uuid = "u1", name = "Ana", from = 2, challenge = "xyz"} end
 return M
 ]]
 local function run(fake, code, events)
@@ -47,6 +49,14 @@ players.list().then(async l => {
   "[ 'Ana', 'Bia' ] [] [ { distance: 3, name: 'Ana', uuid: 'u1' } ]",
   "ENOPLAYERS raio maior que 32",
 }, "\n") .. "\n", "jogadores")
+
+S.eq(run(FAKE, [[
+const { players } = require('craftos')
+players.ticket(5, 'xyz').then(async t => {
+  console.log(t, await players.redeem(t))
+  await players.redeem('outro').catch(e => console.log(e.code, e.message))
+})
+]]), "t-5-xyz { challenge: 'xyz', from: 2, name: 'Ana', uuid: 'u1' }\nENOPLAYERS bilhete invalido\n", "bilhete")
 
 S.eq(run(nil, "require('craftos').players.list().catch(e => console.log(e.code))"), "ENOPLAYERS\n", "sem players.lua")
 S.eq(run('return {list = function() return nil, "sem o mod" end}', "require('craftos').players.list().catch(e => console.log(e.code, e.message))"),
