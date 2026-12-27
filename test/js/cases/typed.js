@@ -13,3 +13,14 @@ for (const T of [Uint8Array, Int8Array, Uint8ClampedArray]) {
   u[20] = 1
   console.log(u.join())
 }
+// set between views: same type (also overlapping), another type, out of range
+const w = new Uint8Array([1, 2, 3, 4, 5, 6])
+w.set(w.subarray(0, 4), 2); console.log(w.join())
+w.set(w.subarray(2), 0); console.log(w.join())
+const d = new Float64Array(3); d.set(new Float64Array([0.5, -2]), 1); console.log(d.join())
+const n = new Uint8Array(3); n.set(new Int8Array([-1, 2])); console.log(n.join())
+const h = new Int16Array(4); h.subarray(1).set(new Int16Array([-300, 7])); console.log(h.join(), h[1], h.subarray(1)[0])
+try { n.set(w) } catch (e) { console.log(e.name) }
+const long = new Uint8Array(5000).map((_, i) => i % 251)
+console.log(new TextDecoder().decode(new TextEncoder().encode("ab".repeat(3000))).length, long[4999], new TextDecoder().decode(long.subarray(65, 70)))
+console.log(w[10], w[-1], w[1.5], new Int8Array([200])[0], new Uint8ClampedArray([7])[0])

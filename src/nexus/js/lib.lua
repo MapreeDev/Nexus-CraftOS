@@ -519,6 +519,16 @@ def(ArrayCtor, "from", 1, function(_, src, fn, this)
 end)
 
 def(ArrayProto, "push", 1, function(this, ...)
+  -- one value on a plain array is the hot case (stacks, lists being built): no calls
+  local m = type(this) == "table" and getmetatable(this)
+  if m and m.arr and not m.proxy and not m.slow and select("#", ...) == 1 then
+    local n = rawget(this, "length")
+    if n < 2000000 then
+      rawset(this, n, (...))
+      rawset(this, "length", n + 1)
+      return n + 1
+    end
+  end
   local o, n, a = arr(this)
   local c = select("#", ...)
   if a and not getmetatable(o).slow then
@@ -534,6 +544,16 @@ def(ArrayProto, "push", 1, function(this, ...)
 end)
 local function frozenCheck(o) if rawget(o, NOEXT) and rawget(o, NOEXT) ~= true then typeError("Cannot modify a frozen or sealed array") end end
 def(ArrayProto, "pop", 0, function(this)
+  local m = type(this) == "table" and getmetatable(this)
+  if m and m.arr and not m.proxy and not rawget(this, NOEXT) then
+    local n = rawget(this, "length")
+    if n > 0 and n <= 2000000 then
+      local v = this[n - 1]
+      rawset(this, n - 1, nil)
+      rawset(this, "length", n - 1)
+      return v
+    end
+  end
   local o, n, a = arr(this)
   frozenCheck(o)
   if n == 0 then if not a then setLength(o, 0) end return nil end
