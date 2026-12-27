@@ -278,7 +278,7 @@ function M.render(p, o)
     end
   end
   local boxes, fr = build(p, bk, o.cols * V.cw, tick)
-  local pg = {fr = fr, w = o.cols, zoom = zoom, rows = o.rows, h = P.measure(fr), title = p.title, rules = bk.count, seen = bk.seen}
+  local pg = {fr = fr, w = o.cols, zoom = zoom, rows = o.rows, h = P.measure(fr), title = p.title, rules = bk.count, seen = bk.seen, top = V.top}
   -- the already painted strip of the previous page: strip() redoes only what changed in it
   if bk.map then pg.strip, bk.pg = bk.pg and bk.pg.strip, pg end
   if bk.dyn then
@@ -497,6 +497,7 @@ function M.state(p, pgs, want, tick)
         if not p.root.sa then M.rescan(p) p.scanned = false end
         M.viewport(pg.w, pg.rows, pg.zoom)
         V.reset()
+        V.top = pg.top
         pg.boxes, pg.fr = build(p, pg.bk, pg.w * V.cw, held(tick, pg.w, pg.rows, pg.zoom))
         pg.bk.pg = pg
         pg.h = P.measure(pg.fr)

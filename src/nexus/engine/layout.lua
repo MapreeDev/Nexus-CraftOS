@@ -1846,7 +1846,6 @@ end
 function M.scroll(f, y)
   y = max(0, min(y, f.sh - f.h))
   local d = y - (f.sy or 0)
-  if f.b.n then f.b.n.scrolly = y end
   if d == 0 then return false end
   f.sy = y
   for _, k in ipairs(f.kids) do k.y = k.y - d end
@@ -1864,7 +1863,7 @@ function M.into(f, n)
       if f.sh then
         local was = f.sy or 0
         local to = y < 0 and was + y or y + h > f.h and was + min(y, y + h - f.h) or was
-        if M.scroll(f, to) then y, moved = y - (f.sy - was), true end
+        if M.scroll(f, to) then y, moved, f.b.n.scrolly = y - (f.sy - was), true, f.sy end
       end
       return y, h, moved
     end

@@ -160,7 +160,7 @@ function M.paint(root, cols, T0, T1, getimg)
         r[x] = fn(r[x], x, y)
         local q = sb[x]
         if q then if opaque then sb[x] = nil else for i = 1, 6 do q[i] = fn(q[i], x, y) end end end
-        if solid then c[x] = " " b[x] = nil end
+        if solid then c[x] = " " b[x], corner[y][x], ico[y * 1024 + x] = nil end
       end
     end
   end
