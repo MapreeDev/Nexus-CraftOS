@@ -1611,7 +1611,7 @@ local function tableFlow(fr, b, x0, y0, cw)
   end
   for i, row in ipairs(r) do
     local h = max(rh[i], num(row.b.s.h) or 0)
-    local n = h > 0 and max(1, floor(h / CH + 0.3)) or 0
+    local n = h > 0 and max(1, floor(h / CH + 0.2)) or 0
     local text = 0
     for _, c in ipairs(row.cells) do if c.rs == 1 then text = max(text, lines(c.f, 0)) end end
     -- linha sem texto nem imagem fica do tamanho pedido

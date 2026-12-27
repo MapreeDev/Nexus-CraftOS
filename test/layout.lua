@@ -197,3 +197,7 @@ print(fails==0 and "PLAIN24 OK" or fails.." falhas")
 do local _, q = page("<style>body{margin:0}td{padding:0}</style><center><table style='width:80px'><tr><td style='text-align:left'>item</td></tr></table></center>", 20)
 eq(q.text[1]:find("item"), 6, "table centered by <center>") end
 print(fails==0 and "CENTER OK" or fails.." falhas")
+-- a table row barely taller than one line (icon margins) stays one line
+do local _, q = page("<style>body{margin:0}td{padding:0}</style><table><tr><td><div style='height:21px'>a</div></td></tr><tr><td>b</td></tr></table>", 20)
+eq(q.text[2]:sub(1,1), "b", "21px row is one line") end
+print(fails==0 and "ROW21 OK" or fails.." falhas")
