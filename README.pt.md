@@ -158,7 +158,7 @@ Isso **não** esconde nada: os outros continuam podendo ler. A página vista ant
 | O vídeo mostra só a capa e o título | O servidor não tem o relay. |
 | Vídeo sem som | Encoste um speaker no computador. |
 | Página vazia ou quebrada | Ela pode precisar de mais JavaScript do que o Nexus roda. Tente `set nexus.js false` antes do `nexus`. |
-| A barra diz que o JavaScript é grande demais | Os scripts da página passam do limite (400 KB cada, 1 MB no total). |
+| A barra diz que o JavaScript é grande demais | Os scripts da página passam do limite (400 KB cada, 1,5 MB no total). |
 | Doom ou endereço público dizem que estão desligados | O dono do servidor precisa ligar. |
 | O Nexus está num disco e não abre | Ponha o disco de volta no leitor. |
 

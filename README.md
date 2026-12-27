@@ -158,7 +158,7 @@ It does **not** hide anything: others can still read the traffic. The page you s
 | A video shows only a picture and a title | The server has no relay. |
 | Video without sound | Put a speaker next to the computer. |
 | A page looks empty or broken | It may need more JavaScript than Nexus can run. Try `set nexus.js false` before `nexus`. |
-| The bar says the JavaScript is too big | The page's scripts are over the limit (400 KB each, 1 MB in total). |
+| The bar says the JavaScript is too big | The page's scripts are over the limit (400 KB each, 1.5 MB in total). |
 | Doom or a public address says it is off | The server owner has to turn it on. |
 | Nexus is on a disk and does not start | Put the disk back in the drive. |
 
