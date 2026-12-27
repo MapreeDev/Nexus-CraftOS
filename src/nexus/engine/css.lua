@@ -30,7 +30,33 @@ for a, b in pairs({["inline-start"] = "left", ["inline-end"] = "right", ["block-
 end
 
 -- ===== seletores =====
-local STATE = words("hover focus active focus-visible focus-within visited target disabled checked invalid required placeholder-shown open default indeterminate autofill user-invalid user-valid modal popover-open fullscreen host")
+-- estados: os de DYN so existem depois de um toque/tecla; os outros saem do proprio elemento
+local DYN = words("hover active focus focus-visible focus-within target")
+local STATE = words("hover active focus focus-visible focus-within target disabled checked invalid required placeholder-shown")
+local function checkedNow(n)
+  if n.on ~= nil then return n.on end
+  return n.attrs[n.tag == "option" and "selected" or "checked"] ~= nil
+end
+local function emptyNow(n)
+  local v = n.val or (n.tag == "textarea" and n.children[1] and n.children[1].text) or (n.tag ~= "textarea" and n.attrs.value)
+  return not v or v == ""
+end
+M.checkedNow, M.emptyNow = checkedNow, emptyNow
+local function state(n, s)
+  if DYN[s] then return n.ust and n.ust[s] end
+  local a = n.attrs
+  if s == "disabled" then return a.disabled ~= nil or n.off == true end
+  if s == "required" then return a.required ~= nil end
+  local ck, ev = n.uck, n.uev -- retrato do ultimo desenho (M.state compara com o de agora)
+  if ck == nil then ck = checkedNow(n) end
+  if ev == nil then ev = emptyNow(n) end
+  if s == "checked" then return ck and (n.tag == "input" or n.tag == "option") end
+  if s == "placeholder-shown" then return a.placeholder ~= nil and ev end
+  if a.required == nil then return false end
+  if a.type == "checkbox" or a.type == "radio" then return not ck end
+  return ev
+end
+local blind = false -- casa ignorando estados: quem poderia ser afetado
 local compile
 local function ident(s, i)
   local n, out = #s, {}
@@ -174,6 +200,10 @@ function compile(s, used)
         elseif w == "root" then cur.tag = "html" spec = spec + 100
         elseif w == "link" or w == "any-link" then cur.at = cur.at or {} cur.at[#cur.at + 1] = {"href"} spec = spec + 100
         elseif w == "enabled" then
+        elseif STATE[w] then
+          cur.st = cur.st or {}
+          cur.st[#cur.st + 1] = w
+          spec = spec + 100
         elseif w == "nth-child" or w == "nth-last-child" or w == "nth-of-type" or w == "nth-last-of-type" then
           local a, b = nth(arg or "")
           cur.ps[#cur.ps + 1] = {w, a, b}
@@ -181,7 +211,7 @@ function compile(s, used)
         elseif w == "first-child" or w == "last-child" or w == "only-child" or w == "first-of-type" or w == "last-of-type" or w == "only-of-type" or w == "empty" then
           cur.ps[#cur.ps + 1] = {w}
           spec = spec + 100
-        else return nil end -- hover, focus... nunca casam aqui
+        else return nil end -- visited, autofill... nunca casam aqui
       else
         local w, j = ident(s, i)
         if j == i then return nil end
@@ -227,7 +257,25 @@ local function has(n, comb, sel)
   end
   return false
 end
+local stated
+local function states(c, out)
+  for _, s in ipairs(c.st or {}) do out[s] = true end
+  for _, p in ipairs(c.ps or {}) do
+    if p[1] == "is" or p[1] == "not" or p[1] == "has" then
+      for _, q in ipairs(p[2]) do
+        for _, x in ipairs(p[1] == "has" and q[2] or q) do states(x, out) end
+      end
+    end
+  end
+  return out
+end
+function stated(l)
+  for _, sel in ipairs(l) do for _, c in ipairs(sel) do if next(states(c, {})) then return true end end end
+end
 local function simple(n, c)
+  if c.st and not blind then
+    for j = 1, #c.st do if not state(n, c.st[j]) then return false end end
+  end
   if c.tag and c.tag ~= n.tag then return false end
   if c.id and n.attrs.id ~= c.id then return false end
   if c.root and n.tag ~= "html" then return false end
@@ -259,7 +307,7 @@ local function simple(n, c)
       if k == "is" or k == "not" then
         ok = false
         for q = 1, #p[2] do if match(n, p[2][q], 1) then ok = true break end end
-        if k == "not" then ok = not ok end
+        if k == "not" then ok = not ok or blind and stated(p[2]) == true end
       elseif k == "has" then
         ok = false
         for q = 1, #p[2] do if has(n, p[2][q][1], p[2][q][2]) then ok = true break end end
@@ -302,6 +350,33 @@ function match(n, sel, k)
   return false
 end
 M.match, M.compile = match, compile
+-- o elemento n poderia ser o composto k da regra, em algum estado?
+function M.hits(n, e)
+  blind = true
+  local ok = simple(n, e.sel[e.k])
+  blind = false
+  return ok
+end
+-- regra com estado: anota em bk.dyn[estado] onde ele aparece e o alcance (irmaos, :has)
+local function watch(bk, sel)
+  local sib, hot = false, nil
+  for k = 1, #sel do
+    local c = sel[k]
+    if c.st or c.ps then
+      local has = false
+      for _, p in ipairs(c.ps or {}) do if p[1] == "has" then has = true end end
+      for s in pairs(states(c, {})) do
+        bk.dyn = bk.dyn or {}
+        local l = bk.dyn[s] or {}
+        bk.dyn[s] = l
+        l[#l + 1] = {sel = sel, k = k, sib = sib, has = has}
+      end
+      for _, s in ipairs(c.st or {}) do if DYN[s] then hot = s end end
+    end
+    if c.comb == "+" or c.comb == "~" then sib = true end
+  end
+  return hot
+end
 
 -- ===== condicoes =====
 local function px(s) local v = V.len(trim(s), 16) return type(v) == "number" and v or 0 end
@@ -385,8 +460,8 @@ end
 
 -- ===== folhas =====
 -- book: guarda tudo o que a cascata precisa
-function M.book(used, tick)
-  return {used = used, tick = tick or function() end, layers = {}, nlayer = 0, order = 0,
+function M.book(used, tick, hot)
+  return {used = used, hot = hot or {}, tick = tick or function() end, layers = {}, nlayer = 0, order = 0,
     byClass = {}, byId = {}, byTag = {}, any = {}, initial = {}, noInherit = {}, count = 0, seen = 0,
     stack = {}, on = {}, anc = {{}, {}, {}}, share = {}, inline = {}, pe = {}}
 end
@@ -492,7 +567,7 @@ function addRules(bk, sels, decls, layer)
         if a.tag then need[#need + 1] = 3 need[#need + 1] = a.tag end
       end
     end
-    local r = {sel = sel, d = decls, cq = bk.cq, l = layer, k = layer * 1e12 + sel.spec * 1e5 + bk.order, need = need}
+    local r = {sel = sel, d = decls, cq = bk.cq, l = layer, k = layer * 1e12 + sel.spec * 1e5 + bk.order, need = need, hot = watch(bk, sel)}
     local c = sel[1]
     local to, t = bk, nil
     if sel.pseudo then
@@ -719,8 +794,8 @@ function M.compute(bk, n, pd, pvars, pseudo)
   local function look(t)
     if t then for j = 1, #t do
       local r = t[j]
-      local need, ok = r.need, true
-      if need then
+      local need, ok = r.need, not r.hot or bk.hot[r.hot] or false
+      if ok and need then
         for q = 1, #need, 2 do
           local c = anc[need[q]][need[q + 1]]
           if not c or c == 0 then ok = false break end

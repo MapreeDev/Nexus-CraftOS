@@ -7,13 +7,14 @@ local HEX, ACCENT, GREY, PANEL = "0123456789abcdef", 0xFF9233, 0x808080, 0x38383
 local BOX = {checkbox = true, radio = true}
 local PUSH = {submit = true, image = true, button = true, reset = true}
 local NOTEXT = {checkbox = true, radio = true, submit = true, image = true, button = true, reset = true,
-  select = true, range = true, file = true, hidden = true}
+  select = true, range = true, file = true, hidden = true, a = true}
 
 local F = {}
 local root, list, ids = nil, {}, {}
 local focus, open, hi          -- campo com foco; select aberto e a opcao marcada
 local shift, ctrl, warned = false, false, false
 local bar                      -- barra de endereco aberta: um campo como os outros, fora da pagina
+local keyed = false            -- o foco veio do teclado (:focus-visible)
 
 -- ===== o que cada campo vale =====
 local function kind(n)
@@ -74,7 +75,7 @@ function F.page(r, again)
       if c.tag then
         if c.attrs.id then ids[c.attrs.id] = ids[c.attrs.id] or c end
         local tag = c.tag
-        if tag == "input" or tag == "select" or tag == "textarea" or tag == "button" then
+        if tag == "input" or tag == "select" or tag == "textarea" or tag == "button" or tag == "a" and c.attrs.href or c.attrs.tabindex then
           c.ff, c.off = form, off or c.attrs.disabled ~= nil
           list[#list + 1] = c
         end
@@ -130,10 +131,11 @@ local function cells(c, pal)
   local k, w, h = kind(n), c.x2 - c.x1 + 1, c.y2 - c.y1 + 1
   local bg, back = near(pal, c.under)
   local on = focus == n
-  if on and (BOX[k] or k == "range") then bg, back = near(pal, ACCENT) end
+  local ours = on and not n.own -- o site nao estiliza o :focus: vai a nossa cor
+  if ours and (BOX[k] or k == "range") then bg, back = near(pal, ACCENT) end
   local function ink(col) return (near(pal, col, back)) end
   local fg = ink(n.off and GREY or rgb(s.color))
-  local edge = w >= 3 and not BOX[k] and k ~= "range" and (on and ink(ACCENT) or (s.b4 > 0 or s.b1 > 0) and near(pal, rgb(s.bc4 or s.bc1)))
+  local edge = w >= 3 and not BOX[k] and k ~= "range" and (ours and ink(ACCENT) or (s.b4 > 0 or s.b1 > 0) and near(pal, rgb(s.bc4 or s.bc1)))
   local inner, left = edge and w - 2 or w, edge and 1 or 0
   local mid = floor((h - 1) / 2)
   local text, caret = {}, nil
@@ -184,7 +186,7 @@ local function pushed(c, st, pal)
     local y = c.y1 + r
     if st.text[y] then
       local t, f, b = st.text[y]:sub(c.x1, c.x2), st.fg[y]:sub(c.x1, c.x2), st.bg[y]:sub(c.x1, c.x2)
-      if focus == c.n then
+      if focus == c.n and keyed and not c.n.own then
         local bg, back = near(pal, ACCENT)
         t = t:gsub("[\128-\159]", " ")
         f, b = near(pal, 0x111111, back):rep(#t), bg:rep(#t)
@@ -250,6 +252,21 @@ function F.draw(v)
   local st = v.page and v.strip
   if st then
     for _, c in ipairs(st.ctls) do one(v, st, c) end
+    -- link focado pelo teclado sem :focus no site: a nossa cor
+    local n = focus
+    if n and n.tag == "a" and keyed and not n.own then
+      local side = sideOf(v)
+      local bg, back = near(st.pal, ACCENT)
+      for py = v.scroll + 1, v.scroll + v.h - 2 do
+        for _, l in ipairs(st.links[py] or {}) do
+          if l[3] == n.attrs.href then
+            local t = st.text[py]:sub(l[1], l[2]):gsub("[\128-\159]", " ")
+            v.t.setCursorPos(side + l[1], py - v.scroll + 1)
+            v.t.blit(t, near(st.pal, 0x111111, back):rep(#t), bg:rep(#t))
+          end
+        end
+      end
+    end
     if open then popup(v, st) end
   end
   F.caret(v)
@@ -258,6 +275,7 @@ local function redraw() for _, v in ipairs(env.views()) do pcall(env.redraw, v) 
 -- redesenha so o campo (e o que estiver por cima dele)
 local function update(n)
   if n == bar then return env.bars() end
+  if env.state and env.state() then return redraw() end
   for _, v in ipairs(env.views()) do
     local st = v.page and v.strip
     if st then
@@ -274,9 +292,11 @@ end
 -- ===== foco =====
 local function locate(fr, n, y, seen)
   for _, k in ipairs(fr.kids) do
-    local ctl = k.f.b.ctl
+    local b = k.f.b
+    local ctl = b.ctl or b.n
     if ctl and seen then seen[ctl] = true end
     if n and ctl == n then return y + k.y, k.f.h end
+    if seen then for _, r in ipairs(k.f.runs or {}) do if r.b.link then seen[r.b.link] = true end end end
     local a, h = locate(k.f, n, y + k.y, seen)
     if a then return a, h end
   end
@@ -295,15 +315,21 @@ local function reveal(n)
   end
 end
 local function emit(n, type, init) return not env.emit or env.emit(n, type, init) end
-local function setFocus(n)
+local function setFocus(n, byKey)
   if focus and focus ~= n and focus.dirty then focus.dirty = nil emit(focus, "change") end
   if warned then warned = false env.status("") end
   if focus == n and not open then return end
   focus, open = n, nil
+  keyed = n ~= nil and (byKey or isText(n))
   if n then
+    n.own = nil
     if isText(n) then n.cur = min(n.cur or #value(n), #value(n)) end
-    reveal(n)
   end
+  if env.state then
+    local _, _, styled = env.state()
+    if n then n.own = styled end
+  end
+  if n then reveal(n) end
   redraw()
 end
 function F.blur() if focus or open then setFocus(nil) end end
@@ -314,13 +340,13 @@ local function move(dir)
   local seen, order, at = {}, {}, nil
   locate(v.page.fr, nil, 0, seen)
   for _, n in ipairs(list) do
-    if seen[n] and not n.off then
+    if (seen[n] or n.tag == "a" and seen[n.attrs.href]) and not n.off and n.attrs.tabindex ~= "-1" then
       order[#order + 1] = n
       if n == focus then at = #order end
     end
   end
   if #order == 0 then return end
-  setFocus(order[at and (at - 1 + dir) % #order + 1 or dir > 0 and 1 or #order])
+  setFocus(order[at and (at - 1 + dir) % #order + 1 or dir > 0 and 1 or #order], true)
   return true
 end
 
@@ -440,7 +466,7 @@ local function activate(n, col, row, w)
   end
 end
 -- toque na pagina (x, y da tela); true = o formulario usou
-function F.click(v, x, y)
+function F.click(v, x, y, drawn)
   if open then
     local p, n = v.pop, open
     if p and x >= p.x and x < p.x + p.w and y >= p.y and y < p.y + p.h then
@@ -451,7 +477,7 @@ function F.click(v, x, y)
     redraw()
     return true
   end
-  local st = v.strip
+  local st = drawn or v.strip
   if not st then return end
   local px, py = x - sideOf(v), y - 1 + v.scroll
   for i = #st.ctls, 1, -1 do
@@ -581,6 +607,7 @@ local function press(key)
     if k == "textarea" then insert(n, "\n")
     elseif k == "select" then openSelect(n)
     elseif PUSH[k] then activate(n)
+    elseif k == "a" then env.follow(n.attrs.href)
     else submit(n) end
     return true
   end
@@ -634,6 +661,7 @@ function F.event(e)
   return true
 end
 F.focus = setFocus
+function F.visible() return keyed end
 F.send = submit
 function F.active() return focus end
 return F

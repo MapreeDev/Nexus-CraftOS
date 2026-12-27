@@ -150,6 +150,8 @@ local function typed(d)
   return s
 end
 
+M.typed = typed
+
 -- ===== arvore de caixas =====
 local function up(s) return (s:upper():gsub("[\224-\246\248-\254]", function(c) return string.char(c:byte() - 32) end)) end
 local function low(s) return (s:lower():gsub("[\192-\214\216-\222]", function(c) return string.char(c:byte() + 32) end)) end
@@ -226,7 +228,7 @@ function M.build(root, bk, tk)
     if txt == "" and (cs.pos == "absolute" or cs.pos == "fixed") then return end
     ord = ord + 1
     if cs.masked then masks = masks + 1 end
-    local b = {s = cs, ord = ord, link = link, kids = {}}
+    local b = {s = cs, ord = ord, link = link, kids = {}, pe = which}
     if txt ~= "" then b.kids[1] = {text = txt, s = cs, ord = ord, link = link} end
     out[#out + 1] = b
   end
@@ -375,7 +377,8 @@ function M.build(root, bk, tk)
     end
     for _, k in ipairs(b.kids) do if k.kids then tables(k) end end
   end
-  local base = {fs = 16, color = "#000"}
+  local base = bk.base or {fs = 16, color = "#000"} -- o mesmo nas remontagens: reaproveita a cascata
+  bk.base = base
   local rs = typed({display = "block", fs = 16})
   local rb = {s = rs, kids = {}, ord = 0, root = true}
   kidsOf(root, base, {}, rs, nil, rb.kids)

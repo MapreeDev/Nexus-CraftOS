@@ -42,8 +42,25 @@ function M.measure(f)
   f.e0, f.e1 = min(a, a + dy) - CH, max(b, b + dy) + CH
   return max(1, min(4000, math.ceil((f.e1 - CH) / CH)))
 end
+local flatArt
 local BAYER = {[0] = -4, 2, -2, 4, 1, -1, 3, -2, -3, 3, -3, 2, 2, -1, 1, -2}
 
+-- logo ou desenho chapado: poucas cores respondem por quase tudo (amostra de ate ~600 pontos)
+function flatArt(im)
+  local px, al, cnt, top, all = im.px, im.a, {}, {}, 0
+  for o = 1, im.w * im.h, max(1, floor(im.w * im.h / 600)) do
+    local v = px[o]
+    if v and (not al or al[o] > 0.5) then
+      local k = floor(v / 1048576) * 256 + floor(v / 4096) % 16 * 16 + floor(v / 16) % 16
+      cnt[k], all = (cnt[k] or 0) + 1, all + 1
+    end
+  end
+  for _, n in pairs(cnt) do top[#top + 1] = n end
+  table.sort(top, function(a, b) return a > b end)
+  local sum = 0
+  for i = 1, min(6, #top) do sum = sum + top[i] end
+  return sum >= all * 0.85
+end
 -- reduz a foto para o tamanho exato na tela (uma vez so)
 function M.resample(im, tw, th, fit, tick)
   if im.exact then return im end
@@ -81,7 +98,39 @@ function M.resample(im, tw, th, fit, tick)
       if a < n * 0.99 then any = true end
     end
   end
-  return {w = tw, h = th, px = P, a = any and A or nil, dith = true}
+  return {w = tw, h = th, px = P, a = any and A or nil, dith = not flatArt(im)}
+end
+
+-- onde a imagem cai, em pontos (4x4 px), dentro das letras x1..x2 / y1..y2 da caixa; o que passa dela por arredondamento sobra na letra seguinte (nunca achata)
+local function place(px, py, w, h, x1, y1, x2, y2)
+  local tw, th = max(1, rnd(w / 4)), max(1, rnd(h / 4))
+  local gx, gy = rnd(px / 4), rnd(py / 4)
+  -- icone fica dentro das letras dele (junto do texto); desenho grande vai no ponto certo
+  if w <= 48 then gx = max(x1 * 2, min(x2 * 2 - tw, gx)) end
+  if h <= 48 then gy = max(y1 * 3, min(y2 * 3 - th, gy)) end
+  return gx, gy, tw, th
+end
+
+-- icone baixo de uma cor so: limiar de cobertura (o maior que ainda guarda a tinta do traco)
+local function hard(im)
+  local px, al = im.px, im.a
+  if not al or im.h > 10 then return nil end
+  local lo, hi, ink, list = {255, 255, 255}, {0, 0, 0}, 0, {}
+  for o = 1, im.w * im.h do
+    local a, v = al[o], px[o]
+    if v and a > 0.1 then
+      for i, c in ipairs{floor(v / 65536), floor(v / 256) % 256, v % 256} do lo[i], hi[i] = min(lo[i], c), max(hi[i], c) end
+      ink, list[#list + 1] = ink + a, a
+    end
+  end
+  local tiny = im.w <= 6 and im.h <= 6 -- tao pequeno que a cor importa menos que a forma
+  for i = 1, 3 do if not tiny and hi[i] - lo[i] > 48 then return nil end end
+  for _, t in ipairs{0.45, 0.35, 0.28} do
+    local n = 0
+    for _, a in ipairs(list) do if a >= t then n = n + 1 end end
+    if n >= ink then return t end
+  end
+  return 0.22
 end
 
 -- pinta as linhas T0..T1; getimg(caixa, larguraPx, alturaPx, pontosX, pontosY) -> imagem ou nil
@@ -89,6 +138,7 @@ function M.paint(root, cols, T0, T1, getimg)
   local tick = function() end
   local h = T1
   local ch, fg, bg, bits, bc, links, sub, corner = {}, {}, {}, {}, {}, {}, {}, {}
+  local ico = {} -- fundo das letras que so tem icone pequeno: o texto passa na frente
   local ctls, want = {}, {} -- campos (para o forms.lua) e as cores deles
   for y = T0, T1 do
     local a, b, c = {}, {}, {}
@@ -109,9 +159,10 @@ function M.paint(root, cols, T0, T1, getimg)
     end
   end
   -- imagem ja reduzida: 2x3 pontos por letra
-  local function picture(im, x1, y1, x2, y2, clip, op, sharp, icon, round)
-    local iw, px, al, dith = im.w, im.px, im.a, im.dith
-    local X1, X2, Y1, Y2 = max(x1, clip[1], 0), min(x2, clip[3], cols), max(y1, clip[2], T0 - 1), min(y2, clip[4], T1)
+  local function picture(im, gx, gy, clip, op, sharp, icon, round)
+    local iw, ih, px, al, dith = im.w, im.h, im.px, im.a, im.dith
+    local X1, X2 = max(floor(gx / 2), clip[1], 0), min(math.ceil((gx + iw) / 2), clip[3], cols)
+    local Y1, Y2 = max(floor(gy / 3), clip[2], T0 - 1), min(math.ceil((gy + ih) / 3), clip[4], T1)
     -- icone/logo com o mesmo brilho do fundo some: clareia ou escurece o desenho inteiro
     local tint
     if icon then
@@ -126,25 +177,29 @@ function M.paint(root, cols, T0, T1, getimg)
       for y = Y1 + 1, Y2 do for x = X1 + 1, X2 do theirs, m = theirs + lum(bg[y][x]), m + 1 end end
       if n > 0 and m > 0 and hi - lo < 90 and math.abs(mine / n - theirs / m) < 60 then tint = theirs / m < 140 and 255 or 0 end
     end
+    local thr, small = hard(im), iw <= 10 and ih <= 10
+    if not thr and sharp then thr = 0.3 end
     for y = Y1 + 1, Y2 do
       local B, S, C, bt = bg[y], sub[y], ch[y], bits[y]
-      local cy = (y - 1 - y1) * 3
+      local cy = (y - 1) * 3 - gy
       for x = X1 + 1, X2 do
         local q, under, base = {}, S[x], B[x]
+        local line = not under and bt[x] -- risco de borda que ja estava ali continua por baixo
         local R, G, U, hit = 0, 0, 0, false
-        local cx = (x - 1 - x1) * 2
+        local cx = (x - 1) * 2 - gx
         for i = 0, 5 do
           local xx, yy = cx + i % 2, cy + floor(i / 2)
           local o = yy * iw + xx + 1
           local a = al and al[o] or 1
-          if sharp then a = a >= 0.3 and 1 or 0 end
+          if xx < 0 or xx >= iw or yy < 0 or yy >= ih then a = 0 end
+          if thr then a = a >= thr and 1 or 0 end
           a = a * op
           if round then
             -- foto redonda: os pontos fora da elipse ficam com a cor de baixo
             local ex, ey = (xx + 0.5) * round[1] - 1, (yy + 0.5) * round[2] - 1
             if ex * ex + ey * ey > 1 then a = 0 end
           end
-          local u = under and under[i + 1] or base
+          local u = under and under[i + 1] or line and floor(line / 2 ^ i) % 2 == 1 and bc[y][x] or base
           local r, g, b = floor(u / 65536), floor(u / 256) % 256, u % 256
           if a > 0.01 and px[o] then
             hit = true
@@ -155,7 +210,7 @@ function M.paint(root, cols, T0, T1, getimg)
             if dith then
               local d = BAYER[xx % 4 + yy % 4 * 4]
               vr, vg, vb = max(0, min(255, vr + d)), max(0, min(255, vg + d)), max(0, min(255, vb + d))
-              vr, vg, vb = vr - vr % 6, vg - vg % 6, vb - vb % 6
+              vr, vg, vb = min(255, vr - vr % 6 + 3), min(255, vg - vg % 6 + 3), min(255, vb - vb % 6 + 3)
             end
             r, g, b = floor(vr), floor(vg), floor(vb)
             u = r * 65536 + g * 256 + b
@@ -163,7 +218,8 @@ function M.paint(root, cols, T0, T1, getimg)
           q[i + 1] = u
           R, G, U = R + r, G + g, U + b
         end
-        if hit then
+        if hit and not (small and C[x] ~= " ") then
+          if small then ico[y * 1024 + x] = ico[y * 1024 + x] or base end
           S[x] = q
           B[x] = floor(R / 6) * 65536 + floor(G / 6) * 256 + floor(U / 6)
           C[x] = " "
@@ -261,6 +317,7 @@ function M.paint(root, cols, T0, T1, getimg)
         if s.tbg then B[p] = mix(s.tbg, s.tbg[4] * op, B[p]) end
         local g = t:sub(i, i)
         if corner[r][p] then B[p], corner[r][p], b2[p] = corner[r][p], nil, nil end
+        if g ~= " " and ico[r * 1024 + p] then B[p], sub[r][p] = ico[r * 1024 + p], nil end
         if g ~= " " then C[p], F[p], b2[p] = g, mix(c, a, B[p]), nil if sub[r][p] then F[p] = readable(F[p], B[p]) end end
         x1 = x1 or p
         x2 = p
@@ -367,14 +424,19 @@ function M.paint(root, cols, T0, T1, getimg)
         local function size(v, all) if type(v) == "function" then return v(all) end return v end
         local w, h = size(bi.bw, f.w) or f.w, size(bi.bh, f.h)
         if not h then h = bi.bw and w < f.w and min(f.h, w) or f.h end
-        local im, X, Y, X9, Y9
+        local im, X, Y, X9, Y9, GX, GY, pad
         local function ask()
           -- 1px de folga: 100% da caixa ocupa as mesmas celulas que ela
           X = w >= f.w - 1 and x1 or floor((x + (f.w - w) * bi.pos[1] + bi.pos[3]) / CW + 0.5)
           Y = h >= f.h - 1 and y1 or floor((y + (f.h - h) * bi.pos[2] + bi.pos[4]) / CH + 0.5)
           X9 = w >= f.w - 1 and x2 or X + max(1, floor(w / CW + 0.5))
           Y9 = h >= f.h - 1 and y2 or Y + max(1, floor(h / CH + 0.5))
-          im = getimg(bi, w, h, (X9 - X) * 2, (Y9 - Y) * 3)
+          local tw, th
+          if w <= f.w + 1 and h <= f.h + 1 and not (bi.s.fit == "cover") then -- cabe na caixa: ponto exato
+            pad = 1
+            GX, GY, tw, th = place(x + (f.w - w) * bi.pos[1] + bi.pos[3], y + dy * CH + (f.h - h) * bi.pos[2] + bi.pos[4], w, h, x1, y1, x2, y2)
+          else pad, GX, GY, tw, th = 0, X * 2, Y * 3, (X9 - X) * 2, (Y9 - Y) * 3 end
+          im = getimg(bi, w, h, tw, th)
         end
         ask()
         -- sem background-size vale o tamanho da imagem; bem maior que a caixa: folha de icones, ou capa se a caixa e grande
@@ -383,12 +445,13 @@ function M.paint(root, cols, T0, T1, getimg)
             if f.w >= 200 and f.h >= 100 then bi.s.fit, bi.natural = "cover", nil ask() else im = nil end
           elseif im.nw < f.w * 0.9 or im.nh < f.h * 0.9 then w, h = min(f.w, im.nw), min(f.h, im.nh) ask() end
         end
-        if im then picture(im, X, Y, X9, Y9, {max(clip[1], x1), max(clip[2], y1), min(clip[3], x2), min(clip[4], y2)}, op, false, f.h <= 64) end
+        if im then picture(im, GX, GY, {max(clip[1], x1 - pad), max(clip[2], y1 - pad), min(clip[3], x2 + pad), min(clip[4], y2 + pad)}, op, false, f.h <= 64) end
       end
       if f.b.repl then
         local rp, small = f.b.repl, f.w <= 40 or f.h <= 24
         local bx2, by2 = max(x2, x1 + 1), max(y2, y1 + 1)
-        local im = (f.b.src or f.b.svg) and getimg and f.w >= 6 and f.h >= 6 and getimg(f.b, f.w, f.h, (bx2 - x1) * 2, (by2 - y1) * 3)
+        local gx, gy, tw, th = place(x, y, f.w, f.h, x1, y1, bx2, by2)
+        local im = (f.b.src or f.b.svg) and getimg and f.w >= 6 and f.h >= 6 and getimg(f.b, f.w, f.h, tw, th)
         local alt, sharp = f.b.alt
         if im and im.words and f.h <= 32 and alt ~= "" then
           local c = im.px[floor(im.h / 5) * im.w + floor(im.w * 0.93) + 1] or 0x555555
@@ -407,11 +470,11 @@ function M.paint(root, cols, T0, T1, getimg)
             text(x1 * CW + floor((bx2 - x1 - #alt) / 2) * CW, (y1 + floor((by2 - y1 - 1) / 2)) * CH, alt, s.color[4] > 0.3 and s or {color = {0.25, 0.25, 0.28, 1}}, f.b.link, clip, op)
             im = false
           elseif soft > all * 0.8 and alt == "" and f.w >= 3 * f.h then im = false
-          else sharp = true end
+          end
         end
         if im then
-          picture(im, x1, y1, bx2, by2, clip, op, sharp, f.h <= 64 and (rp == "svg" or (f.b.src or ""):find("%.svg")),
-            rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH and {2 / ((bx2 - x1) * 2), 2 / ((by2 - y1) * 3)})
+          picture(im, gx, gy, clip, op, sharp, f.h <= 64 and (rp == "svg" or (f.b.src or ""):find("%.svg")),
+            rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH and {2 / im.w, 2 / im.h})
           if f.b.link then for r = max(T0, y1 + 1), min(T1, by2) do links[r][#links[r] + 1] = {x1 + 1, bx2, f.b.link} end end
         elseif im == false then
         elseif rp == "svg" then

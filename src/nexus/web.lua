@@ -353,6 +353,7 @@ local function render(p, ready_, quiet)
   -- o monitor vem primeiro: ready_() avisa que a pagina esta pronta antes de fazer a do computador
   local made, told = {}, quiet or false
   F.page(p.root, quiet)
+  p.fragment = url:match("#(.+)$")
   for i, v in ipairs(views) do
     local key = v.w
     if not v.touch and views[1].touch and views[1].w <= v.w then key = views[1].w end
@@ -396,6 +397,7 @@ local saved, savedOrder = {}, {}
 -- o motor so e carregado quando a pagina tem script; qualquer falha deixa o navegador como antes
 local js          -- pagina com script ativa: {p, R, D, wait, tasks, dirty}
 local go          -- definido mais abaixo
+local restate      -- idem (estados do CSS)
 local storage, cookies = {}, {}
 local LIMIT = 4000
 local scripting    -- corrotina dos scripts: so ela pode ceder no meio do JS
@@ -413,8 +415,30 @@ local function guard(fn, ...)
 end
 local function emit(n, type_, init)
   if not (js and js.D) then return true end
-  local ok, r = guard(js.D.fire, n, type_, init)
-  return not ok or r ~= false
+  local function fire(t, i)
+    if not (js and js.D) then return true end
+    local ok, r = guard(js.D.fire, n, t, i)
+    return not ok or r ~= false
+  end
+  if type_ ~= "keydown" then return fire(type_, init) end
+  local function k() return {key = init.key, keyCode = init.keyCode, which = init.keyCode} end
+  local go_on = fire(type_, k())
+  -- como no navegador: Enter num campo alterado dispara "change", e toda tecla solta "keyup"
+  if go_on and init.keyCode == 13 and n.dirty and n.tag == "input" then n.dirty = nil fire("change") end
+  fire("keyup", k())
+  return go_on
+end
+-- so o fragmento mudou: a pagina fica e o script recebe "hashchange"
+local function hashOnly(u)
+  if not (js and js.D and u) then return false end
+  if u:sub(1, 1) == "#" then u = url:gsub("#.*", "") .. u end
+  if not (u:find("#", 1, true) and u:gsub("#.*", "") == url:gsub("#.*", "")) then return false end
+  url, key, js.url = u, u, u
+  local s = js
+  s.tasks[#s.tasks + 1] = function() guard(s.D.hash, u) end
+  os.queueEvent("web_js")
+  drawBars()
+  return true
 end
 local function hasScript(n)
   for _, c in ipairs(n.children) do
@@ -448,7 +472,7 @@ local function nodeAt(pg, px, py)
   local href
   for _, l in ipairs(pg.strip and pg.strip.links[py] or {}) do if px >= l[1] and px <= l[2] then href = l[3] end end
   if type(href) == "table" then return href end
-  if href and js then
+  if href and (js or parsed) then
     local function find(n)
       for _, c in ipairs(n.children) do
         if c.tag == "a" and c.attrs.href == href then return c end
@@ -456,7 +480,7 @@ local function nodeAt(pg, px, py)
         if r then return r end
       end
     end
-    local n = find(js.p.root)
+    local n = find((js and js.p or parsed).root)
     if n then return n end
   end
   local X, Y, hit = (px - 1) * 8 + 4, (py - 1) * 12 + 6, nil
@@ -481,6 +505,7 @@ local function request(u, method, body, headers, cb)
   for k, x in pairs(HEAD) do h[k] = x end
   for k, x in pairs(headers or {}) do h[k] = x end
   local post = method == "POST"
+  u = u:gsub("#.*", "")
   local ok = (method == "GET" or post) and u:match("^https?://")
     and pcall(http.request, {url = u, headers = h, body = post and (body or "") or nil, method = method, binary = true, timeout = 8})
   if not ok then s.tasks[#s.tasks + 1] = function() cb(0, "", "", u) end os.queueEvent("web_js") return end
@@ -503,12 +528,55 @@ function reply(e)
       r.close()
     end)
   end
-  for _, cb in ipairs(list) do s.tasks[#s.tasks + 1] = function() cb(code, text, kind, e[2]) end end
+  for _, cb in ipairs(list) do
+    local task = function() cb(code, text, kind, e[2]) end
+    s.answers[task] = e[2]
+    s.tasks[#s.tasks + 1] = task
+  end
+end
+-- tetos dos scripts de uma pagina, em bytes
+local SCRIPT_MAX, SCRIPTS_MAX = 400000, 1000000
+local function fits(s, code, u)
+  if #code > SCRIPT_MAX or s.total + #code > SCRIPTS_MAX then jslog("warn", "script grande demais: " .. tostring(u)) return false end
+  s.total = s.total + #code
+  return true
+end
+-- import: baixa na hora, cedendo ate a resposta chegar
+local function loadModule(s, spec, from)
+  if not spec:find("^%.?%.?/") and not spec:find("^https?://") then return nil end
+  local u = W.resolve(from:find("^https?://") and from or s.url, spec)
+  if not (u and u:find("^https?://")) then return nil end
+  local src = s.mods[u]
+  if src == nil then
+    s.deadline = s.deadline or os.epoch("utc") + 20000
+    local got
+    if os.epoch("utc") < s.deadline and s.total < SCRIPTS_MAX then
+      request(u, "GET", nil, nil, function(code, text) got = code >= 200 and code < 300 and text or false end)
+      while got == nil do
+        local list = s.wait[u]
+        if list then
+          local e = {os.pullEvent()}
+          reply(e)
+          if s ~= js then return nil end
+        end
+        -- a resposta vira tarefa: roda so as deste endereco
+        if not s.wait[u] then
+          for i = #s.tasks, 1, -1 do if s.answers[s.tasks[i]] == u then table.remove(s.tasks, i)() end end
+          got = got or false
+        end
+      end
+    end
+    src = got and fits(s, got, u) and got or false
+    s.mods[u] = src
+  end
+  if src then return src, u end
 end
 local function boot(s)
   local ok, R = pcall(function() return assert(loadfile(DIR .. "/js/init.lua", nil, _ENV))(DIR .. "/js") end)
   if not ok then return jslog("error", R) end
   s.R, R.log, R.budget = R, jslog, LIMIT
+  s.total, s.mods = 0, {}
+  R.loadModule = function(spec, from) return loadModule(s, spec, from) end
   local ceded = os.epoch("utc")
   R.tick = function()
     if coroutine.running() ~= scripting or os.epoch("utc") - ceded < 100 then return end
@@ -521,11 +589,16 @@ local function boot(s)
   storage[origin], cookies[origin] = storage[origin] or {}, cookies[origin] or {}
   local ok2, D = guard(function()
     return assert(loadfile(DIR .. "/js/dom.lua", nil, _ENV))()(R, {
-      root = s.p.root, title = s.p.title, url = s.url, css = E.C, storage = storage[origin], cookies = cookies[origin],
+      root = s.p.root, title = s.p.title, url = s.url, css = E.C, sheets = s.p.sheets, storage = storage[origin], cookies = cookies[origin],
       parse = function(h) return E.fragment(h, W.entities) end,
       changed = function() if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
-      resolve = function(u) local t = W.resolve(s.url, u) return t and t:match("^https?://") and t end,
-      navigate = function(u) s.tasks[#s.tasks + 1] = function() go(u) end os.queueEvent("web_js") end,
+      resolve = function(u)
+        local base, frag = u:match("^([^#]*)(#.*)$")
+        local t
+        if base == "" then t = s.url:gsub("#.*", "") else t = W.resolve(s.url, base or u) end
+        return t and t:match("^https?://") and t .. (frag or "")
+      end,
+      navigate = function(u) if hashOnly(u) then return end s.tasks[#s.tasks + 1] = function() go(u) end os.queueEvent("web_js") end,
       address = function(u) if u:sub(1, #origin) == origin then url, key, s.url = u, u, u drawBars() end end,
       http = request, status = setStatus, rect = rect,
       size = function() return views[1].w * 8, max(3, views[1].h - 2) * 12 end,
@@ -544,13 +617,12 @@ local function boot(s)
         local a = c.attrs
         local l = (a.defer or a.async or type_ == "module") and late or now
         local u = a.src and W.resolve(s.url, a.src)
-        l[#l + 1] = {n = c, url = u, code = not a.src and c.code or nil}
+        l[#l + 1] = {n = c, url = u, code = not a.src and c.code or nil, module = type_ == "module"}
       elseif c.tag then walk(c) end
     end
   end
   walk(s.p.root)
   for _, q in ipairs(late) do now[#now + 1] = q end
-  local total = 0
   for _, q in ipairs(now) do
     if q.url then
       request(q.url, "GET", nil, nil, function(code, text) q.code = code >= 200 and code < 300 and text or "" end)
@@ -571,11 +643,9 @@ local function boot(s)
     end
     i = i + 1
     local code = q.code or ""
-    if #code > 400000 or total + #code > 1000000 then jslog("warn", "script grande demais: " .. tostring(q.url))
-    elseif code ~= "" then
-      total = total + #code
+    if code ~= "" and fits(s, code, q.url) then
       guard(function()
-        local good, err = R.run(code, q.url or "script")
+        local good, err = R.run(code, q.url or s.url, q.module)
         if not good then jslog("error", err) end
         R.jobs()
       end)
@@ -654,6 +724,7 @@ local function work(j)
       F.page(parsed.root)
       for i, v in ipairs(views) do v.page = old[i] v.scroll = old.s[i] or 0 end
       status = ""
+      restate() -- o que estava tocado quando saimos
       drawAll()
       os.queueEvent("web_done", url)
       return
@@ -694,7 +765,7 @@ local function work(j)
     render(p, done)
     if settings.get("nexus.js", true) and not p.home and hasScript(p.root) then
       -- pagina com script nao e guardada: voltar roda tudo de novo
-      js = {p = p, url = j.url, wait = {}, tasks = {}}
+      js = {p = p, url = j.url, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
       os.queueEvent("web_js")
       saved[j.key .. "|" .. views[1].w] = nil
       if told then drawBars() else done() end
@@ -722,6 +793,7 @@ function go(u, keep, cached, post, k)
   if old then for i, v in ipairs(views) do old.s[i] = v.scroll end end
   -- o resultado de um POST tem chave propria: voltar e recarregar nunca reenviam
   url, key = u, k or post and u .. "\1" .. gen or u
+  hover, active = nil, nil
   js = nil -- scripts, timers e pedidos da pagina anterior morrem aqui
   start({url = u, key = key, cached = cached, post = post})
   if u == "local/home" then pcall(http.request, {url = VERSION_URL, timeout = 5}) end
@@ -770,7 +842,8 @@ local function goFwd() step(fwd, back) end
 F = assert(loadfile(DIR .. "/engine/forms.lua", nil, _ENV))(W, {
   views = function() return views end, redraw = function(v) body(v) chrome(v) end, status = setStatus,
   url = function() return url end, go = function(u, post) go(u, false, false, post) end, emit = emit, scripted = function() return js and js.D end,
-  bars = drawBars, enter = function(t) go(address(t)) end})
+  bars = drawBars, enter = function(t) go(address(t)) end,
+  state = function() return restate() end, follow = function(h) local u = W.resolve(url, h) if u then go(u) end end})
 -- resposta da consulta de versao; sem rede ou com lixo, nada acontece
 local function versionReply(e)
   if e[2] ~= VERSION_URL or (e[1] ~= "http_success" and e[1] ~= "http_failure") then return false end
@@ -785,6 +858,29 @@ local function versionReply(e)
     if url == "local/home" then start({url = url, key = url}) end
   end
   return true
+end
+-- ===== estados do CSS (:hover, :active, :focus...) =====
+local hover, active
+-- aplica os estados as montagens na tela; quem desenha e o chamador
+function restate()
+  local p = js and js.p or parsed
+  if not p then return false end
+  local pgs, seen = {}, {}
+  for _, v in ipairs(views) do
+    local pg = v.page
+    if pg and pg.bk and pg.p == p and not seen[pg] then seen[pg] = true pgs[#pgs + 1] = pg end
+  end
+  if #pgs == 0 then return false end
+  local ok, dirty, revealed, styled = pcall(E.state, p, pgs,
+    {hover = hover, active = active, focus = F.active(), visible = F.visible(), target = p.target})
+  if not ok then note("estado: " .. tostring(dirty)) return false end
+  return #dirty > 0, revealed, styled
+end
+local function show() for _, v in ipairs(views) do pcall(body, v) pcall(chrome, v) end end
+local function release()
+  if not active then return end
+  active = nil
+  if restate() then show() end
 end
 local function click(v, x, y)
   if y == 1 then
@@ -802,21 +898,38 @@ local function click(v, x, y)
   local pg = v.page
   if not pg then return end
   local px, py = x - max(0, floor((v.w - pg.w) / 2)), y - 1 + v.scroll
+  -- o desenho tocado vale para este toque, mesmo que o estado novo mude a pagina
+  local st = v.strip
+  local n = (pg.bk or js and js.D) and not v.pop and nodeAt(pg, px, py) or nil
+  local opened = false
+  if pg.bk and not v.pop then
+    hover, active = n, n
+    local changed, revealed = restate()
+    opened = revealed
+    if changed then show() end
+  end
   if js and js.D and not v.pop then
-    local n = nodeAt(pg, px, py)
     if n then
       local ok, go_on = guard(js.D.click, n)
       if ok and go_on == false then return end
     end
   end
-  if F.click(v, x, y) then return end
+  if F.click(v, x, y, st) then return end
+  -- elemento com tabindex recebe o foco no toque (menus com :focus-within)
+  local t = n
+  while t and t.attrs and not t.attrs.tabindex do t = t.parent end
+  if t and t.attrs then F.focus(t) end
   local hit
-  for _, l in ipairs(pg.strip and pg.strip.links[py] or {}) do if px >= l[1] and px <= l[2] then hit = l[3] end end
+  for _, l in ipairs(st and st.links[py] or {}) do if px >= l[1] and px <= l[2] then hit = l[3] end end
   -- so a pagina inicial desenhada na tela pode pedir a atualizacao
   if hit == "browser:update" and pg.home then alive = false return end
-  local typed = hit and hit:match("^browser:edit:(.-)%s*$")
+  if type(hit) ~= "string" then return end
+  -- o toque abriu um menu que so o :hover mostra: o proximo segue o link
+  if opened then return end
+  local typed = hit:match("^browser:edit:(.-)%s*$")
   if typed then F.open(typed .. " ")
   elseif hit then
+    if hashOnly(hit) then return end
     local u = W.resolve(url, hit)
     if u then go(u) end
   end
@@ -840,8 +953,16 @@ local function ui()
       video = nil
       if #back > 0 then goBack() else go("local/home", true) end
     elseif k == "mouse_click" then click(main, e[3], e[4])
+    elseif k == "mouse_up" then release()
+    elseif k == "mouse_drag" then
+      local pg = main.page
+      if pg and pg.bk and e[4] > 1 and e[4] < main.h then
+        hover = nodeAt(pg, e[3] - max(0, floor((main.w - pg.w) / 2)), e[4] - 1 + main.scroll)
+        active = active and hover
+        if restate() then show() end
+      end
     elseif k == "mouse_scroll" then scroll(main, e[2] * 3)
-    elseif k == "monitor_touch" then for _, v in ipairs(views) do if v.touch == e[2] then click(v, e[3], e[4]) break end end
+    elseif k == "monitor_touch" then for _, v in ipairs(views) do if v.touch == e[2] then click(v, e[3], e[4]) release() break end end
     elseif k == "monitor_resize" or k == "peripheral" or k == "peripheral_detach" or k == "term_resize" then
       -- montar um monitor gera varios avisos seguidos: espera parar e redesenha uma vez
       if timer then os.cancelTimer(timer) end
