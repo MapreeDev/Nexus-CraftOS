@@ -51,6 +51,24 @@ tunnel.rps=20
 
 **Desligar:** tire `tunnel.enabled=true` e reinicie. Parar o relay ou o servidor encerra os processos `cloudflared`.
 
+## Jogadores (só no mod)
+
+Com o jar na pasta `mods`, `src/nexus/players.lua` mostra quem está no jogo. Somente leitura:
+
+| chamada | devolve |
+|---|---|
+| `list()` | `{uuid, name}` de quem está online |
+| `using()` | `{uuid, name}` de quem está com a tela **deste** computador aberta agora |
+| `near(r)` | `{uuid, name, distance}` a até `r` blocos (máximo 32), no mesmo mundo, sem espectadores |
+
+Eventos no computador que carregou o módulo: `nexus_player_join`, `nexus_player_leave` e `nexus_player_using` (abriu a tela), com uuid e nome. Posição, inventário e IP nunca saem do servidor.
+
+Quem responde é o servidor, então um programa não se faz passar por outro jogador. Dois cuidados: se `using()` trouxer mais de um nome, não há como saber qual deles digitou; e eventos podem ser forjados pelo próprio programa do computador (`os.queueEvent`), então confira com `using()`. Vários computadores juntos conseguem estimar a posição de alguém pelas distâncias de `near()`. Toque em monitor não diz quem tocou.
+
+**Vem ligado.** Para desligar: `players.enabled=false` em `config/nexus-relay.properties` e reiniciar.
+
+Não há API pública do CC: Tweaked para saber quem está com a tela aberta: o mod lê o interior dele e do Minecraft por reflexão (`PlayersApi.java`, testado contra o CC: Tweaked 1.120.0 só com classes de mentira). Se uma versão nova mudar isso, as chamadas devolvem `nil` e o motivo, nunca outro jogador.
+
 ## Decisões
 
 **Decodificação: FFmpeg nativo (bytedeco, LGPL), embutido.** Teste num núcleo, clipe H.264 640x360 de 24 quadros/s:

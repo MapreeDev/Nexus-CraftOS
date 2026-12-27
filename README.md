@@ -43,6 +43,10 @@ Para ter som, encoste um speaker no computador. O YouTube pode recusar vídeos; 
 
 Um computador pode publicar um servidor HTTP na internet pelo `nexus-relay.jar` e pelo `cloudflared` instalado no servidor do jogo. Vem **desligado**: o dono liga com `tunnel.enabled=true` em `config/nexus-relay.properties` e desliga apagando a linha. Qualquer pessoa com o endereço acessa, sem senha. Configuração, limites e riscos em [`relay/README.md`](relay/README.md#túnel-servidor-do-jogo-aberto-para-fora).
 
+## Jogadores
+
+Com o jar como mod no servidor, um programa pode saber quem está online, quem está perto e quem está com a tela daquele computador aberta (só nome e uuid, somente leitura). Vem ligado; `players.enabled=false` desliga. Detalhes em [`relay/README.md`](relay/README.md#jogadores-só-no-mod).
+
 ## Pasta compartilhada
 
 O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os computadores da base, por modem, e se atualiza sozinho. Abra pelo botão **NexusNet** da página inicial: um PC vira o LAB e os outros o encontram.

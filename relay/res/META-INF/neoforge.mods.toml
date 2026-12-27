@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 modId = "nexusrelay"
 version = "${file.jarVersion}"
 displayName = "Nexus Relay"
-description = "Video e busca do YouTube para o navegador Nexus no CC: Tweaked (so no servidor)."
+description = "Video, busca do YouTube, tuneis HTTP e jogadores para o Nexus no CC: Tweaked (so no servidor)."
 
 [[dependencies.nexusrelay]]
 modId = "computercraft"
