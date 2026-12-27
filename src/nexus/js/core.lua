@@ -22,6 +22,7 @@ local EXC = {__tostring = function(e) local v = e.v return type(v) == "table" an
 local FATAL = {__tostring = function(e) return e.m end}
 local RET = {}
 R.EXC, R.FATAL, R.RET = EXC, FATAL, RET
+function R.pulse() end -- init.lua: cede o tempo e cobra o orcamento
 -- linha JS do quadro atual (marcadores --L no codigo gerado)
 R.sources, R.strictName, R.jssrc = {}, {}, {}
 function R.jsline(chunk, n)
