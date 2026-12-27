@@ -23,17 +23,20 @@ public final class PlayersApi implements ILuaAPI {
     private static final String MENU = "dan200.computercraft.shared.computer.menu.ComputerMenu";
     private static final String COMPUTER = "dan200.computercraft.shared.computer.core.ServerComputer";
     private static final String OFF = "jogadores desligados no servidor (players.enabled)";
+    private static final String UNREADABLE = "n\u00e3o consegui ler os jogadores nesta vers\u00e3o do servidor";
 
     private final Object system; // o IComputerSystem
     private final BiConsumer<String, Object[]> events;
     private final boolean enabled;
+    private final Tickets tickets; // um so para o servidor inteiro
     private Map<String, String> online, using; // uuid -> nome; null: sem watch
     private int ticks;
 
-    PlayersApi(Object system, BiConsumer<String, Object[]> events, boolean enabled) {
+    PlayersApi(Object system, BiConsumer<String, Object[]> events, boolean enabled, Tickets tickets) {
         this.system = system;
         this.events = events;
         this.enabled = enabled;
+        this.tickets = tickets;
     }
 
     /** players.enabled no arquivo de configuracao; sem a chave, ligado */
@@ -86,6 +89,44 @@ public final class PlayersApi implements ILuaAPI {
         });
     }
 
+    /** bilhete para o computador idServidor saber quem esta nesta tela, se for exatamente um jogador */
+    @LuaFunction(mainThread = true)
+    public final Object[] ticket(int server, String challenge) {
+        if (!enabled) return new Object[] {null, OFF};
+        if (server < 0) return new Object[] {null, "id do computador servidor inv\u00e1lido"};
+        if (challenge.length() > 64) return new Object[] {null, "desafio com mais de 64 caracteres"};
+        try {
+            var users = atScreen();
+            if (users.size() != 1) {
+                return new Object[] {null, users.isEmpty() ? "ningu\u00e9m est\u00e1 com a tela deste computador aberta"
+                        : "h\u00e1 mais de um jogador com a tela deste computador aberta"};
+            }
+            var p = person(users.get(0));
+            var token = tickets.issue(computerId(), server, (String) p.get("uuid"), (String) p.get("name"), challenge);
+            return token == null ? new Object[] {null, "bilhetes pendentes demais; espere um minuto"} : new Object[] {token};
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return new Object[] {null, UNREADABLE};
+        }
+    }
+
+    /** no computador servidor: troca o bilhete por quem o pediu, uma vez */
+    @LuaFunction
+    public final Object[] redeem(String token) {
+        if (!enabled) return new Object[] {null, OFF};
+        try {
+            var t = tickets.redeem(token, computerId());
+            // a mesma resposta para inexistente, vencido, usado e de outro computador
+            if (t == null) return new Object[] {null, "bilhete inv\u00e1lido ou vencido"};
+            return new Object[] {Map.of("uuid", t.uuid(), "name", t.name(), "from", t.client(), "challenge", t.challenge())};
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return new Object[] {null, UNREADABLE};
+        }
+    }
+
+    private int computerId() throws ReflectiveOperationException {
+        return (int) call(system, "getID");
+    }
+
     /** liga os eventos nexus_player_join, _leave e _using deste computador */
     @LuaFunction(mainThread = true)
     public final void watch() {
@@ -129,7 +170,7 @@ public final class PlayersApi implements ILuaAPI {
         try {
             return new Object[] {read.get()};
         } catch (ReflectiveOperationException | RuntimeException e) {
-            return new Object[] {null, "n\u00e3o consegui ler os jogadores nesta vers\u00e3o do servidor"};
+            return new Object[] {null, UNREADABLE};
         }
     }
 

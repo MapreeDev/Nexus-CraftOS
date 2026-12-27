@@ -17,6 +17,14 @@ nexus_players = {
   using = function() return nil, "desligado" end,
   near = function(r) calls[#calls + 1] = "near " .. r return {} end,
 }
+nexus_players.ticket = function(id, challenge)
+  calls[#calls + 1] = ("ticket %s %s %s"):format(type(id), id, challenge)
+  return "abc"
+end
+nexus_players.redeem = function(t)
+  if t == "abc" then return {uuid = "u", name = "ana", from = 10, challenge = "d"} end
+  return nil, "bilhete inv\225lido ou vencido"
+end
 p = load()
 check(calls[1] == "watch", "carregar tem de pedir os eventos")
 check(p.list()[1].name == "ana", "list")
@@ -25,4 +33,13 @@ check(r == nil and why == "desligado", "motivo do servidor")
 check(#p.near(8) == 0 and calls[2] == "near 8", "near")
 p.near()
 check(calls[3] == "near 0", "near sem raio: o servidor recusa")
+check(p.ticket(20, "d") == "abc" and calls[4] == "ticket number 20 d", calls[4])
+p.ticket()
+check(calls[5] == "ticket number -1 ", "sem argumentos o servidor recusa: " .. calls[5])
+check(p.redeem("abc").from == 10, "redeem")
+r, why = p.redeem()
+check(r == nil and why:find("bilhete"), why)
+nexus_players = nil
+r, why = load().ticket(1, "d")
+check(r == nil and why:find("nexus%-relay"), why)
 say("OK")
