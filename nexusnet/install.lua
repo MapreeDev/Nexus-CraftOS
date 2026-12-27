@@ -1,0 +1,16 @@
+-- Instalador do NexusNet: baixa o programa e abre a instalacao.
+local URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/nexusnet/nexusnet.lua"
+local PATH = "/server/nexusnet.lua"
+
+if not http then error("A API HTTP esta desativada neste servidor.", 0) end
+local res, err = http.get(URL)
+if not res then error("Nao consegui baixar: " .. tostring(err), 0) end
+local text = res.readAll()
+res.close()
+if not load(text) then error("O download veio incompleto. Tente de novo.", 0) end
+
+fs.makeDir("/server")
+local f = assert(fs.open(PATH, "w"))
+f.write(text)
+f.close()
+shell.run(PATH, "install", ...)
