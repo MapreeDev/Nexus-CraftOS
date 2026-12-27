@@ -10,7 +10,12 @@ assert(W.entities("a&amp;b &#233;") == "a&b \233")
 assert(W.resolve("https://a.com/x/y?q=1", "z.html") == "https://a.com/x/z.html")
 assert(W.resolve("https://a.com/x", "//b.com/c") == "https://b.com/c")
 assert(W.resolve("https://a.com/x", "javascript:alert(1)") == nil)
-assert(W.normalize("shop.test") == "https://shop.test")
+-- a site address always has a path: Next.js compares location.href with its own and drops the page without it
+assert(W.normalize("shop.test") == "https://shop.test/")
+assert(W.normalize("http://shop.test:80?a=/b") == "http://shop.test:80/?a=/b")
+assert(W.normalize("shop.test/a") == "https://shop.test/a")
+assert(W.resolve("https://a.test/x", "https://shop.test") == "https://shop.test/")
+assert(W.resolve("https://a.test/x", "//shop.test?q") == "https://shop.test/?q")
 -- symbols the game font has, rare accented letters, icons and emoji
 assert(W.decode("\226\137\161 \226\134\146 \226\150\188 \226\156\147 \226\152\133") == "= \26 \31 \251 *", W.decode("\226\134\146"))
 assert(W.decode("\197\161\196\141\197\141") == "sco")

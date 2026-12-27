@@ -170,7 +170,7 @@ end
 local function chrome(v)
   if video then return end
   local dark, light = v.dark or "f", v.light or "0"
-  local shown = url:gsub("^local/%w+$", ""):gsub("^https?://", "")
+  local shown = url:gsub("^local/%w+$", ""):gsub("^https?://", ""):gsub("^([^/]+)/$", "%1")
   local room = v.w - 9
   if shown == "" then shown = i18n.t("web.address_placeholder") end
   line(v, 1, " < > R " .. pad(shown, room), light, dark)

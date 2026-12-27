@@ -67,16 +67,18 @@ end
 local function urldecode(s) return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
 
 -- ===== addresses =====
+-- a site address always has a path: https://a.test is https://a.test/
+local function rooted(u) return (u:gsub("^(https?://[^/?#]+)%f[?#%z]", "%1/")) end
 function M.resolve(base, href)
   href = entities(href):gsub("^%s+", ""):gsub("%s+$", "")
   local ddg = href:match("[?&]uddg=([^&]+)")
   if ddg then return urldecode(ddg) end
   href = href:gsub("#.*$", ""):gsub(" ", "%%20")
   if href == "" or href:match("^javascript:") or href:match("^mailto:") or href:match("^tel:") or href:match("^data:") then return nil end
-  if href:match("^https?://") or href:match("^about:") then return href end
+  if href:match("^https?://") or href:match("^about:") then return rooted(href) end
   local proto, host, path = base:match("^(https?:)//([^/?]+)([^?]*)")
   if not proto then return nil end
-  if href:sub(1, 2) == "//" then return proto .. href end
+  if href:sub(1, 2) == "//" then return rooted(proto .. href) end
   if href:sub(1, 1) == "?" then return proto .. "//" .. host .. path .. href end
   local file, query = href:match("^([^?]*)(.*)$")
   if file:sub(1, 1) ~= "/" then file = (path:match("^(.*/)") or "/") .. file end
@@ -90,10 +92,11 @@ end
 function M.normalize(s)
   s = s:gsub("^%s+", ""):gsub("%s+$", "")
   if s == "" or s == "home" then return "local/home" end
-  if s:match("^https?://") or s:match("^local/") or s:match("^ee:") then return s end
+  if s:match("^https?://") then return rooted(s) end
+  if s:match("^local/") or s:match("^ee:") then return s end
   local w = s:match("^[wW] (.+)")
   if w then return t("home.wikipedia_url") .. "/w/index.php?search=" .. urlencode(w) end
-  if not s:find(" ") and s:match("^[%w%-]+%.[%w%.%-]+") then return "https://" .. s end
+  if not s:find(" ") and s:match("^[%w%-]+%.[%w%.%-]+") then return rooted("https://" .. s) end
   return "https://html.duckduckgo.com/html/?q=" .. urlencode(s)
 end
 
