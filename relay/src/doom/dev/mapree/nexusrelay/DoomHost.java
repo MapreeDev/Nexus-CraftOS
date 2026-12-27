@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
  * 1 byte (1: vem a paleta), 48 bytes de paleta, 1 byte de linhas e por linha: y, x, n, texto, frente, fundo.
  */
 final class DoomHost implements DoomGame.Io {
-    private static final int SW = 320, SH = 200, MAX_HELD = 16;
+    private static final int SW = 320, SH = 200, MAX_HELD = 16, MUSIC_KEY = 'm';
     private static final Pattern SIZES = Pattern.compile("\\d{1,3}x\\d{1,3}(,\\d{1,3}x\\d{1,3}){0,2}");
     private static final Pattern KEYS = Pattern.compile("(\\d{1,3}(,\\d{1,3})*)?");
 
@@ -89,6 +89,36 @@ final class DoomHost implements DoomGame.Io {
     @Override
     public synchronized void soundParams(int channel, int volume, int separation) {
         mixer.volume(channel, volume);
+    }
+
+    @Override
+    public synchronized void musicBank(byte[] lump) {
+        mixer.music.bank(lump);
+    }
+
+    @Override
+    public synchronized void musicSong(byte[] lump) {
+        mixer.music.song(lump);
+    }
+
+    @Override
+    public synchronized void musicPlay(boolean loop) {
+        mixer.music.play(loop);
+    }
+
+    @Override
+    public synchronized void musicStop() {
+        mixer.music.stop();
+    }
+
+    @Override
+    public synchronized void musicPause(boolean on) {
+        mixer.music.pause(on);
+    }
+
+    @Override
+    public synchronized void musicVolume(int volume) {
+        mixer.music.volume(volume);
     }
 
     @Override
@@ -186,6 +216,9 @@ final class DoomHost implements DoomGame.Io {
         keyNumber = n;
         for (var code : held) if (!now.contains(code) && events.size() < 256) events.add(new int[] {0, code});
         for (var code : now) if (!held.contains(code) && events.size() < 256) events.add(new int[] {1, code});
+        // M liga e desliga a musica aqui mesmo: o jogo nao ve a tecla
+        if (now.contains(MUSIC_KEY) && !held.contains(MUSIC_KEY)) mixer.muted = !mixer.muted;
+        events.removeIf(e -> e[1] == MUSIC_KEY);
         held.clear();
         held.addAll(now);
         return true;

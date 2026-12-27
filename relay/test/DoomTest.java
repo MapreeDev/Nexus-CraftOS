@@ -18,6 +18,7 @@ final class DoomTest {
         colors();
         keys();
         sound();
+        MusicTest.all();
         refusals();
         pipe();
         sessions(Path.of(args[0]));

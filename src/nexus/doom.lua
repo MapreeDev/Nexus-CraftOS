@@ -6,7 +6,8 @@ local floor, min, max = math.floor, math.min, math.max
 local KEYS = {up = 173, down = 175, left = 172, right = 174, w = 173, s = 175, a = 160, d = 161,
   leftCtrl = 163, rightCtrl = 163, f = 163, space = 162, e = 162, leftShift = 182, rightShift = 182,
   one = 49, two = 50, three = 51, four = 52, five = 53, six = 54, seven = 55,
-  enter = 13, numPadEnter = 13, backspace = 27, escape = 27, tab = 9, y = 121, n = 110}
+  enter = 13, numPadEnter = 13, backspace = 27, escape = 27, tab = 9, y = 121, n = 110,
+  m = 109} -- liga e desliga a música (o relay faz; o jogo não vê)
 -- o toque divide a tela em 3x3; o canto de baixo à direita troca de arma
 local AREAS = {27, 173, 13, 172, 163, 174, 162, 175}
 local LABELS = {[1] = "Esc", [3] = "Enter", [4] = "<", [6] = ">", [7] = "Usar", [9] = "Arma"}

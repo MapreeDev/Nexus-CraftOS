@@ -65,6 +65,21 @@ public final class WasmDoom implements DoomGame {
                         }
                         return null;
                     }),
+                    host("music_data", 3, false, (i, a) -> {
+                        var lump = i.memory().readBytes((int) a[1], (int) a[2]);
+                        if (a[0] == 0) io.musicBank(lump);
+                        else io.musicSong(lump);
+                        return null;
+                    }),
+                    host("music", 2, false, (i, a) -> {
+                        switch ((int) a[0]) {
+                            case 0 -> io.musicStop();
+                            case 1 -> io.musicPlay(a[1] != 0);
+                            case 2 -> io.musicPause(a[1] != 0);
+                            default -> io.musicVolume((int) a[1]);
+                        }
+                        return null;
+                    }),
                     host("saved", 0, false, (i, a) -> {
                         io.saved();
                         return null;

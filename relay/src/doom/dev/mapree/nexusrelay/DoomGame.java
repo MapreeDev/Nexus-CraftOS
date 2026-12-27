@@ -21,6 +21,20 @@ interface DoomGame {
 
         void soundParams(int channel, int volume, int separation);
 
+        /** o lump GENMIDI do WAD (os instrumentos) e cada musica (MIDI ou MUS), na thread do jogo */
+        void musicBank(byte[] lump);
+
+        void musicSong(byte[] lump);
+
+        void musicPlay(boolean loop);
+
+        void musicStop();
+
+        void musicPause(boolean on);
+
+        /** 0 a 127, o do menu do jogo */
+        void musicVolume(int volume);
+
         /** o jogo acabou de gravar um jogo salvo, por inteiro */
         void saved();
     }

@@ -20,6 +20,8 @@ HOST(ticks) uint32_t host_ticks(void);
 HOST(sleep) void host_sleep(uint32_t ms);
 HOST(key) int host_key(void); // -1: nenhuma; senao pressionada << 8 | codigo
 HOST(saved) void host_saved(void); // um jogo salvo acabou de ser gravado
+HOST(music_data) void host_music_data(int song, const void *lump, int size); // 0: GENMIDI; 1: uma musica
+HOST(music) void host_music(int op, int arg); // 0 parar, 1 tocar (repetindo), 2 pausar, 3 volume
 HOST(sound_start) void host_sound_start(int channel, const void *lump, int size, int vol, int sep);
 HOST(sound_stop) void host_sound_stop(int channel);
 HOST(sound_playing) int host_sound_playing(int channel);
@@ -58,7 +60,7 @@ int main(int argc, char **argv)
     for (;;) doomgeneric_Tick();
 }
 
-// ---- som: so os efeitos; o Java le o lump e mistura. Sem musica. ----
+// ---- som: o Java le os lumps, toca a musica e mistura com os efeitos ----
 
 int snd_musicdevice = SNDDEVICE_SB;
 int snd_sfxdevice = SNDDEVICE_SB;
@@ -96,15 +98,25 @@ void I_StopSound(int channel) { host_sound_stop(channel); }
 boolean I_SoundIsPlaying(int channel) { return host_sound_playing(channel); }
 void I_UpdateSoundParams(int channel, int vol, int sep) { host_sound_params(channel, vol, sep); }
 
-void I_InitMusic(void) {}
+void I_InitMusic(void)
+{
+    int lump = W_CheckNumForName("genmidi"); // sem os instrumentos no WAD, sem musica
+    if (lump < 0) return;
+    host_music_data(0, W_CacheLumpNum(lump, PU_STATIC), W_LumpLength(lump));
+    W_ReleaseLumpNum(lump);
+}
 void I_ShutdownMusic(void) {}
-void I_SetMusicVolume(int volume) { (void)volume; }
-void I_PauseSong(void) {}
-void I_ResumeSong(void) {}
-void *I_RegisterSong(void *data, int len) { (void)data; (void)len; return NULL; }
+void I_SetMusicVolume(int volume) { host_music(3, volume); }
+void I_PauseSong(void) { host_music(2, 1); }
+void I_ResumeSong(void) { host_music(2, 0); }
+void *I_RegisterSong(void *data, int len)
+{
+    host_music_data(1, data, len);
+    return data;
+}
 void I_UnRegisterSong(void *handle) { (void)handle; }
-void I_PlaySong(void *handle, boolean looping) { (void)handle; (void)looping; }
-void I_StopSong(void) {}
+void I_PlaySong(void *handle, boolean looping) { (void)handle; host_music(1, looping); }
+void I_StopSong(void) { host_music(0, 0); }
 boolean I_MusicIsPlaying(void) { return false; }
 
 // o Doom so renomeia o jogo salvo pronto (temp.dsg -> doomsavN.dsg), e o rename do WASI no Chicory
