@@ -1,5 +1,6 @@
 -- doom: Doom on the computer and its monitors; the game runs in nexus-relay (nexus-doom.jar)
---   local why = assert(loadfile("/nexus/doom.lua", nil, _ENV))().run()   -- returns on exit (Q held or Ctrl+T); why says why it did not play
+--   local why, tap = assert(loadfile("/nexus/doom.lua", nil, _ENV))().run(bar)   -- returns on exit (Q held or Ctrl+T); why says why it did not play
+--   bar: draws the browser's bar on line 1; tap says what was touched there: "back", "reload" or "address"
 local floor, min, max = math.floor, math.min, math.max
 
 -- computer key -> Doom key code (CC does not send Esc: the menu opens with Backspace)
@@ -16,7 +17,7 @@ local function latin(s)
 end
 local BAD = "bad_relay_response"
 
-local function run()
+local function run(bar)
   local DIR = NEXUS_DIR or "/nexus"
   local i18n = assert(loadfile(DIR .. "/i18n.lua", nil, _ENV))(DIR)
   local t = i18n.t
@@ -88,8 +89,12 @@ local function run()
     v.t.setCursorPos(x, y)
     v.t.blit(text, fg, bg)
   end
+  local top = bar and 1 or 0 -- lines above the image
+  local function chrome(v)
+    if bar then write(v, 1, 1, (" < > R Doom" .. (" "):rep(v.w)):sub(1, v.w), v.light:rep(v.w), v.dark:rep(v.w)) end
+  end
   local function blank(v)
-    for y = 1, v.h do write(v, 1, y, (" "):rep(v.w), ("0"):rep(v.w), ("f"):rep(v.w)) end
+    for y = 1 + top, v.h do write(v, 1, y, (" "):rep(v.w), ("0"):rep(v.w), ("f"):rep(v.w)) end
   end
   -- text for the small screen: the score on the last line and the menu in the middle; "e" is the white the relay reserves
   local function say(v, x, y, s, fg, bg) write(v, x, y, s, fg:rep(#s), bg:rep(#s)) end
@@ -102,7 +107,7 @@ local function run()
       width = max(width, min(v.w, #line + 1))
     end
     for i, line in ipairs(lines) do
-      local y = max(0, floor((v.h - 1 - #lines) / 2)) + i
+      local y = max(top, floor((v.h - 1 - #lines) / 2)) + i
       if y < v.h then
         local on = line:sub(1, 1) == "*"
         say(v, floor((v.w - width) / 2) + 1, y, (" " .. line:sub(2) .. (" "):rep(width)):sub(1, width), on and "f" or "e", on and "e" or "f")
@@ -119,11 +124,11 @@ local function run()
       -- small screen (the computer's): the score and menu are unreadable in the image; the relay sends the image without the
       -- score bar (wider: 9:4) and both as text; the last line is kept for the score
       v.small = v.h < 30
-      local h, wide = v.small and v.h - 1 or v.h, v.small and 2.25 or 2
+      local h, wide = v.h - top - (v.small and 1 or 0), v.small and 2.25 or 2
       local cw, ch = v.w, floor(v.w / wide)
       if ch > h then ch, cw = h, floor(h * wide) end
       cw, ch = max(8, min(164, cw)), max(3, min(81, ch))
-      v.ox, v.oy = max(0, floor((v.w - cw) / 2)), max(0, floor((h - ch) / 2))
+      v.ox, v.oy = max(0, floor((v.w - cw) / 2)), top + max(0, floor((h - ch) / 2))
       local name = cw .. "x" .. ch .. (v.small and "t" or "")
       if not seen[name] then
         sizes[#sizes + 1] = {w = cw, h = ch, name = name}
@@ -131,7 +136,8 @@ local function run()
       end
       v.size = seen[name]
       v.t.setCursorBlink(false)
-      v.menu = nil
+      v.menu, v.light, v.dark = nil, "0", "f"
+      chrome(v)
       blank(v)
       if v.name and v.ox >= 7 then
         for at, text in pairs(LABELS) do
@@ -210,10 +216,20 @@ local function run()
     end
     local ok
     ok, p = pcall(paint, body, p, sizes, function(i, rgb)
+      local light, dark, most, least = nil, nil, -1, 1e9
       for c = 0, 15 do
         local r, g, b = rgb:byte(c * 3 + 1, c * 3 + 3)
+        local lum = 0.3 * r + 0.59 * g + 0.11 * b
+        if lum > most then light, most = ("%x"):format(c), lum end
+        if lum < least then dark, least = ("%x"):format(c), lum end
         for _, v in ipairs(views) do
           if v.size == i then v.t.setPaletteColour(2 ^ c, r * 65536 + g * 256 + b) end
+        end
+      end
+      for _, v in ipairs(views) do
+        if v.size == i and (v.light ~= light or v.dark ~= dark) then
+          v.light, v.dark = light, dark
+          chrome(v)
         end
       end
     end, function(i, x, y, text, fg, bg)
@@ -231,6 +247,7 @@ local function run()
   end
 
   local function touch(v, x, y)
+    if bar and y == 1 then return x <= 3 and "back" or x > 7 and "address" or x > 5 and "reload" or nil end
     local at = min(2, floor((y - 1) * 3 / v.h)) * 3 + min(2, floor((x - 1) * 3 / v.w)) + 1
     local code = AREAS[at]
     if not code then
@@ -289,10 +306,15 @@ local function run()
         end
       elseif event == "monitor_touch" then
         for _, v in ipairs(views) do
-          if v.name == e[2] then touch(v, e[3], e[4]) break end
+          if v.name == e[2] then
+            local tap = touch(v, e[3], e[4])
+            if tap then return nil, tap end
+            break
+          end
         end
       elseif event == "mouse_click" then
-        touch(views[#views], e[3], e[4])
+        local tap = touch(views[#views], e[3], e[4])
+        if tap then return nil, tap end
       elseif event == "speaker_audio_empty" then
         play()
       elseif event == "monitor_resize" or event == "peripheral" or event == "peripheral_detach" or event == "term_resize" then
@@ -301,7 +323,7 @@ local function run()
     end
   end
 
-  local ok, why = pcall(loop)
+  local ok, why, tap = pcall(loop)
   ask("close", "close?k=" .. key)
   for _, s in ipairs(speakers) do pcall(s.stop) end
   for _, s in pairs(saved) do
@@ -316,7 +338,7 @@ local function run()
       t.setCursorPos(1, 1)
     end)
   end
-  if ok then return why end
+  if ok then return why, tap end
   why = tostring(why)
   if why:find("Terminated", 1, true) then return end
   if why:find(BAD, 1, true) then return t("net.bad_relay_reply") end

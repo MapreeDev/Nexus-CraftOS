@@ -1533,8 +1533,10 @@ local function ui()
     elseif k == "web_play" then nav.play(parsed and parsed.media and parsed.media:first())
     elseif k == "web_tv" and video then
       local playing = video
-      local why
-      if playing.doom then why = nav.part("doom") or nav.mod("doom").run()
+      local why, tap
+      if playing.doom then
+        why = nav.part("doom")
+        if not why then repeat why, tap = nav.mod("doom").run(true) until tap ~= "reload" end
       else why = nav.part("video") or nav.mod("tv").play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
       video = nil
       if not playing.leave then -- the page stays there, at the same scroll
@@ -1542,6 +1544,7 @@ local function ui()
         drawAll()
         if not (views[1].page and views[#views].page) then redraw() end
         if playing.doom and why then setStatus(why) end
+        if tap == "address" then F.open("") end
       elseif #back > 0 then goBack() else go("local/home", true) end
     elseif k == "mouse_click" then click(main, e[3], e[4])
     elseif k == "mouse_up" then release()

@@ -59,11 +59,11 @@ local co, result
 local function resume(...)
   local r = {coroutine.resume(co, ...)}
   assert(r[1], r[2])
-  if coroutine.status(co) == "dead" then result = {done = true, why = r[2]} end
+  if coroutine.status(co) == "dead" then result = {done = true, why = r[2], where = r[3]} end
 end
-local function start()
+local function start(bar)
   sent, result = {}, nil
-  co = coroutine.create(function() return load_().run() end)
+  co = coroutine.create(function() return load_().run(bar) end)
   resume()
 end
 local function feed(...) check(not result, "already quit: " .. tostring(result and result.why)) resume(...) end
@@ -79,7 +79,7 @@ for i = 0, 15 do PAL = PAL .. string.char(i * 16, 255 - i * 16, 7) end
 local function frame(sound, blocks, text)
   local s = "1 " .. #sound .. (text and " " .. #text or "") .. "\n" .. sound .. (text or "")
   for _, b in ipairs(blocks) do
-    s = s .. (b.palette and "\1" .. PAL or "\0") .. string.char(#b.rows)
+    s = s .. (b.palette and "\1" .. (b.palette == true and PAL or b.palette) or "\0") .. string.char(#b.rows)
     for _, r in ipairs(b.rows) do s = s .. string.char(r[1], r[2], #r[3]) .. r[3] .. r[4] .. r[5] end
   end
   return s
@@ -197,6 +197,39 @@ feed("timer", #timers)
 check(result and result.why == nil, result and result.why)
 check(take("close").path == "/doom/close?k=0123456789abcdef0123456789abcdef", "no close")
 check(palettes() == original and MON.scale == 1 and not next(MON.rows) and SPEAKER.stopped, "screen not restored")
+
+-- opened from the browser: its bar on the first line of every screen, the image below it
+local function browser()
+  start(true)
+  answer("open", 200, "ab12")
+  return assert(take("f"), "no frame request")
+end
+f = browser()
+check(f.path:find("&s=102x51,38x17t&", 1, true), f.path)
+check(MON.rows[1][1]:find("^ < > R Doom +$") and PC.rows[1][1]:find("^ < > R Doom +$"), "no bar: " .. MON.rows[1][1])
+feed("nexus_doom_response", f.id, 200, frame("", {
+  {palette = true, rows = {{0, 0, ("\143"):rep(102), ("1"):rep(102), ("2"):rep(102)}}},
+  {palette = true, rows = {{0, 0, "ab", "34", "56"}}},
+}, "\n*Novo jogo\n"))
+check(MON.rows[2][1]:find("\143", 1, true) and PC.rows[2][1]:find("ab", 1, true), "image not below the bar")
+check(MON.rows[1][1]:find("^ < > R Doom") and PC.rows[1][1]:find("^ < > R Doom"), "the image covered the bar")
+-- the game changes the palette: the bar takes its lightest and darkest colours
+check(MON.rows[1][2] == ("0"):rep(164) and MON.rows[1][3] == ("f"):rep(164), "bar colours " .. MON.rows[1][2]:sub(1, 1) .. MON.rows[1][3]:sub(1, 1))
+answer("f", 200, frame("", {{palette = PAL:reverse(), rows = {}}, {rows = {}}}, "\n"))
+check(MON.rows[1][2] == ("f"):rep(164) and MON.rows[1][3] == ("0"):rep(164) and PC.rows[1][2]:sub(1, 1) == "0", "bar colours after the palette changed")
+check(PC.rows[1][1]:find("^ < > R Doom"), "closing the menu erased the bar")
+-- > does nothing; the rest of the bar never reaches the game
+feed("monitor_touch", "right", 5, 1)
+check(not result and not take("k"), "> did something")
+feed("terminate")
+for _, tap in ipairs{{2, "back"}, {7, "reload"}, {40, "address"}} do
+  for _, e in ipairs{{"monitor_touch", "right", tap[1], 1}, {"mouse_click", 1, tap[1], 1}} do
+    browser()
+    feed(unpack(e))
+    check(result and result.why == nil and result.where == tap[2], tap[2] .. ": " .. tostring(result and result.where))
+    check(take("close") and not take("k") and palettes() == original and MON.scale == 1, "left without closing")
+  end
+end
 
 -- Ctrl+T
 start()

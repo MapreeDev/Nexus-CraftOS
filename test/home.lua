@@ -56,6 +56,35 @@ steps = {
 }
 assert(loadfile("/nexus/web.lua"))()
 assert(n > #steps, "failed: stopped early with Zap")
+-- Doom opens with the browser's bar: < comes back to the home page, R starts it again, the address leaves with the bar open
+local opened = 0
+nexus_doom = {request = function(path)
+  if path == "/doom/open" then
+    opened = opened + 1
+    Q[#Q + 1] = {"nexus_doom_response", opened, 200, "ab12"}
+    return opened
+  end
+  return 0 -- frames and close: no reply needed here
+end}
+peripheral.hasType = function(_, kind) return kind == "monitor" end
+for _, m in ipairs{PC, MONS.right} do
+  m.isColour, m.getPaletteColour = function() return true end, function() return 0, 0, 0 end
+end
+local function play() local x, y = find(PC, "Doom") assert(x, "failed: no Doom button") Q[#Q + 1] = {"mouse_click", 1, x + 1, y} end
+local function playing() assert(PC.rows[1][1]:find("^ < > R Doom") and not find(PC, "YouTube"), "failed: Doom without the bar: " .. PC.rows[1][1]) end
+n, t = 0, os.clock()
+steps = {
+  play,
+  function() playing() Q[#Q + 1] = {"mouse_click", 1, 7, 1} end,
+  function() playing() assert(opened == 2, "failed: R did not start again: " .. opened) Q[#Q + 1] = {"mouse_click", 1, 2, 1} end,
+  function() assert(find(PC, "YouTube") and find(MONS.right, "YouTube"), "failed: < did not come back to the home page") play() end,
+  function() playing() Q[#Q + 1] = {"mouse_click", 1, 30, 1} end,
+  function() for c in ("abc"):gmatch(".") do Q[#Q + 1] = {"char", c} end end,
+  function() assert(find(PC, "YouTube") and PC.rows[1][1]:find("abc", 1, true), "failed: the address did not open: " .. PC.rows[1][1]) end,
+}
+assert(loadfile("/nexus/web.lua"))()
+assert(n > #steps, "failed: stopped early with Doom")
+nexus_doom = nil
 -- the 132x48 computer: everything in view, and Rede opens the list of .local sites
 PC.w, PC.h = 132, 48
 rednet.broadcast = function() end
