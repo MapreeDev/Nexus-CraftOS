@@ -213,12 +213,17 @@ method("toString", function(v, radix)
   radix = radix == nil and 10 or floor(TN(radix))
   if radix == 10 then return x.text end
   if not (radix >= 2 and radix <= 36) then throw("RangeError", "toString() radix must be between 2 and 36") end
+  local chunk, k = radix, 1 -- quantos algarismos saem de cada divisao
+  while chunk * radix <= B do chunk, k = chunk * radix, k + 1 end
   local a, t = x.a, {}
   repeat
     local d
-    a, d = short(a, radix)
-    table.insert(t, 1, sub("0123456789abcdefghijklmnopqrstuvwxyz", d + 1, d + 1))
+    a, d = short(a, chunk)
+    for _ = 1, k do
+      local r = d % radix
+      t[#t + 1], d = sub("0123456789abcdefghijklmnopqrstuvwxyz", r + 1, r + 1), (d - r) / radix
+    end
   until #a == 0
-  return (x.neg and "-" or "") .. table.concat(t)
+  return (x.neg and "-" or "") .. table.concat(t):reverse():match("^0*(.+)$")
 end)
 end
