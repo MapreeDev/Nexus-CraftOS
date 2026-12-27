@@ -4,7 +4,7 @@ local format = string.format
 local INF = math.huge
 
 local function q(s)
-  return '"' .. s:gsub('[^ !#-%[%]-~]', function(c) return format("\\%03d", c:byte()) end) .. '"'
+  return '"' .. s:gsub('[^ !#-[%]^-~]', function(c) return format("\\%03d", c:byte()) end) .. '"'
 end
 local function numlit(v)
   if v ~= v then return "NAN" elseif v == INF then return "INF" elseif v == -INF then return "(-INF)"

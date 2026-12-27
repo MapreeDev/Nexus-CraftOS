@@ -25,4 +25,16 @@ for i = 1, 6 do
   end
 end
 
+-- o Lua gerado para uma fonte, ja carregado
+local function lua(src)
+  local R, seen = engine(), {}
+  R.compile(src, "t")
+  for _, text in pairs(R.sources) do seen[#seen + 1] = text end
+  return table.concat(seen, "\n")
+end
+
+-- texto imprimivel vai como esta: "\097" para cada letra quadruplicava o Lua gerado
+local plain = "abc XYZ 019 []^_`{|}~ !#$%&'()*+,-./:;<=>?@"
+check(lua("var s = '" .. plain:gsub("'", "\\'") .. "';"):find('"' .. plain .. '"', 1, true), "texto escapado sem precisar")
+
 print(failed == 0 and "OPT OK" or "OPT falhas: " .. failed)
