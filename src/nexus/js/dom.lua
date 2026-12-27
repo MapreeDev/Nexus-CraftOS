@@ -655,7 +655,7 @@ local DOC_GET = {
   body = function() return opt(walk(root, function(c) return c.tag == "body" end)) end,
   head = function() return opt(walk(root, function(c) return c.tag == "head" end)) end,
   title = function() return D.title or o.title or "" end,
-  cookie = function() local out = {} for k, v in pairs(D.cookies) do out[#out + 1] = k .. "=" .. v end return table.concat(out, "; ") end,
+  cookie = function() local out = {} for k, v in pairs(D.cookies) do if type(k) == "string" then out[#out + 1] = k .. "=" .. v end end return table.concat(out, "; ") end,
   readyState = function() return D.ready or "loading" end,
   defaultView = function() return R.global end,
   location = function() return R.G(R.global, "location") end,
@@ -665,6 +665,7 @@ local DOC_GET = {
   nodeType = function() return 9 end,
 }
 D.cookies = o.cookies or {}
+D.cookies[1] = D.cookies[1] or {}
 
 local function setter(n, k, v)
   if n.text or n.comment then
@@ -872,11 +873,49 @@ global("__url", fn("url", 1, function(_, u)
   if u ~= nil and u ~= NULL then D.url = o.resolve(str(u)) or D.url if o.address then o.address(D.url) end end
   return D.url or o.url
 end))
-global("__http", fn("http", 5, function(_, u, method_, body, headers, cb)
-  local h = {}
-  if type(headers) == "table" then for _, k in ipairs(R.ownKeys(headers)) do h[k] = str(R.G(headers, k)) end end
-  o.http(str(u), str(method_):upper(), (body ~= nil and body ~= NULL) and str(body) or nil, h, function(status, text_, type_, final)
-    local ok, e = pcall(R.call, cb, nil, status, text_ or "", type_ or "", final or "")
+-- cabecalhos que o script nao pode mandar
+local FORBIDDEN = {}
+for w in ("accept-charset accept-encoding access-control-request-headers access-control-request-method connection content-length cookie cookie2 " ..
+  "date dnt expect host keep-alive origin referer set-cookie te trailer transfer-encoding upgrade via"):gmatch("%S+") do FORBIDDEN[w] = true end
+local function origin(u) return (u or ""):lower():match("^https?://[^/?#]+") end
+-- cookies: D.cookies o que document.cookie ve, D.cookies[1] os HttpOnly. O CC junta varios Set-Cookie com virgula
+local function keep(value)
+  for line in value:gsub(",%s*([^=;,%s]+=)", "\n%1"):gmatch("[^\n]+") do
+    local name, v = line:match("^%s*([^=;]+)=([^;]*)")
+    if name then
+      local at = line:lower()
+      D.cookies[name], D.cookies[1][name] = nil, nil
+      if not (at:find("max%-age=0") or at:find("max%-age=%-") or at:find("expires=[^;]*1970")) then
+        (at:find(";%s*httponly") and D.cookies[1] or D.cookies)[name] = v
+      end
+    end
+  end
+end
+global("__http", fn("http", 6, function(_, u, method_, body, headers, cb, credentials)
+  local url = o.resolve(str(u)) or str(u)
+  local h, typed = {}, false
+  if type(headers) == "table" then
+    for _, k in ipairs(R.ownKeys(headers)) do
+      local n = k:lower()
+      if not (FORBIDDEN[n] or n:find("^sec%-") or n:find("^proxy%-")) then h[k], typed = str(R.G(headers, k)), typed or n == "content-type" end
+    end
+  end
+  body = (body ~= nil and body ~= NULL) and str(body) or nil
+  -- sem isto o CC manda todo corpo como formulario
+  if body and not typed then h["Content-Type"] = "text/plain;charset=UTF-8" end
+  -- so o pote da origem da pagina existe: cookie nunca vai para outra
+  local own = credentials ~= "omit" and origin(url) == origin(D.url or o.url)
+  if own then
+    local c = {}
+    for _, jar in ipairs{D.cookies, D.cookies[1]} do for k, v in pairs(jar) do if type(k) == "string" then c[#c + 1] = k .. "=" .. v end end end
+    if c[1] then h.Cookie = table.concat(c, "; ") end
+  end
+  o.http(url, str(method_):upper(), body, h, function(status, text_, type_, final, got)
+    local seen = {}
+    for k, v in pairs(got or {}) do
+      if k:lower() ~= "set-cookie" then seen[k:lower()] = tostring(v) elseif own then keep(tostring(v)) end
+    end
+    local ok, e = pcall(R.call, cb, nil, status, text_ or "", type_ or "", final or "", obj(seen))
     if not ok then report(e) end
     R.jobs()
   end)
@@ -921,31 +960,21 @@ var pos = g.__pos;
 ["scrollY", "pageYOffset"].forEach(function(k){ Object.defineProperty(g, k, {get: function(){ return pos() }, configurable: true}) });
 g.scrollX = g.pageXOffset = 0;
 g.history = history;
-g.fetch = function(input, init){
-  var opt = init || {};
-  return new Promise(function(ok, fail){
-    var u = typeof input === "string" ? input : (input.url || String(input));
-    http(u, opt.method || "GET", opt.body, opt.headers || {}, function(status, text, type, final){
-      if (opt.signal && opt.signal.aborted) return fail(opt.signal.reason);
-      if (!status) return fail(new TypeError("Failed to fetch"));
-      var r = {status: status, ok: status >= 200 && status < 300, url: final, statusText: "", headers: new Headers({"content-type": type}),
-        text: function(){ return Promise.resolve(text) },
-        json: function(){ return new Promise(function(a){ a(JSON.parse(text)) }) },
-        clone: function(){ return r }};
-      ok(r) }) }) };
 function XHR(){ this.readyState = 0; this.status = 0; this.responseText = ""; this.response = ""; this.h = {}; this.l = {}; this.type = "" }
 XHR.prototype.open = function(m, u){ this.m = m; this.u = u; this.readyState = 1 };
 XHR.prototype.setRequestHeader = function(k, v){ this.h[k] = v };
-XHR.prototype.getResponseHeader = function(k){ return k.toLowerCase() === "content-type" ? this.type : null };
-XHR.prototype.getAllResponseHeaders = function(){ return "content-type: " + this.type };
+XHR.prototype.getResponseHeader = function(k){ var v = this.got && this.got[String(k).toLowerCase()]; return v === undefined ? null : v };
+XHR.prototype.getAllResponseHeaders = function(){ var h = this.got || {}; return Object.keys(h).sort().map(function(k){ return k + ": " + h[k] + "\r\n" }).join("") };
 XHR.prototype.addEventListener = function(t, f){ (this.l[t] = this.l[t] || []).push(f) };
 XHR.prototype.abort = function(){ this.dead = true };
 XHR.prototype.emit = function(t){ var e = {type: t, target: this}; if (this["on" + t]) this["on" + t](e); var self = this; (this.l[t] || []).forEach(function(f){ f.call(self, e) }) };
-XHR.prototype.send = function(body){ var x = this; http(x.u, x.m, body, x.h, function(status, text, type){
+XHR.prototype.send = function(body){ var x = this;
+  if (body instanceof g.URLSearchParams) x.h["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
+  http(x.u, x.m, body, x.h, function(status, text, type, final, got){
   if (x.dead) return;
-  x.status = status; x.type = type; x.responseText = text; x.readyState = 4;
+  x.got = got; x.status = status; x.type = type; x.responseText = text; x.readyState = 4;
   x.response = x.responseType === "json" ? JSON.parse(text) : text;
-  x.emit("readystatechange"); x.emit(status ? "load" : "error"); x.emit("loadend") }) };
+  x.emit("readystatechange"); x.emit(status ? "load" : "error"); x.emit("loadend") }, x.withCredentials ? "include" : "same-origin") };
 g.XMLHttpRequest = XHR;
 function Observer(){}
 Observer.prototype.observe = function(){}; Observer.prototype.unobserve = function(){}; Observer.prototype.disconnect = function(){}; Observer.prototype.takeRecords = function(){ return [] };
@@ -1087,6 +1116,8 @@ class Headers {
   delete(k){ delete this.map[String(k).toLowerCase()] }
   forEach(f, t){ for (var k in this.map) f.call(t, this.map[k], k, this) }
   entries(){ return Object.entries(this.map)[Symbol.iterator]() }
+  keys(){ return Object.keys(this.map)[Symbol.iterator]() }
+  values(){ return Object.values(this.map)[Symbol.iterator]() }
 }
 Headers.prototype[Symbol.iterator] = Headers.prototype.entries;
 g.Headers = Headers;

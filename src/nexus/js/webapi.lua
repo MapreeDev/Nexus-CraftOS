@@ -518,15 +518,18 @@ function fetch(input, init){
     if (signal && signal.aborted) return fail(signal.reason);
     headers = new g.Headers(headers);
     if (body instanceof FormData) { body = Array.from(body).map(function(p){ return encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1] instanceof Blob ? text(p[1].b) : p[1]) }).join("&"); headers.set("content-type", "application/x-www-form-urlencoded") }
-    else if (body !== undefined && body !== null) body = typeof body === "string" ? body : text(bytes(body));
+    else if (body !== undefined && body !== null) {
+      var kind = body instanceof g.URLSearchParams ? "application/x-www-form-urlencoded;charset=UTF-8" : body instanceof Blob && body.type;
+      if (kind && !headers.has("content-type")) headers.set("content-type", kind);
+      body = typeof body === "string" ? body : text(bytes(body)) }
     if (signal && signal.addEventListener) signal.addEventListener("abort", function(){ fail(signal.reason) });
-    http(u, opt.method || from.method || "GET", body, headers.map, function(status, text, type, final){
+    http(u, opt.method || from.method || "GET", body, headers.map, function(status, text, type, final, got){
       if (signal && signal.aborted) return fail(signal.reason);
       if (!status) return fail(new TypeError("Failed to fetch"));
-      var r = new Response(text, {status: status, headers: type ? {"content-type": type} : {}});
+      var r = new Response(text, {status: status, headers: got});
       var asked = resolve(u).split("#")[0];
       r.url = final || asked; r.redirected = !!final && final.split("#")[0] !== asked; r.type = "basic";
-      ok(r) }) }) }
+      ok(r) }, opt.credentials || from.credentials || "same-origin") }) }
 return {Blob: Blob, File: File, FileReader: FileReader, FormData: FormData, Response: Response, fetch: fetch}
 ]==])
 

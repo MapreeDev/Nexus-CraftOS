@@ -666,10 +666,10 @@ local function request(u, method, body, headers, cb)
   local h = {}
   for k, x in pairs(HEAD) do h[k] = x end
   for k, x in pairs(headers or {}) do h[k] = x end
-  local post = method == "POST"
+  local sends = method == "POST" or method == "PUT" or method == "PATCH" or method == "DELETE"
   u = u:gsub("#.*", "")
-  local ok = (method == "GET" or post) and u:match("^https?://")
-    and pcall(http.request, {url = u, headers = h, body = post and (body or "") or nil, method = method, binary = true, timeout = 8})
+  local ok = (sends or method == "GET" or method == "HEAD" or method == "OPTIONS") and u:match("^https?://")
+    and pcall(http.request, {url = u, headers = h, body = sends and (body or "") or nil, method = method, binary = true, timeout = 8})
   if not ok then s.tasks[#s.tasks + 1] = function() cb(0, "", "", u) end os.queueEvent("web_js") return end
   s.wait[u] = s.wait[u] or {}
   table.insert(s.wait[u], cb)
@@ -678,23 +678,23 @@ function reply(e)
   local s = js
   local list = s and s.wait[e[2]]
   if not list or (e[1] ~= "http_success" and e[1] ~= "http_failure") then return end
-  s.wait[e[2]] = nil
+  -- um pedido, uma resposta: dois POST para o mesmo endereco nao dividem a primeira
+  local first = table.remove(list, 1)
+  if not list[1] then s.wait[e[2]] = nil end
   local r = e[1] == "http_success" and e[3] or e[4]
-  local code, text, kind = 0, "", ""
+  local code, text, kind, got = 0, "", "", nil
   if r then
     pcall(function()
       code = r.getResponseCode()
       text = W.decode(r.readAll() or "")
-      local hs = r.getResponseHeaders()
-      kind = hs["Content-Type"] or hs["content-type"] or ""
+      got = r.getResponseHeaders()
+      kind = got["Content-Type"] or got["content-type"] or ""
       r.close()
     end)
   end
-  for _, cb in ipairs(list) do
-    local task = function() cb(code, text, kind, e[2]) end
-    s.answers[task] = e[2]
-    s.tasks[#s.tasks + 1] = task
-  end
+  local task = function() first(code, text, kind, e[2], got) end
+  s.answers[task] = e[2]
+  s.tasks[#s.tasks + 1] = task
 end
 -- tetos dos scripts de uma pagina, em bytes
 local SCRIPT_MAX, SCRIPTS_MAX = 400000, 1000000
