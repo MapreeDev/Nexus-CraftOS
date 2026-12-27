@@ -22,7 +22,10 @@ local function encode(v, out)
   local t = type(v)
   if v == nil then out[#out + 1] = "n"
   elseif t == "boolean" then out[#out + 1] = v and "t" or "f"
-  elseif t == "number" then out[#out + 1] = "d" .. format("%.17g", v) .. "\0"
+  elseif t == "number" then
+    -- Java spells the non finite ones differently from Lua
+    local text = v ~= v and "NaN" or v == 1 / 0 and "Infinity" or v == -1 / 0 and "-Infinity" or format("%.17g", v)
+    out[#out + 1] = "d" .. text .. "\0"
   elseif t == "string" then out[#out + 1] = "s" .. u32(#v) out[#out + 1] = v
   else
     local mt = getmetatable(v)

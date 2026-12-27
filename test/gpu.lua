@@ -11,6 +11,8 @@ do
   local v = G.decode(G.encode{a = G.list(1.5, "x", nil, true, false), b = {c = -7}})
   check(v.a[1] == 1.5 and v.a[2] == "x" and v.a[3] == nil and v.a[4] == true and v.a[5] == false and v.b.c == -7, "wire")
   check(G.encode(G.ref(7)) == "r\7\0\0\0" and G.encode(G.bytes("\0\255")) == "b\2\0\0\0\0\255", "ref e bytes")
+  -- the Java side parses numbers with Double.parseDouble
+  check(G.encode(1 / 0) == "dInfinity\0" and G.encode(-1 / 0) == "d-Infinity\0" and G.encode(0 / 0) == "dNaN\0", "non finite numbers")
   check(G.encode{} == "m\0\0\0\0" and G.encode(G.list()) == "a\0\0\0\0", "vazios")
 end
 
@@ -204,5 +206,18 @@ visit(function() return heard("segue") end, function()
 end)
 check(heard("perdido unknown") and heard("segue"), "queda: " .. all())
 check(screen():find("viva", 1, true), "a pagina segue:\n" .. screen())
+
+-- 6. scrolling moves the canvas with the page
+mode = "ok"
+local short = PAGE
+PAGE = PAGE:gsub('<canvas id=c', '<p>top</p><canvas id=c') .. "<p>x</p>" .. ("<p>filler</p>"):rep(30)
+local function canvasRow() for y = 1, PC.h do if PC.rows[y] and PC.rows[y][1]:find("\141\141\141\141", 1, true) then return y end end end
+local before, after, scrolled
+visit(function() return after ~= nil end, function()
+  if heard("lido 1") and not scrolled then before, scrolled = canvasRow(), #batches Q[#Q + 1] = {"mouse_scroll", 1, 5, 5}
+  elseif scrolled and #batches > scrolled + 3 then after = canvasRow() or 0 end
+end)
+check(before and after and after > 0 and after < before, "scroll: " .. tostring(before) .. " -> " .. tostring(after))
+PAGE = short
 
 print("gpu OK")
