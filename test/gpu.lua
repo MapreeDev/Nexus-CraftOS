@@ -79,6 +79,8 @@ local PAGE = [[<title>gpu</title><body>
 <script>
 const say = s => fetch('https://r.test/' + encodeURIComponent(s))
 ;(async () => {
+  // libraries read the canvas size before they touch navigator.gpu
+  say('early ' + document.querySelector('canvas').width + ' ' + document.createElement('canvas').height)
   if (!navigator.gpu) return say('sem api')
   const t0 = Date.now()
   const adapter = await navigator.gpu.requestAdapter()
@@ -175,6 +177,7 @@ visit(function() return tapped and heard("click true true") and heard("up w") an
     end
   end
 end)
+check(heard("early 200 150"), "canvas size before navigator.gpu: " .. all())
 check(heard("canvas 200x96 true"), "canvas: " .. all())
 check(drawn and drawn:find("\141\141\141\141\141\141\141\141\141\141", 1, true), "o quadro esta na tela:\n" .. tostring(drawn) .. all())
 check(palette[1] == 0xff0000 and palette[2] == 0x0000ff, "a paleta e a do quadro")

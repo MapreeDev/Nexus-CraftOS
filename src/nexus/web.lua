@@ -765,7 +765,6 @@ function nav.webgpu(s)
     post = function(f) s.tasks[#s.tasks + 1] = f os.queueEvent("web_js") end,
     views = function() return s == js and views or {} end, page = function() return views[1] and views[1].page end,
     target = function() return F.active() end, colors = setPalette, redraw = function() onAll(body) end,
-    changed = function() s.dirty = true os.queueEvent("web_js") end,
     raw = function(t) return s.raw and s.raw[t] end})
   return s.gpu
 end

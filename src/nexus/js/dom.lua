@@ -698,8 +698,14 @@ o.resolve = function(u)
 end
 D.cookies[1] = D.cookies[1] or {}
 
+-- canvas.width/height, which libraries read before they ever ask for a context
+local CANVAS = {width = 300, height = 150}
 local function setter(n, k, v)
-  if D.set and D.set(n, k, v) then return true end -- webgpu.lua: canvas.width
+  if n.tag == "canvas" and CANVAS[k] then
+    local size = tostring(math.max(0, math.floor(tonumber(str(v)) or 0)))
+    if n.attrs[k] ~= size then setAttr(n, k, size) end
+    return true
+  end
   if n.text or n.comment then
     if k == "textContent" or k == "data" or k == "nodeValue" then
       if n.comment then n.comment = str(v) else n.text = str(v) end
@@ -743,6 +749,7 @@ function wrap(n)
     if type(k) ~= "string" then return end
     local e = D.ext and D.ext[k] if e then local v = e(n, doc) if v ~= nil then return v end end -- webapi.lua
     if M[k] then return M[k] end
+    if n.tag == "canvas" and CANVAS[k] then return tonumber((n.attrs[k] or ""):match("^%d+")) or CANVAS[k] end
     if doc and DOC_GET[k] then return DOC_GET[k]() end
     if NODE_GET[k] then return NODE_GET[k](n) end
     if n.text or n.comment then return end

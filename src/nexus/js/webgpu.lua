@@ -2,7 +2,7 @@
 -- letras, desenhado no lugar do <canvas>. So carrega quando a pagina toca em navigator.gpu.
 --   return function(R, D, env) -> {event, pump, palette, draw, input, click, stop}
 -- env: G (gpu.lua), api (nexus_gpu), post(tarefa na corrotina dos scripts), views(), boxes(pg), page(),
---      target() (no com foco), colors(view, strip), redraw(), changed() (o DOM mudou), raw(bytes), log(nivel, texto)
+--      target() (no com foco), colors(view, strip), redraw(), raw(bytes), log(nivel, texto)
 return function(R, D, env)
 local G, NULL, FN, hidden, newobj = env.G, R.NULL, R.FN, R.hidden, R.newobj
 local floor, max, min, char, byte, unpack, concat = math.floor, math.max, math.min, string.char, string.byte, table.unpack or unpack, table.concat
@@ -540,8 +540,6 @@ local function ext(name, f)
   local old = D.ext[name]
   D.ext[name] = function(n, doc) if n.tag == "canvas" then return f(n) end if old then return old(n, doc) end end
 end
-ext("width", function(n) return side(n, "width", 300) end)
-ext("height", function(n) return side(n, "height", 150) end)
 local function laid(n, k, fallback)
   local pg = env.page()
   local b = pg and env.boxes(pg)[n]
@@ -556,13 +554,6 @@ ext("getContext", function(n)
     return contexts[n]
   end, "getContext", 1)
 end)
-D.set = function(n, k, v)
-  if n.tag ~= "canvas" or k ~= "width" and k ~= "height" then return false end
-  local value = tostring(max(0, floor(R.TN(v))))
-  if n.attrs[k] ~= value then n.attrs[k] = value env.changed() end
-  return true
-end
-
 -- ===== quadros =====
 hidden(global, "requestAnimationFrame", FN(function(_, f)
   rafId = rafId + 1
