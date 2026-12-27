@@ -166,3 +166,7 @@ print(fails==0 and "TRANSPARENTE OK" or fails.." falhas")
 do local _, q = page("<style>body{margin:0}h2{margin:0;font-size:24px}</style><h2>Tech</h2>", 20)
 eq(blocks(q.text[1]) > 0, true, "h2 em blocos") end
 print(fails==0 and "H2 OK" or fails.." falhas")
+-- avatar redondo com borda nao ganha moldura quadrada
+do local _, q = page([[<style>body{margin:0}img{display:block;border-radius:50%;border:1px solid red}</style><img width=80 height=72>]], 20)
+local n = 0 for y = 2, 5 do n = n + blocks(q.text[y]:sub(1,1)) end eq(n, 0, "sem risco na lateral") end
+print(fails==0 and "AVATAR OK" or fails.." falhas")

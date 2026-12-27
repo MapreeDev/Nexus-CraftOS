@@ -513,13 +513,15 @@ function M.paint(root, cols, T0, T1, getimg)
       end
       -- numa linha so com texto, o risco de cima ou de baixo atravessaria as letras
       local struck = y2 - y1 == 1 and (f.runs[1] or f.kids[1] and f.kids[1].f.runs[1])
-      if s.b1 > 0 and not field and not struck then for p = max(x1 + 1, 1), min(x2, cols) do edge(p, y1 + 1, TOP, s.bc1, clip, op, s.b1) end end
-      if s.b3 > 0 and not field and not struck then
+      -- foto redonda: a borda reta viraria uma moldura quadrada
+      local frameless = field or f.b.repl and rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH
+      if s.b1 > 0 and not frameless and not struck then for p = max(x1 + 1, 1), min(x2, cols) do edge(p, y1 + 1, TOP, s.bc1, clip, op, s.b1) end end
+      if s.b3 > 0 and not frameless and not struck then
         local yb = max(y2, y1 + 1)
         for p = max(x1 + 1, 1), min(x2, cols) do edge(p, yb, y2 == y1 and TOP or BOT, s.bc3, clip, op, s.b3) end
       end
-      if s.b4 > 0 and not field then for p = max(y1 + 1, T0), min(y2, T1) do edge(x1 + 1, p, LEFT, s.bc4, clip, op, s.b4) end end
-      if s.b2 > 0 and not field then for p = max(y1 + 1, T0), min(y2, T1) do edge(x2, p, RIGHT, s.bc2, clip, op, s.b2) end end
+      if s.b4 > 0 and not frameless then for p = max(y1 + 1, T0), min(y2, T1) do edge(x1 + 1, p, LEFT, s.bc4, clip, op, s.b4) end end
+      if s.b2 > 0 and not frameless then for p = max(y1 + 1, T0), min(y2, T1) do edge(x2, p, RIGHT, s.bc2, clip, op, s.b2) end end
       if f.b.ctl then
         local c = {n = f.b.ctl, s = s, zoom = Z, ghost = op <= 0 or nil, x1 = x1 + 1, y1 = y1 + 1, x2 = max(x2, x1 + 1), y2 = max(y2, y1 + 1)}
         c.a, c.b = max(c.x1, clip[1] + 1), max(c.y1, clip[2] + 1)
