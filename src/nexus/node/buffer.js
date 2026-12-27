@@ -8,7 +8,7 @@ class Buffer extends Uint8Array {
     if (v instanceof ArrayBuffer) return new Buffer(v, a || 0, b === undefined ? v.byteLength - (a || 0) : b);
     if (v && v.type === 'Buffer') v = v.data;
     const out = new Buffer(v.length);
-    for (let i = 0; i < v.length; i++) out[i] = v[i];
+    out.set(v);
     return out;
   }
   static alloc(n, fill, enc) {
@@ -23,7 +23,11 @@ class Buffer extends Uint8Array {
     if (total === undefined) total = list.reduce((n, b) => n + b.length, 0);
     const out = new Buffer(total);
     let at = 0;
-    for (const b of list) for (let i = 0; i < b.length && at < total; i++) out[at++] = b[i];
+    for (const b of list) {
+      const part = at + b.length > total ? b.subarray(0, total - at) : b;
+      out.set(part, at);
+      at += part.length;
+    }
     return out;
   }
   toString(enc, start, end) {

@@ -1533,6 +1533,8 @@ if R.symIterator and R.arrayValues then hidden(TypedProto, R.symIterator, R.arra
 local function view(proto, ty, bufobj, off, len)
   local b = host(bufobj).b
   local o = {[HOST] = {kind = "TypedArray", ty = ty, buf = bufobj, off = off, len = len}, length = len}
+  -- unsigned bytes (Uint8Array and so Node's Buffer) are stored as they are read
+  local byte8 = ty.size == 1 and ty ~= TYPES.Int8
   local function index(k)
     if type(k) == "number" then return k end
     if type(k) == "string" and find(k, "^%d+$") then return tonumber(k) end
@@ -1544,7 +1546,13 @@ local function view(proto, ty, bufobj, off, len)
     return false
   end, __index = function(_, k)
     local i = index(k)
-    if i then if i >= 0 and i < len and i % 1 == 0 then return load(b, off + i * ty.size, ty) end return nil end
+    if i then
+      if i >= 0 and i < len and i % 1 == 0 then
+        if byte8 then return b[off + i + 1] end
+        return load(b, off + i * ty.size, ty)
+      end
+      return nil
+    end
     -- prototype getters must receive the view, not the prototype
     local p = proto
     while p do
@@ -1636,9 +1644,21 @@ method(TypedProto, "fill", 1, function(this, v, a, z)
   return this
 end)
 method(TypedProto, "set", 1, function(this, src, off)
-  local t, n = listOf(src)
+  -- a view of the same type keeps its bytes: copied without reading each element, backwards if they overlap
+  local from, to = host(src), host(this)
+  local same = from and from.kind == "TypedArray" and from.ty == to.ty
+  local t, n
+  if same then n = from.len else t, n = listOf(src) end
   off = off == nil and 0 or floor(TN(off))
-  if off < 0 or off + n > host(this).len then R.throw("RangeError", "offset is out of bounds") end
+  if off < 0 or off + n > to.len then R.throw("RangeError", "offset is out of bounds") end
+  if same then
+    local a, b = host(from.buf).b, host(to.buf).b
+    local at, start, last, step = from.off, to.off + off * to.ty.size, n * to.ty.size, 1
+    local first = 1
+    if a == b and start > at then first, last, step = last, 1, -1 end
+    for i = first, last, step do b[start + i] = a[at + i] end
+    return
+  end
   for i = 1, n do this[off + i - 1] = t[i] end
 end)
 method(TypedProto, "sort", 1, function(this, fn)
@@ -1711,15 +1731,23 @@ local function text(s)
     return R.latin(n) .. sub(u, want + 1)
   end))
 end
+-- bytes move in blocks: a call per byte is what costs in the game
+local BLOCK = 1024
 local function pour(s)
   local o = R.construct(global.Uint8Array, global.Uint8Array, #s)
-  for i = 1, #s do o[i - 1] = byte(s, i) end
+  local b = host(host(o).buf).b
+  for at = 0, #s - 1, BLOCK do
+    local block = {byte(s, at + 1, at + BLOCK)}
+    for i = 1, #block do b[at + i] = block[i] end
+  end
   return o
 end
 local function raw(a)
   local h, t = host(a), {}
-  if h.kind == "ArrayBuffer" then for i = 1, h.n do t[i] = char(h.b[i]) end return concat(t) end
-  for i = 1, h.len * (h.ty and h.ty.size or 1) do t[i] = char(h.b and h.b[h.off + i] or host(h.buf).b[h.off + i]) end
+  local b, off, n = h.b, h.off or 0, h.n
+  if h.kind == "TypedArray" then b, n = host(h.buf).b, h.len * h.ty.size
+  elseif h.kind == "DataView" then n = h.len end
+  for at = off + 1, off + n, BLOCK do t[#t + 1] = char(unpack(b, at, min(at + BLOCK - 1, off + n))) end
   return concat(t)
 end
 -- for webapi.lua: bytes in a Lua string
