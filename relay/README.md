@@ -1,206 +1,196 @@
 # nexus-relay
 
-Converte vídeo para o Nexus: quadros de células (16 cores) e DFPWM, direto do vídeo original, sem arquivo intermediário. Um jar só, dois usos.
+The optional server side of [Nexus](../README.md). CraftOS cannot decode video or listen on the internet, so the relay does that work: it turns video into text cells (16 colours) and DFPWM audio, publishes HTTP servers that run on in-game computers, runs Doom, and, as a mod, offers a game network DNS and player identity.
 
-## Instalar
+One jar, two ways to use it.
 
-Servidor NeoForge 1.21.1 com CC: Tweaked: baixe `nexus-relay.jar` da release, coloque em `mods/`, reinicie. Pronto.
+## Install as a mod
 
-Sem mod: `java -Xmx320m -jar nexus-relay.jar [porta] [endereço]` e `set nexus.tv http://...` no computador.
+Needs a NeoForge 1.21.1 server with CC: Tweaked 1.113 or newer.
 
-Na primeira vez o jar descompacta as bibliotecas em `nexus-relay-cache/` (cerca de 120 MB), na pasta de onde o Java foi iniciado.
+1. Download `nexus-relay.jar` from the [releases page](https://github.com/MapreeDev/Nexus-CraftOS/releases/latest). `nexus-relay.jar.sha256` is published next to it.
+2. Put it in `mods/`.
+3. Restart.
 
-Plataformas: Linux x86_64 (glibc; não funciona em imagens Alpine), Windows x86_64 e macOS arm64.
+Nothing to type in game and no `http.rules` to change: computers reach the relay through a Lua API.
 
-## No computador do jogo (mod)
+## Run outside the game
 
-O global `nexus_relay` atende os mesmos pedidos do HTTP, sem rede e sem mexer em `http.rules`:
+Needs Java 21.
 
-```lua
-local id = nexus_relay.request("/ok")
-local _, n, status, body = os.pullEvent("nexus_relay_response")
-```
+    java -Xmx320m -jar nexus-relay.jar [port] [address]      # default: 8791 on 127.0.0.1
 
-Pedidos: `/ok`, `/home`, `/search?q=`, `/open?v=ID&s=LxA,...&t=s` (YouTube), `/open?u=URL&r=PAGINA&s=...&t=s` (vídeo de um site), `/c/<sid>/<n>`, `/close/<sid>`; vídeo do disco: `/up?size=N`, `/up/<id>?at=POSIÇÃO` (o pedaço vai como segundo argumento; por HTTP, no corpo de um POST) e `/open?f=<id>&s=...`. No máximo 8 pedidos em andamento por computador e 4 vídeos ao mesmo tempo no servidor.
+On each computer: `set nexus.tv http://relay.example.internal:8791`.
 
-## Vídeos de outros sites
+CC: Tweaked blocks private addresses. Allow only the relay, in `computercraft-server.toml`, **before** the `$private` rule:
 
-Arquivo (MP4 H.264+AAC, WebM, TS...) ou HLS (`.m3u8`: lista mestre, segmentos TS e fMP4, som separado, AES-128 com chave por URL). Lê em fluxo: só o que falta para tocar, a partir do ponto pedido.
+    [[http.rules]]
+    host = "relay.example.internal"
+    action = "allow"
 
-HLS ao vivo (lista sem `#EXT-X-ENDLIST`): entra nos três últimos segmentos, relê a lista e acompanha a borda; o player mostra "ao vivo", sem tempo nem avanço, e voltar de uma pausa vai para a borda. Termina no `ENDLIST`, depois de 20 s (ou 3 segmentos) sem novidade, ou em 6 horas.
+This mode has video, public addresses, Doom and the graphics card. It does not have the game network DNS, player identity or saved Doom games: those need the mod.
 
-DASH (`.mpd`): one period, with `SegmentTemplate` (`$Number$` or `$Time$`, with or without `SegmentTimeline`), `SegmentList` or one file per `BaseURL`, audio in a separate set. Not supported: DRM (`ContentProtection`), live (`type="dynamic"`), several periods. The manifest is parsed with DTDs disabled and capped at 2 MB and 5000 segments.
+**It has no password.** Anyone who can reach the port can use it, and each computer only says which id it has. Keep it on an internal network.
 
-The browser also offers "Tocar vídeo" for media addresses the page requests by itself (fetch/XHR) and for addresses written in an iframe player's scripts. When nothing is written down, the player page is opened (with the embedding page as referer) so its scripts run. DRM, captchas, logins and site blocks are not worked around.
+## Files and platforms
 
-Quem escolhe o endereço é o jogador, então toda a rede passa pelo `Net.java` (o FFmpeg não abre conexão nem arquivo): só `http`/`https`; o nome é resolvido uma vez, todos os IPs têm de ser públicos (nada de loopback, rede privada, link-local, metadados de nuvem, IPv6 equivalente) e a conexão vai para o IP conferido; cada redirecionamento, segmento, chave e trecho inicial passa pela mesma regra. Tetos: 5 redirecionamentos, 30 s para abrir, 2 GB, 6 horas, 1080p, lista de 2 MB.
+- Libraries are unpacked on first use to `nexus-relay-cache/`, in the folder Java was started from. Standalone only: `-Dnexusrelay.cache=DIR` moves it.
+- Platforms: Linux x86_64 (glibc, so not Alpine images), Windows x86_64 and macOS arm64.
+- Conversion runs in a child Java process (`-Xmx320m`, low priority). It starts on the first request, exits after 5 minutes idle and ends with the server.
 
-Não toca: DRM (SAMPLE-AES, Widevine, FairPlay, MP4 cifrado), o que exige login, captcha ou verificação de robô, e player que monta o vídeo por script (MSE). Nada disso é contornado.
+## Configuration
 
-A conversão roda num processo Java filho, criado no primeiro pedido: `-Xmx320m`, prioridade baixa, sai após 5 minutos parado e junto com o servidor (a entrada dele fecha).
+`config/nexus-relay.properties`, relative to the folder Java was started from. It is read at start: restart after a change. Without the file, only video and player identity are on (plus DNS in the mod).
 
-## Vídeo do disco do computador
+| key | default | meaning |
+|---|---|---|
+| `tunnel.enabled` | off | must be `true` to allow public addresses |
+| `tunnel.cloudflared` | empty | path to your `cloudflared` executable (quick tunnels) |
+| `tunnel.url` | empty | your own public address; see below |
+| `tunnel.port` | `8792` | local port used with `tunnel.url` |
+| `tunnel.per-computer` | `2` | tunnels per computer |
+| `tunnel.total` | `8` | tunnels on the server |
+| `tunnel.max-body` | `262144` | largest body in bytes, each way |
+| `tunnel.rps` | `20` | requests per second per tunnel |
+| `doom.enabled` | off | must be `true` to allow Doom |
+| `doom.jar` | empty | path to `nexus-doom.jar` |
+| `doom.wad` | empty | path to a WAD file |
+| `doom.sessions` | `2` | games at the same time |
+| `doom.memory` | `96` | Java heap per game, MB |
+| `gpu.url` | empty | address of a `nexus-gpu` server on another machine |
+| `gpu.token` | empty | shared secret for `gpu.url` |
+| `gpu.enabled` | off | `true` to use a card in this machine |
+| `gpu.jar` | empty | path to `nexus-gpu.jar` |
+| `gpu.sessions` | `2` | sessions at the same time |
+| `gpu.memory` | `256` | card memory per session, MB |
+| `gpu.heap` | `64` | Java heap per session, MB |
+| `gpu.timeout` | `10000` | milliseconds per batch before the session is killed |
+| `players.enabled` | `true` | player list and identity (mod only) |
 
-No explorador de arquivos, tocar num MP4, WebM, MOV, MKV ou M4V manda o arquivo ao relay em pedaços de 64 KB e toca como qualquer outro. Até 8 MB por arquivo; o relay guarda na memória no máximo 4 envios e 16 MB ao todo (o usado há mais tempo sai para o novo entrar) por até 5 minutos parado, e o computador manda de novo se precisar. Só arquivo que o FFmpeg reconhece como vídeo: listas (`.m3u8`, concat) enviadas assim são recusadas, sem abrir nada na rede nem no disco do servidor.
+## Video
 
-## Túnel: servidor do jogo aberto para fora
+Sources: YouTube, videos on other sites (MP4, WebM, TS and others), HLS (including live), DASH (on demand only), and files from a computer's disk.
 
-Um programa no computador publica um servidor HTTP num endereço público (`src/nexus/tunnel.lua`, usado pelo `http` do Node do Nexus). O computador pergunta ao relay pelo próximo pedido e responde; nada entra na rede do servidor do jogo.
+Limits:
 
-**Vem desligado.** Quem liga é o dono do servidor, em `config/nexus-relay.properties` (na pasta de onde o Java foi iniciado), e reinicia:
+- 4 videos at the same time on the server, 8 requests in flight per computer.
+- From a site: 2 GB, 6 hours, 1080p, playlists up to 2 MB, 5 redirects.
+- From a computer's disk: 8 MB per file; the relay holds at most 4 uploads and 16 MB, for up to 5 idle minutes. Playlists sent this way are refused.
+- DASH: one period; no live; no DRM.
 
-```properties
-tunnel.enabled=true
-# cloudflared instalado por você (o relay não baixa nada)
-tunnel.cloudflared=/usr/local/bin/cloudflared
-# tetos (valores padrão)
-tunnel.per-computer=2
-tunnel.total=8
-tunnel.max-body=262144
-tunnel.rps=20
-```
+Not supported, and not worked around: DRM, logins, captchas, robot checks and site blocks. YouTube may ask for a robot check; the player then shows an error.
 
-- **Túnel rápido** (o de cima): sem conta Cloudflare. Cada túnel tem uma porta própria em 127.0.0.1, um processo `cloudflared` e um endereço aleatório `https://...trycloudflare.com`, que muda a cada abertura. É para teste: sem garantia de disponibilidade, no máximo 200 pedidos em andamento, sem SSE ([documentação](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)). O relay passa ao `cloudflared` um arquivo de configuração próprio, para as rotas do seu `config.yml` nunca valerem ali.
-- **Endereço fixo**: se você já tem um túnel ou proxy seu, aponte-o para `127.0.0.1:8792` e configure `tunnel.url=https://tun.exemplo.com` (cada servidor ganha um caminho, `/a1b2c3d4e5f6/`) ou `tunnel.url=https://*.exemplo.com` (um subdomínio cada; melhor para páginas com links absolutos). `tunnel.port` troca a porta. Aqui o relay não inicia processo nenhum.
+The player chooses the address, so all of that traffic goes through the relay's own network code: only `http` and `https`, every resolved IP must be public (no loopback, private, link-local or cloud metadata addresses), and every redirect, segment and key is checked again. FFmpeg opens no connection or file of its own for these.
 
-**Riscos.** Qualquer pessoa com o endereço acessa o que o programa do jogador responder: não há senha. O tráfego passa pelo IP e pela conta do dono do servidor, que responde por ele, e o conteúdo é dos jogadores. O log registra qual computador (id) abriu e fechou cada endereço. Sem o mod, o id é o que o computador declara, e quem alcança a porta do relay pode abrir túneis: deixe-a interna.
+## Public addresses (tunnel)
 
-**Limites.** Um pedido espera até 30 s (504); 16 ao mesmo tempo por túnel e `tunnel.rps` por segundo (429); corpo até `tunnel.max-body`, na ida e na volta (413 e 502); 100 cabeçalhos ou 16 KB (431). Só HTTP simples: sem WebSocket, e a resposta vai inteira, sem streaming. O túnel fecha com `close()`, quando o computador é desligado (mod) ou cerca de 40 s depois que o programa para de atender (502 no endereço fixo; no rápido, o erro é da própria Cloudflare).
+A program on a computer can answer HTTP requests from the internet. The computer asks the relay for the next request and replies; nothing connects into the game server's network.
 
-**Desligar:** tire `tunnel.enabled=true` e reinicie. Parar o relay ou o servidor encerra os processos `cloudflared`.
+**Off by default.**
+
+    tunnel.enabled=true
+    tunnel.cloudflared=/usr/local/bin/cloudflared
+
+- **Quick tunnel** (above): no Cloudflare account. Each tunnel has its own `cloudflared` process and a random `https://....trycloudflare.com` address that changes every time. Cloudflare offers these [for testing](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), with no uptime promise. Install `cloudflared` yourself; the relay downloads nothing. It gets its own configuration file, so the routes in your `config.yml` never apply.
+- **Your own address**: point your tunnel or proxy at `127.0.0.1:8792` and set `tunnel.url=https://tun.example.com` (each server gets a path) or `tunnel.url=https://*.example.com` (each one gets a subdomain; better for pages with absolute links). The relay starts no process.
+
+Limits: a request waits up to 30 s (504); 16 pending per tunnel and `tunnel.rps` per second (429); body up to `tunnel.max-body` (413 on the way in, 502 on the way out); 100 headers or 16 KB (431). Plain HTTP only: no WebSocket, no streaming. A tunnel closes on `close()`, when the computer shuts down (mod) or about 40 s after the program stops serving.
+
+**Risks.** Anyone with the address reaches whatever the player's program answers: there is no password. The traffic leaves through your IP and your account, so you answer for it, but the content is the players'. The log records which computer id opened and closed each address. Without the mod, the id is only what the computer says, and whoever reaches the relay port can open tunnels.
+
+To turn it off, remove `tunnel.enabled=true` and restart.
 
 ## Doom
 
-`doom` no computador abre o Doom clássico no monitor avançado e no próprio computador, com som se houver alto-falante. O jogo roda no servidor, num processo Java por computador, com um segundo jar (`nexus-doom.jar`); o computador só recebe as letras que mudaram e manda as teclas.
+`doom` on a computer opens classic Doom on the Advanced Monitor and on the computer, with sound if there is a speaker. The game runs on the server, one Java process per computer.
 
-**Vem desligado.** O dono do servidor baixa `nexus-doom.jar` da release, põe um arquivo de jogo (WAD) onde quiser e configura `config/nexus-relay.properties` (o mesmo do túnel), depois reinicia:
+**Off by default.**
 
-```properties
+1. Download `nexus-doom.jar` from the release. Keep it **outside** `mods/`: it is not a mod.
+2. Get a WAD. The relay downloads none. [Freedoom](https://github.com/freedoom/freedoom/releases/tag/v0.13.0) is free (`freedoom1.wad`); your own Doom WAD also works.
+3. Configure and restart:
+
+```
 doom.enabled=true
-# fora da pasta mods: não é um mod
 doom.jar=/srv/minecraft/nexus-doom.jar
 doom.wad=/srv/minecraft/freedoom1.wad
-# valores padrão: partidas ao mesmo tempo e heap de cada uma, em MB
-doom.sessions=2
-doom.memory=96
 ```
 
-WAD: o relay não baixa nada. Use o [Freedoom](https://github.com/freedoom/freedoom/releases/tag/v0.13.0) (livre, BSD; `freedoom-0.13.0.zip`, arquivo `freedoom1.wad`) ou o seu Doom (registrado ou shareware).
+A separate process means a crash or a full heap in the game does not take the server down.
 
-| tecla | ação |
+| key | action |
 |---|---|
-| setas, W S | andar e virar (nos menus, escolher) |
-| A D | andar de lado |
-| Ctrl ou F | atirar |
-| espaço ou E | usar (portas) |
-| Shift | correr |
-| 1 a 7 | armas |
-| Enter, Y, N | confirmar |
-| Backspace | menu (o CC: Tweaked não entrega o Esc: ele fecha a tela do computador) |
-| Tab | mapa |
-| M | desligar e religar a música |
-| Q segurado, ou Ctrl+T | sair |
+| arrows, W S | move and turn (choose, in menus) |
+| A D | strafe |
+| Ctrl or F | fire |
+| Space or E | use (doors) |
+| Shift | run |
+| 1 to 7 | weapons |
+| Enter, Y, N | confirm |
+| Backspace | menu (CC: Tweaked keeps Esc for itself) |
+| Tab | map |
+| M | music off and on |
+| hold Q, or Ctrl+T | quit |
 
-Com o Ctrl apertado, prefira as setas: segurar Ctrl+S desliga o computador e Ctrl+R reinicia (é do CC: Tweaked). No monitor, o toque vale por área, numa grade de 3x3: Esc, frente, Enter; virar, atirar, virar; usar, trás, próxima arma.
+With Ctrl held, use the arrows: holding Ctrl+S shuts the computer down and Ctrl+R restarts it. A monitor also takes touches, on a 3x3 grid.
 
-A imagem sai em 4:3 (num monitor de 164x52, 104x52 letras), com 15 cores da cena mais o preto, até 20 quadros por segundo. Em telas com menos de 30 linhas (a do computador, 51x19), onde o placar e os menus da imagem não se leem, o placar vira uma linha de texto (vida, armadura, munição) no lugar da barra, e o menu aparece escrito por cima da imagem (aí são 14 cores da cena, o branco e o preto). Tem os efeitos sonoros e a música (MIDI ou MUS do WAD, tocada com os instrumentos `GENMIDI` dele por um sintetizador FM próprio em Java, aproximação da placa AdLib); o volume de cada um também muda no menu do jogo. A partida fecha quando o programa sai, o computador é desligado ou fica 15 s sem pedir quadro; uma por computador, e um computador não vê nem controla a de outro (sem o mod, o id é o que o computador declara).
+A game closes when the program exits, the computer shuts down or it asks for no frame for 15 s. One per computer.
 
-**Jogo salvo** (só com o mod): fica na pasta `nexus-relay-doom-saves/NOME_DO_WAD/ID_DO_COMPUTADOR/`, onde o Java foi iniciado, e volta depois de fechar e de reiniciar o servidor. O id é o que o servidor do jogo informa; pelo HTTP, sem o mod, o id é só o que o computador declara, então nada é guardado nem lido. São os 6 espaços do menu, até 1 MiB cada, gravados inteiros ou nada, para no máximo 128 computadores (depois disso o log avisa e o jogo daquele computador dura só a partida). O nome vem preenchido com o mapa (o teclado mapeado não escreve): no menu, Salvar, escolha o espaço e aperte Enter duas vezes. Ids recomeçam num mundo novo: apague a pasta se trocar de mundo.
+**Saved games** (mod only) go to `nexus-relay-doom-saves/<WAD name>/<computer id>/`: the 6 menu slots, up to 1 MiB each, for at most 128 computers. Computer ids start over in a new world, so delete the folder when you change worlds.
 
-Medido com Freedoom 0.13.0 na E1M1, monitor 164x52 e computador ao mesmo tempo, com música: cerca de 30% de um núcleo (a síntese sozinha, menos de 1%), cerca de 240 MB de memória do processo (`doom.memory=64` também funciona), 21 quadros por segundo girando, 20 a 50 ms da tecla ao quadro na mesma máquina.
+## Game network DNS (mod only)
 
-**Por que um jar à parte:** um erro ou estouro de memória do jogo não derruba o servidor, e o mod não cresce para quem não usa. O motor é o [doomgeneric](https://github.com/ozkl/doomgeneric) (código do Doom, GPL) compilado para WebAssembly e rodado pelo [Chicory](https://github.com/dylibso/chicory) (Java puro, Apache-2.0): sem código nativo e sem AWT. O código dele não está neste repositório: `doom/build.sh` baixa as versões fixadas em `doom/deps.txt` (conferindo o SHA-256), junta a adaptação de `doom/c` e `doom/java` (GPL-3.0-or-later, `doom/LICENSE`) e gera `doom/build/nexus-doom.jar` e `nexus-doom-sources.jar`, os dois publicados na release. Precisa de Linux x86_64 (o compilador wasi-sdk, cerca de 200 MB); o jar gerado roda em qualquer plataforma.
+One registry for the whole server, used for `name.local`. The owner of a name is the computer id that the game reports, so nobody registers in another's name. It is kept in `nexus-relay-dns.txt` in the server folder, not in the world: delete it when you change worlds. Up to 8 names per computer and 512 in total; a name offline for 30 days is released. Programmer's view: [docs/node.md](../docs/node.md#names-local).
 
-## DNS da rede do jogo (só no mod)
+## Players (mod only)
 
-Global `nexus_dns`, um registro para o servidor inteiro (o Nexus usa em `nome.local`):
+Programs can read who is online, who is near a computer (up to 32 blocks) and who has that computer's screen open: name and uuid, read only. Position, inventory and IP never leave the server. Several computers together can estimate where a player is from the distances. On by default; `players.enabled=false` turns it off. Programmer's view: [docs/node.md](../docs/node.md#players-and-identity).
 
-- `register(nome, porta)`, `unregister(nome)`, `down(nome)` (fora do ar, mantendo a posse), `lookup(nome)`, `list()`.
-- Recusa: `nil, código, motivo` (`EINVAL`, `EEXIST`, `EACCES`, `ENOSPC`, `ENOTFOUND`).
-- O dono é o id do computador que chamou, dado pelo jogo. Computador desligado fica fora do ar.
-- Guardado em `nexus-relay-dns.txt`, na pasta do servidor (não no mundo: apague ao trocar de mundo, porque os ids recomeçam).
-- Limites: 8 nomes por computador, 512 no total; nome fora do ar há 30 dias é solto.
+CC: Tweaked has no public API for "who has this screen open", so the mod reads its internals by reflection. If a new version changes them, the calls fail with a reason.
 
-## Jogadores (só no mod)
+## Graphics card (optional)
 
-Com o jar na pasta `mods`, `src/nexus/players.lua` mostra quem está no jogo. Somente leitura:
+Pages that use WebGPU need a second process, `nexus-gpu.jar`. Without it they are told there is no adapter and keep working. **It is not in the releases: build it** with `gpu/build.sh` ([gpu/README.md](gpu/README.md)).
 
-| chamada | devolve |
-|---|---|
-| `list()` | `{uuid, name}` de quem está online |
-| `using()` | `{uuid, name}` de quem está com a tela **deste** computador aberta agora |
-| `near(r)` | `{uuid, name, distance}` a até `r` blocos (máximo 32), no mesmo mundo, sem espectadores |
+It needs Linux x86_64, **Java 22 or newer**, glibc 2.28 or newer and a Vulkan driver.
 
-Eventos no computador que carregou o módulo: `nexus_player_join`, `nexus_player_leave` e `nexus_player_using` (abriu a tela), com uuid e nome. Posição, inventário e IP nunca saem do servidor.
+**Card in the game server machine.** The session runs with the server's own Java, so the server must run on Java 22 or newer.
 
-Quem responde é o servidor, então um programa não se faz passar por outro jogador. Dois cuidados: se `using()` trouxer mais de um nome, não há como saber qual deles digitou; e eventos podem ser forjados pelo próprio programa do computador (`os.queueEvent`), então confira com `using()`. Vários computadores juntos conseguem estimar a posição de alguém pelas distâncias de `near()`. Toque em monitor não diz quem tocou.
+    gpu.enabled=true
+    gpu.jar=/srv/minecraft/nexus-gpu.jar
 
-### Bilhete de identidade
+**Card in another machine.** On that machine:
 
-Para um programa servidor em outro computador saber quem é o jogador sem senha e sem confiar no cliente:
+    NEXUS_GPU_TOKEN=<secret> java -jar nexus-gpu.jar serve [file.properties]
 
-1. O servidor manda ao cliente um **desafio** novo (até 64 caracteres).
-2. No cliente, `players.ticket(idServidor, desafio)` devolve um bilhete, só se exatamente um jogador estiver com a tela aberta.
-3. O cliente entrega o bilhete ao servidor, que chama `players.redeem(bilhete)` e recebe `{uuid, name, from, challenge}`.
-4. O servidor confere `challenge`, atribui a ação a `uuid`/`from` e responde para `from`.
+It listens on `0.0.0.0:8793` (`gpu.address` and `gpu.port` in that file) and accepts `gpu.sessions`, `gpu.memory`, `gpu.heap` and `gpu.timeout`. Without a token it only accepts a loopback address. Then, on the relay:
 
-`uuid` e `from` vêm do servidor do jogo. O remetente do `rednet` não serve para conferir nada: quem envia declara o número que quiser e qualquer um escuta o canal, inclusive um bilhete em trânsito. Para o bilhete valer só para uma mensagem, o cliente pode usar como `desafio` um resumo (até 64 caracteres) dela, que o servidor recalcula.
+    gpu.url=http://gpu.example.internal:8793
+    gpu.token=<secret>
 
-O bilhete tem 128 bits aleatórios, vale 60 s e uma única vez, só no computador `idServidor`; há no máximo 4 pendentes por computador cliente e 256 no total, só na memória.
+The token never reaches a computer or a log. The connection is plain HTTP, so keep it on a trusted network.
 
-**O que ele não prova.** Ele diz que o jogador estava com a tela do computador `from` aberta. O programa que roda ali pode pedir bilhete em nome de quem abrir a tela e usá-lo por conta própria: quem usa o computador de outra pessoa confia nele. Um app que precise de mais deve mostrar o `from` e pedir confirmação.
+## Security checklist
 
-**Vem ligado.** Para desligar: `players.enabled=false` em `config/nexus-relay.properties` e reiniciar.
+- Keep the standalone relay and `nexus-gpu` on internal networks.
+- Turn on tunnels and Doom only if you want players to use them.
+- Page content sent to the card is hostile input. It is validated and capped, and each computer gets its own process, but it still reaches your graphics driver.
 
-Não há API pública do CC: Tweaked para saber quem está com a tela aberta: o mod lê o interior dele e do Minecraft por reflexão (`PlayersApi.java`, testado contra o CC: Tweaked 1.120.0 só com classes de mentira). Se uma versão nova mudar isso, as chamadas devolvem `nil` e o motivo, nunca outro jogador.
+## Licences
 
-## Decisões
+NewPipeExtractor is GPL-3.0, so `nexus-relay.jar` is distributed under **GPL-3.0-or-later** ([LICENSE](LICENSE)), and so is the code in this folder. The Doom jar is built from GPL code; its sources are published with each release.
 
-**Decodificação: FFmpeg nativo (bytedeco, LGPL), embutido.** Teste num núcleo, clipe H.264 640x360 de 24 quadros/s:
-
-| | só decodificar | observação |
-|---|---|---|
-| JCodec 0.2.5 (Java puro) | 118 q/s (main), 167 q/s (baseline) | sem AAC, sem o `.avi` do Elephants Dream |
-| FFmpeg | ~3000 q/s | todos os formatos usados |
-
-Conversão completa (decodificar, reduzir, montar as células, DFPWM), num núcleo, clipe 360p de 52 s:
-
-| telas (células) | vezes o tempo real | CPU de um núcleo ao tocar | pico de memória |
-|---|---|---|---|
-| 51x17 | 21x | 4% | 180 MB |
-| 57x22 e 51x17 | 18x | 6% | 190 MB |
-| 164x81 e 51x17 | 6,9x | 14% | 285 MB |
-
-No servidor de teste, o processo filho ficou em cerca de 250 MB.
-
-Usam-se as bibliotecas do FFmpeg (`avformat`, `avcodec`, `swscale`, `swresample`), não o programa `ffmpeg` do bytedeco: ele exige `avdevice`, que depende de X11, ALSA e PulseAudio, ausentes em servidores.
-
-**Tamanho: 70 MB.** Quase tudo são os nativos das três plataformas (17 a 22 MB cada). Tirar o macOS deixaria em 53 MB.
-
-**YouTube: NewPipeExtractor.** Se o YouTube pedir verificação de robô, o erro aparece em português e nada é contornado (sem cookies, proxy ou troca de identidade). O NewPipeExtractor conversa com o YouTube do jeito dele, como o aplicativo NewPipe. Quando o YouTube mudar, atualize a versão em `deps.txt`.
-
-**Imagem e som iguais aos de `video/server.py`:** com a mesma paleta, as células saem idênticas byte a byte, e o DFPWM é idêntico ao do FFmpeg. A paleta é própria (corte mediano + k-médias) e, no clipe de teste, erra menos que a do Pillow (3,73 contra 4,19 de diferença média por canal).
-
-## Licenças
-
-Como o NewPipeExtractor é GPL-3.0, o `nexus-relay.jar` é distribuído sob **GPL-3.0-or-later** (`LICENSE`). O código desta pasta vale sob a mesma licença.
-
-| dependência | licença |
+| dependency | licence |
 |---|---|
 | NewPipeExtractor | GPL-3.0-or-later |
-| FFmpeg 7.1 (build LGPL do bytedeco) | LGPL-3.0 |
-| JavaCPP e presets do FFmpeg | Apache-2.0 (escolhida entre as opções) |
+| FFmpeg 7.1 (bytedeco LGPL build) | LGPL-3.0 |
+| JavaCPP and FFmpeg presets | Apache-2.0 |
 | Kotlin stdlib | Apache-2.0 |
-| nanojson | MIT ou Apache-2.0 |
+| nanojson | MIT or Apache-2.0 |
 | jsoup | MIT |
 | Rhino | MPL-2.0 |
 | protobuf-javalite | BSD-3-Clause |
 
-Os filmes livres são da Blender Foundation (CC BY).
+The free films on the video home page are from the Blender Foundation (CC BY).
 
-## Desenvolver
-
-- `doom/build.sh [versão]`: o jar do Doom (acima). Os testes usam um Doom falso e não precisam dele nem de WAD. Para ver o que o monitor mostraria com o jogo de verdade: relay rodando com o Doom ligado e, na raiz, `mkdir -p test/out && luajit test/doom_e2e.lua http://127.0.0.1:8791 fotos` (PNGs em `test/out`).
-- `./build.sh [versão]`: baixa as dependências de `deps.txt` (conferindo o SHA-256) e gera `build/nexus-relay.jar`. Sem Gradle.
-- `./test.sh`: compila e testa; com LuaJIT instalado, roda também o navegador contra um relay e um servidor de mídia locais (`test/e2e.lua`).
-- `luajit test/tv.lua play` (na raiz, com o relay rodando na porta 8791): o player do Nexus contra o relay. O site da Blender responde 429 se os testes forem repetidos em sequência; espere um minuto.
+Building and testing: [CONTRIBUTING.md](../CONTRIBUTING.md#relay).
