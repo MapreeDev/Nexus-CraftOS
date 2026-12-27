@@ -1129,7 +1129,7 @@ function tracks(t, cw, gap, names)
       local fr = z:match("^([%d%.]+)fr$")
       if fr then return {fr = tonumber(fr), mn = num(V.len(trim(a)), cw)} end
       local m, w = num(V.len(trim(a)), cw), num(V.len(trim(z)), cw)
-      return {mn = m or 0, w = w and max(w, m or 0), auto = not w}
+      return {mn = m or 0, w = w and max(w, m or 0), auto = not w, cap = w ~= nil}
     end
     local fr = x:match("^([%d%.]+)fr$")
     if fr then return {fr = tonumber(fr), content = true} end
@@ -1274,14 +1274,15 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
     end
     if t.fr then frs = frs + t.fr t.lo = max(t.lo or 0, t.mn or 0)
     elseif t.auto then autoN = autoN + (t.fit and 0 or 1) t.size = t.small and t.lo or t.hi end
+    if t.cap then t.lo, t.hi = t.mn, t.size end
     left = left - t.size
   end
   if left < 0 then
     -- encolhe as automaticas ate o minimo
     local room = 0
-    for i = 1, n do if tr[i].auto and not tr[i].fr and not tr[i].small then room = room + tr[i].hi - tr[i].lo end end
+    for i = 1, n do if (tr[i].auto or tr[i].cap) and not tr[i].fr and not tr[i].small then room = room + tr[i].hi - tr[i].lo end end
     local k = room > 0 and min(1, -left / room) or 0
-    for i = 1, n do local t = tr[i] if t.auto and not t.fr and not t.small then local d = (t.hi - t.lo) * k t.size = t.size - d left = left + d end end
+    for i = 1, n do local t = tr[i] if (t.auto or t.cap) and not t.fr and not t.small then local d = (t.hi - t.lo) * k t.size = t.size - d left = left + d end end
   end
   if frs > 0 then
     local space, f2 = max(0, left), frs
@@ -1398,8 +1399,8 @@ function gridMM(b)
   local a, z, frMin, frMax, frs = 0, 0, 0, 0, 0
   for i = 1, n do
     local t = tr[i] or {}
-    if t.w then a, z = a + t.w, z + t.w
-    elseif t.fr then frs, frMin, frMax = frs + 1, max(frMin, mn[i] or 0, t.mn or 0), max(frMax, mx[i] or 0, t.mn or 0)
+    if t.w then a, z = a + (t.cap and t.mn or t.w), z + t.w
+    elseif t.fr then frs, frMin, frMax = frs + 1, max(frMin, not t.content and tr[i] and 0 or mn[i] or 0, t.mn or 0), max(frMax, mx[i] or 0, t.mn or 0)
     else a, z = a + max(mn[i] or 0, t.mn or 0), z + max(mx[i] or 0, t.mn or 0) end
   end
   local g = (n - 1) * (num(s.gc, 0) or 0)

@@ -133,3 +133,9 @@ print(fails==0 and "GRADE OK" or fails.." falhas")
 do local _, q = page([[<style>body{margin:0}pre{margin:0}</style><div style='display:grid;grid-template-columns:auto'><main style='min-width:0'><p style='margin:0'>um dois tres quatro</p><pre style='overflow:auto'>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</pre></main></div>]], 12)
 eq(q.text[2]:sub(1,6),"quatro","min-width:0 deixa quebrar") end
 print(fails==0 and "MINW OK" or fails.." falhas")
+-- minmax(0,..) nao pede a largura do conteudo nem passa da tela (grid-cols-N do Tailwind)
+do local _, q = page([[<style>body{margin:0}</style><div style='display:grid'><section><div style='display:grid;grid-template-columns:repeat(1,minmax(0,1fr))'><div style='white-space:nowrap;overflow:hidden'>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</div></div><p style='margin:0'>um dois tres quatro</p></section></div>]], 12)
+eq(q.text[3]:sub(1,6),"quatro","1fr com minimo 0 nao alarga o pai")
+_, q = page([[<style>body{margin:0}p{margin:0}</style><div style='display:grid;grid-template-columns:minmax(0,600px)'><p>um dois tres quatro</p></div>]], 12)
+eq(q.text[2]:sub(1,6),"quatro","minmax(0,600px) encolhe ate a tela") end
+print(fails==0 and "MINMAX OK" or fails.." falhas")
