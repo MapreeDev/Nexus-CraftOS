@@ -1,0 +1,13 @@
+# sha256 url   (libs: vai no jar; source: codigo do Doom; sdk: compilador de C para WebAssembly, so no Linux x86_64)
+libs cdbb2bd4e353eacff78da5dd3454694316eaa6d2950aab3d1517dca41ae4a0b2 https://repo1.maven.org/maven2/com/dylibso/chicory/runtime/1.7.5/runtime-1.7.5.jar
+libs 16558a66bac04f7e00ea06950f52d87ce2cfff535a54bac2115f2c13e0b3050b https://repo1.maven.org/maven2/com/dylibso/chicory/wasm/1.7.5/wasm-1.7.5.jar
+libs 1a54cc0b3a79aa914f7f2fa5e7b7ed902702f3ce7aa155ec0cfc74b386a97377 https://repo1.maven.org/maven2/com/dylibso/chicory/compiler/1.7.5/compiler-1.7.5.jar
+libs 52f68c155b1dc4ff6df9a6b9eb84201029886561e87bc77a858bd14333c1cfbc https://repo1.maven.org/maven2/com/dylibso/chicory/wasi/1.7.5/wasi-1.7.5.jar
+libs 79e4e505060d48dee4f520daa9591dbb9b9dc2e3073e1a5fcb2018bfd2d5d1f2 https://repo1.maven.org/maven2/com/dylibso/chicory/log/1.7.5/log-1.7.5.jar
+libs 03d99a74ad1ee5c71334ef67437f4ef4fe3488caa7c96d8645abc73c8e2017d4 https://repo1.maven.org/maven2/org/ow2/asm/asm/9.9/asm-9.9.jar
+libs db2f6f26150bbe7c126606b4a1151836bcc22a1e05a423b3585698bece995ff8 https://repo1.maven.org/maven2/org/ow2/asm/asm-commons/9.9/asm-commons-9.9.jar
+libs 3842e13cfe324ee9ab7cdc4914be9943541ead397c17e26daf0b8a755bede717 https://repo1.maven.org/maven2/org/ow2/asm/asm-util/9.9/asm-util-9.9.jar
+libs 42178f3775c9c63f9e5e1446747d29b4eca4d91bd6e75e5c43cfa372a47d38c6 https://repo1.maven.org/maven2/org/ow2/asm/asm-tree/9.9/asm-tree-9.9.jar
+libs 6a15d28e8bd29ba4fd5bca4baf9b50e8fba2d7b51fbf78cfa0c875a7214c678b https://repo1.maven.org/maven2/org/ow2/asm/asm-analysis/9.9/asm-analysis-9.9.jar
+source 26f8f60daa6c6e4d3c01e5eac9fb700d592dede803d13ac848154ff356b2a2e7 https://github.com/ozkl/doomgeneric/archive/e257a09527062bfb986b6e5e0780839b6cbd5b71.tar.gz
+sdk 92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72 https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz

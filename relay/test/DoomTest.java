@@ -139,15 +139,15 @@ final class DoomTest {
     static void keys() throws Exception {
         var host = new DoomHost();
         check(host.key() == -1, "sem tecla");
-        check(host.handle("/k?t=173,157&q=1").status() == 200, "k");
-        check(host.key() == (1 << 8 | 173) && host.key() == (1 << 8 | 157) && host.key() == -1, "apertou");
+        check(host.handle("/k?t=173,163&q=1").status() == 200, "k");
+        check(host.key() == (1 << 8 | 173) && host.key() == (1 << 8 | 163) && host.key() == -1, "apertou");
         host.frame(screen(RED, BLUE), PAL);
-        host.handle("/k?t=157&q=2");
+        host.handle("/k?t=163&q=2");
         check(host.key() == 173 && host.key() == -1, "soltou uma");
         host.handle("/k?t=&q=1"); // pedido atrasado: ignorado
         check(host.key() == -1, "pedido velho valeu");
         host.handle("/k?t=&q=3");
-        check(host.key() == 157, "soltou todas");
+        check(host.key() == 163, "soltou todas");
 
         // toque curto: o jogo ve a tecla apertada por pelo menos um quadro
         host.handle("/k?t=32&q=4");
