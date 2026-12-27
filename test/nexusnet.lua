@@ -33,7 +33,7 @@ local function start(p, src, answers, ...)
       local b=m=="a" and F[x] or "" return {write=function(t) b=b..t end,close=function() put(x,b) end} end}
   e.sleep=function(n) local t=now+n repeat p.dead=t local ev=coroutine.yield() if ev=="TERM" then error("Terminated",0) end until now>=t end
   local args={...}
-  e.shell={getRunningProgram=function() return p.prog or "nexusnet.lua" end,run=function(...) p.shell=table.concat({...}," ") p.runs=p.runs or {} p.runs[#p.runs+1]=p.shell if p.noblock then return true end while true do p.dead=nil coroutine.yield() end end}
+  e.shell={getRunningProgram=function() return p.prog or "nexusnet.lua" end,run=function(...) p.shell=table.concat({...}," ") p.runs=p.runs or {} p.runs[#p.runs+1]=p.shell if p.noblock and not (p.once and p.shell=="shell") then return true end while true do p.dead=nil coroutine.yield() end end}
   e.os.reboot=function() p.rebooted=true end
   e.http={get=function() local t=WEB if not t then return nil,"404" end return {readAll=function() return t end,close=function() end} end}
   e.peripheral.call=function(name) return "disk" end
@@ -166,6 +166,9 @@ start(s,SRC,nil,"fromdisk","/disk") assert(s.files["/nexusnet.cfg"]:find('"serve
 assert(a.files["/nexusnet.status"]:find("Conectado ao LAB %(ID 1%)")) assert(s.files["/nexusnet.status"]:find("PCs: pc2"))
 -- sem perguntas: outro PC so escolhe "pc" e acha o LAB
 local s=pc(1,s.files) s.drive=nil s.files["/startup-antigo.lua"]=nil boot(s)
+-- o boot nao volta, entao ele mesmo roda a pasta /startup, em ordem, antes do shell
+do local m=pc(9,{["/startup/zz.lua"]="x",["/startup/aa.lua"]="x"}) m.prog="server/nexusnet.lua" start(m,SRC,nil,"install","pc") run(5) eq(m.err,nil,"install com pasta startup") m.runs=nil m.noblock=true m.once=true m.dirs["/startup"]=true boot(m) run(3)
+eq(m.runs and m.runs[1],"/startup/aa.lua","pasta startup") eq(m.runs[2],"/startup/zz.lua","pasta startup em ordem") eq(m.runs[3],"shell","shell depois da pasta") m.co=nil end
 local d=pc(6) d.prog="server/nexusnet.lua" start(d,SRC,nil,"install","pc") run(5) eq(d.err,nil,"install pc") eq(d.rebooted,true,"pc reinicia") boot(d) run(8)
 eq(d.files[W.."funcionou.txt"],"funcionou","PC acha o LAB sozinho") assert(d.dirs["/shared"])
 -- so existe um LAB; a recusa nao mexe em nada

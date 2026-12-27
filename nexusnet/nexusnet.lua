@@ -5,7 +5,7 @@
 -- Aumente a cada publicacao: os computadores so trocam por um numero maior.
 -- As operacoes "list" e "program" nao podem mudar, senao versoes antigas
 -- (a 2 pega o codigo pelo modem) deixam de conseguir se atualizar.
-local VERSION = 3
+local VERSION = 4
 local URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/nexusnet/nexusnet.lua"
 local UPDATE_EVERY = 300            -- segundos entre buscas de versao nova
 local HOME = "/server/nexusnet.lua" -- onde o instalador coloca o programa
@@ -738,6 +738,14 @@ local function boot(self)
         end,
         function()
             if fs.exists(OLD_STARTUP) then shell.run(OLD_STARTUP) end
+            -- O CraftOS so abriria a pasta /startup depois deste programa, que nao termina
+            if fs.isDir("/startup") then
+                local files = fs.list("/startup")
+                table.sort(files)
+                for _, name in ipairs(files) do
+                    if not fs.isDir("/startup/" .. name) then shell.run("/startup/" .. name) end
+                end
+            end
             while true do
                 shell.run("shell")
                 sleep(0)
