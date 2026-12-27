@@ -70,6 +70,7 @@ R.inspect = R.inspect or function(v)
   if type(v) ~= "table" or v == NULL then return TOS(v) end
   if rawget(v, true) then return rawget(v, R.NAME) or "function" end
   if getmetatable(v).sym then return tostring(v) end
+  if getmetatable(v).big then return tostring(v) .. "n" end
   return getmetatable(v).arr and "array" or "object"
 end
 

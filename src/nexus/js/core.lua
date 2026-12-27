@@ -360,6 +360,7 @@ function R.setproto(o, p)
 end
 
 ---------------------------------------------------------------- conversoes
+local function isbig(v) local m = type(v) == "table" and getmetatable(v) return m and m.big end -- bigint.lua
 local function numstr(n, radix)
   if n ~= n then return "NaN" elseif n == INF then return "Infinity" elseif n == -INF then return "-Infinity" end
   if radix and radix ~= 10 then
@@ -397,7 +398,7 @@ R.numstr = numstr
 local function TOPRIM(v, hint)
   if type(v) ~= "table" or v == NULL then return v end
   local m = getmetatable(v)
-  if m.sym then return v end
+  if m.sym or m.big then return v end
   local x = v[R.symToPrimitive]
   if x then return call(x, v, hint or "default") end
   local a, b = "valueOf", "toString"
@@ -418,6 +419,7 @@ function TOS(v)
   elseif t == "boolean" then return v and "true" or "false" elseif v == NULL then return "null"
   elseif t ~= "table" then return "function" end
   if getmetatable(v).sym then typeError("Cannot convert a Symbol value to a string") end
+  if isbig(v) then return tostring(v) end
   return TOS(TOPRIM(v, "string"))
 end
 function TN(v)
@@ -434,15 +436,17 @@ function TN(v)
     return tonumber(s) or NAN
   elseif v == NULL then return 0 end
   if getmetatable(v).sym then typeError("Cannot convert a Symbol value to a number") end
+  if isbig(v) then return tonumber(tostring(v)) end
   return TN(TOPRIM(v, "number"))
 end
 R.TOS, R.TN = TOS, TN
-function R.T(v) return v and v ~= 0 and v ~= "" and v ~= NULL and v == v end
+function R.T(v) return v and v ~= 0 and v ~= "" and v ~= NULL and v == v and v ~= R.BIG0 end
 function R.TYPEOF(v)
   local t = type(v)
   if t == "nil" then return "undefined" elseif t ~= "table" then return t elseif v == NULL then return "object" end
   if rawget(v, true) then return "function" end
-  return getmetatable(v).sym and "symbol" or "object"
+  local m = getmetatable(v)
+  return m.sym and "symbol" or m.big and "bigint" or "object"
 end
 function R.toObject(v)
   if v == nil or v == NULL then typeError("Cannot convert undefined or null to object") end
@@ -727,27 +731,57 @@ function R.ADD(a, b)
   if type(a) == "number" and type(b) == "number" then return a + b end
   a, b = TOPRIM(a), TOPRIM(b)
   if type(a) == "string" or type(b) == "string" then return CAT(a, b) end
+  if isbig(a) or isbig(b) then return R.big("+", a, b) end
   return TN(a) + TN(b)
 end
-function R.SUB(a, b) if type(a) == "number" and type(b) == "number" then return a - b end return TN(a) - TN(b) end
-function R.MUL(a, b) if type(a) == "number" and type(b) == "number" then return a * b end return TN(a) * TN(b) end
-function R.DIV(a, b) if type(a) == "number" and type(b) == "number" then return a / b end return TN(a) / TN(b) end
+-- operandos primitivos; o terceiro valor diz se algum e BigInt
+local function operands(a, b)
+  a, b = TOPRIM(a, "number"), TOPRIM(b, "number")
+  if isbig(a) or isbig(b) then return a, b, true end
+  return TN(a), TN(b)
+end
+function R.SUB(a, b)
+  if type(a) == "number" and type(b) == "number" then return a - b end
+  local x, y, big = operands(a, b) if big then return R.big("-", x, y) end return x - y
+end
+function R.MUL(a, b)
+  if type(a) == "number" and type(b) == "number" then return a * b end
+  local x, y, big = operands(a, b) if big then return R.big("*", x, y) end return x * y
+end
+function R.DIV(a, b)
+  if type(a) == "number" and type(b) == "number" then return a / b end
+  local x, y, big = operands(a, b) if big then return R.big("/", x, y) end return x / y
+end
 function R.MOD(a, b)
-  if type(a) ~= "number" or type(b) ~= "number" then a, b = TN(a), TN(b) end
+  if type(a) ~= "number" or type(b) ~= "number" then
+    local big
+    a, b, big = operands(a, b)
+    if big then return R.big("%", a, b) end
+  end
   if b == INF or b == -INF then return (a == INF or a == -INF) and NAN or a end
   local r = fmod(a, b)
   if r == 0 and (a < 0 or 1 / a < 0) then return NZ end
   return r
 end
 function R.POW(a, b)
-  a, b = TN(a), TN(b)
+  local big
+  a, b, big = operands(a, b)
+  if big then return R.big("**", a, b) end
   if b ~= b or ((a == 1 or a == -1) and (b == INF or b == -INF)) then return NAN end
   return a ^ b
 end
-function R.NEG(a) a = TN(a) if a == 0 then return 1 / a > 0 and NZ or 0 end return -a end
+-- ToNumeric, para o ++ e o --
+function R.NUMERIC(v) v = TOPRIM(v, "number") if isbig(v) then return v end return TN(v) end
+function R.NEG(a)
+  a = R.NUMERIC(a)
+  if isbig(a) then return -a end
+  if a == 0 then return 1 / a > 0 and NZ or 0 end
+  return -a
+end
 local function less(a, b)
   a, b = TOPRIM(a, "number"), TOPRIM(b, "number")
   if type(a) == "string" and type(b) == "string" then return a < b end
+  if isbig(a) or isbig(b) then local c = R.bigcmp(a, b) if c == nil then return nil end return c < 0 end
   a, b = TN(a), TN(b)
   if a ~= a or b ~= b then return nil end
   return a < b
@@ -763,6 +797,12 @@ local function EQ(a, b)
   if b == nil or b == NULL then return false end
   local x, y = type(a), type(b)
   if x == y then return false end
+  if isbig(a) or isbig(b) then
+    if x == "boolean" or y == "boolean" or x == "table" and not isbig(a) or y == "table" and not isbig(b) then
+      return EQ(x == "boolean" and (a and 1 or 0) or TOPRIM(a), y == "boolean" and (b and 1 or 0) or TOPRIM(b))
+    end
+    return R.bigcmp(a, b) == 0
+  end
   if x == "boolean" then return EQ(a and 1 or 0, b) end
   if y == "boolean" then return EQ(a, b and 1 or 0) end
   if x == "number" and y == "string" then return a == TN(b) end
@@ -955,7 +995,7 @@ function R.FORIN(x)
 end
 
 ---------------------------------------------------------------- new e classes
-local function isobj(v) return type(v) == "table" and v ~= NULL and not getmetatable(v).sym end
+local function isobj(v) return type(v) == "table" and v ~= NULL and not getmetatable(v).sym and not isbig(v) end
 R.isobj = isobj
 -- constroi f com o new.target nt
 function R.construct(f, nt, ...)

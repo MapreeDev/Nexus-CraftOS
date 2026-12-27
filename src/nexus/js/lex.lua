@@ -133,9 +133,11 @@ function R.lex(src, tick)
         v = tonumber((s:gsub("_", "")))
       end
       i = i + #s
-      if byte(src, i) == 110 then fail("BigInt literals are not supported") end
-      if not v or find(src, "^[%a_$]", i) then fail("Invalid or unexpected token") end
-      add("num", v)
+      local big = byte(src, i) == 110 -- 123n vira BigInt("123"): o resto do motor nao muda
+      if big then i = i + 1 end
+      if not v or find(src, "^[%a_$]", i) or big and s:find("^%d*[%.eE]") then fail("Invalid or unexpected token") end
+      if big then add("name", "BigInt") add("p", "(") add("str", (s:gsub("_", ""))) add("p", ")")
+      else add("num", v) end
       rxok = false
     elseif c == 34 or c == 39 then
       local q, parts, j = sub(src, i, i), nil, i + 1

@@ -25,6 +25,32 @@ local INNER = {["inline-block"] = "block", ["inline-flex"] = "flex", ["inline-gr
   ["flow-root"] = "block", ["list-item"] = "block", ["-webkit-box"] = "block", ["-webkit-inline-box"] = "block", inline = "block"}
 local ATOM = {["inline-block"] = true, ["inline-flex"] = true, ["inline-grid"] = true, ["inline-table"] = true}
 local SIDE = {"top", "right", "bottom", "left"}
+-- line-height em px; numero solto (ou calc sem unidade) e um multiplo da letra
+local function lineHeight(v, fs)
+  if not v or v == "normal" then return nil end
+  local pc = v:match("^([%d%.]+)%%$")
+  local n = pc and pc / 100 or V.len(v, fs)
+  if type(n) ~= "number" then return nil end
+  return n < 5 and n * fs or n
+end
+-- cor do contorno de foco: outline, ou um box-shadow que so desenha em volta
+local function ring(d, ink)
+  local o = d["outline-style"]
+  if o and o ~= "none" then
+    local c = d["outline-color"] and V.color(d["outline-color"])
+    return type(c) == "table" and c or ink
+  end
+  for _, layer in ipairs(d["box-shadow"] and split(d["box-shadow"], ",") or {}) do
+    local c, len, inset = ink, {}, false
+    for _, t in ipairs(split(trim(layer), " ")) do
+      if t == "inset" then inset = true
+      elseif t:find("^[%-%.%d]") or t:find("^calc%(") then len[#len + 1] = num(V.len(t, d.fs), 0) or 0
+      else c = V.color(t) or c end
+    end
+    local x, y, blur, spread = len[1], len[2], len[3] or 0, len[4] or 0
+    if not inset and x == 0 and y == 0 and blur + spread > 0 and type(c) == "table" and c[4] > 0 then return c end
+  end
+end
 local function typed(d)
   local fs = d.fs
   local function L(p) local v = d[p] return v and V.len(v, fs) or nil end
@@ -34,7 +60,7 @@ local function typed(d)
   if sticky then pos = "relative" end
   local s = {disp = disp, pos = pos, fl = d.float, clear = d.clear, w = L("width"), h = L("height"), fs = fs,
     minw = L("min-width"), maxw = L("max-width"), minh = L("min-height"), maxh = L("max-height"),
-    border = d["box-sizing"] == "border-box", ws = d["white-space"] or "normal", ta = d["text-align"], tt = d["text-transform"],
+    lh = lineHeight(d["line-height"], fs), border = d["box-sizing"] == "border-box", ws = d["white-space"] or "normal", ta = d["text-align"], tt = d["text-transform"],
     lst = d["list-style-type"], top = L("top"), right = L("right"), bottom = L("bottom"), left = L("left"), z = tonumber(d["z-index"]),
     dir = d["flex-direction"] or "row", wrap = d["flex-wrap"], jc = d["justify-content"], ai = d["align-items"], as = d["align-self"],
     ji = d["justify-items"], js = d["justify-self"], grow = tonumber(d["flex-grow"]) or 0, shrink = tonumber(d["flex-shrink"]) or 1,
@@ -84,6 +110,7 @@ local function typed(d)
     end
   end
   s.color = V.color(d.color or "#000") or {0, 0, 0, 1}
+  s.ring, s.deco = ring(d, s.color), (d["text-decoration-line"] or ""):find("underline", 1, true) ~= nil
   local bg = d["background-color"] and V.color(d["background-color"])
   if bg == "current" then bg = s.color end
   if bg and bg[4] > 0 then s.bg = bg end
@@ -202,8 +229,9 @@ function M.build(root, bk, tk)
   -- texto do elemento sem o que esta em display:none (conta o escondido so visualmente)
   local function textOf(n, d, vars)
     siblings(n)
+    if n.shadow then siblings(n.shadow) end
     local t = {}
-    for _, k in ipairs(n.children) do
+    for _, k in ipairs(C.flat(n)) do
       if k.text then t[#t + 1] = k.text
       elseif k.tag and not k.ghost and k.tag ~= "svg" then
         local kd, kv = C.compute(bk, k, d, vars)
@@ -224,6 +252,16 @@ function M.build(root, bk, tk)
       end
     end
     return found
+  end
+  -- o contorno (outline, box-shadow) so e desenhado no elemento com foco
+  local function focused(n) return n.ust and (n.ust.focus or n.ust["focus-visible"] or n.ust["focus-within"]) end
+  -- o texto das caixas, para medir um inline
+  local function plain(kids, out)
+    local t = out or {}
+    for _, k in ipairs(kids) do
+      if k.text then t[#t + 1] = k.text elseif k.kids then plain(k.kids, t) end
+    end
+    return not out and table.concat(t)
   end
   local kidsOf
   -- ::before/::after viram uma caixa com o texto de "content"
@@ -251,9 +289,10 @@ function M.build(root, bk, tk)
     out[#out + 1] = b
   end
   function kidsOf(n, d, vars, s, link, out)
-    siblings(n)
+    siblings(n) -- os seletores olham os irmaos no DOM, nao os da tela
+    if n.shadow then siblings(n.shadow) end
     local item = 0
-    for _, c in ipairs(n.children) do
+    for _, c in ipairs(C.flat(n)) do
       ord = ord + 1
       if ord % 60 == 0 then tick() end
       if c.comment or c.ghost or c.text and s.fs == 0 then
@@ -261,7 +300,7 @@ function M.build(root, bk, tk)
         local t = c.text
         if s.tt == "uppercase" then t = up(t) elseif s.tt == "lowercase" then t = low(t)
         elseif s.tt == "capitalize" then t = t:gsub("%f[%w\192-\255][%w\192-\255]", up) end
-        out[#out + 1] = {text = t, s = s, link = link, ord = ord, by = n}
+        out[#out + 1] = {text = t, s = s, link = link, ord = ord, by = c.parent or n}
       elseif c.tag == "br" then out[#out + 1] = {br = true, s = s, ord = ord}
       else
         local cd, cv = C.compute(bk, c, d, vars)
@@ -354,6 +393,13 @@ function M.build(root, bk, tk)
               local t = at["aria-label"] or trim((textOf(c, cd, cv):gsub("%s+", " ")))
               if t == "" then t = at.title end
               if t then b.kids = {{text = t, s = b.s, ord = ord, link = b.link}} end
+            end
+            -- fundo por imagem em inline (icone ao lado do link): curto, vira caixa como um inline-block
+            if (cs.bgimg or cs.ring and focused(c)) and cs.out == "inline" and #plain(b.kids) <= 40 then
+              b.s = copy(cs) cs = b.s
+              b.deco = plain(b.kids):find("%S") ~= nil -- enfeite atras do texto, e nao icone
+              cs.out, cs.inner, cs.w, cs.h = "atom", "block", nil, not b.deco and CH or nil -- vazio: a altura da linha
+              cs.p1, cs.p3, cs.m1, cs.m3 = nil, nil, nil, nil
             end
             if cs.disp == "list-item" and cs.lst and cs.lst ~= "none" then
               item = item + 1
@@ -560,7 +606,8 @@ local function replSize(b, aw, ch)
     w = b.aw or (b.repl == "svg" and 24) or min(#(b.alt or "") * CW + 16, 160)
     h = b.ah
   end
-  if w and not h then h = ratio and w / ratio or b.ah or (b.repl == "svg" and w or 32)
+  -- foto que ainda nao chegou: icone e quadrado, o resto guarda o lugar de uma 3x2
+  if w and not h then h = ratio and w / ratio or b.ah or (b.repl == "svg" and w or b.repl == "img" and (w <= 64 and w or w * 2 / 3) or 32)
   elseif h and not w then w = ratio and h * ratio or b.aw or h end
   local mw = num(s.maxw, aw)
   if mw and w > mw then if not num(s.h, ch) then h = h * mw / w end w = mw end
@@ -763,7 +810,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
         end
         line[#line + 1] = {x = w, w = t.w, b = t.b, f = f, pad = t.pad, big = isBig and lv or false}
         w = w + tw
-        lh = max(lh, f and f.h or isBig and lv * CH or CH)
+        lh = max(lh, f and f.h or isBig and max(lv * CH, t.b.s.lh or 0) or CH) -- titulo: a altura de linha do site
         real = true
         i = i + 1
       end

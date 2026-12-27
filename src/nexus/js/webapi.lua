@@ -518,15 +518,18 @@ function fetch(input, init){
     if (signal && signal.aborted) return fail(signal.reason);
     headers = new g.Headers(headers);
     if (body instanceof FormData) { body = Array.from(body).map(function(p){ return encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1] instanceof Blob ? text(p[1].b) : p[1]) }).join("&"); headers.set("content-type", "application/x-www-form-urlencoded") }
-    else if (body !== undefined && body !== null) body = typeof body === "string" ? body : text(bytes(body));
+    else if (body !== undefined && body !== null) {
+      var kind = body instanceof g.URLSearchParams ? "application/x-www-form-urlencoded;charset=UTF-8" : body instanceof Blob && body.type;
+      if (kind && !headers.has("content-type")) headers.set("content-type", kind);
+      body = typeof body === "string" ? body : text(bytes(body)) }
     if (signal && signal.addEventListener) signal.addEventListener("abort", function(){ fail(signal.reason) });
-    http(u, opt.method || from.method || "GET", body, headers.map, function(status, text, type, final){
+    http(u, opt.method || from.method || "GET", body, headers.map, function(status, text, type, final, got){
       if (signal && signal.aborted) return fail(signal.reason);
       if (!status) return fail(new TypeError("Failed to fetch"));
-      var r = new Response(text, {status: status, headers: type ? {"content-type": type} : {}});
+      var r = new Response(text, {status: status, headers: got});
       var asked = resolve(u).split("#")[0];
       r.url = final || asked; r.redirected = !!final && final.split("#")[0] !== asked; r.type = "basic";
-      ok(r) }) }) }
+      ok(r) }, opt.credentials || from.credentials || "same-origin") }) }
 return {Blob: Blob, File: File, FileReader: FileReader, FormData: FormData, Response: Response, fetch: fetch}
 ]==])
 
@@ -543,18 +546,10 @@ g.__protos.Document.createEvent = function(kind){
   var f = g[k];
   if (!/Event$/.test(k) || !f) throw new g.DOMException("The provided event type is invalid", "NotSupportedError");
   return new f("") };
-// a arvore de sombra existe para o script, mas ainda nao aparece na tela
 g.__protos.Element.attachShadow = function(o){
-  if (this.shadowRoot) throw new g.DOMException("Shadow root cannot be created on a host which already hosts a shadow tree", "NotSupportedError");
-  var r = g.document.createDocumentFragment();
-  r.host = this; r.mode = o.mode;
-  if (o.mode === "open") this.shadowRoot = r;
+  var r = g.__shadow(this, o.mode);
+  if (!r) throw new g.DOMException("Shadow root cannot be created on a host which already hosts a shadow tree", "NotSupportedError");
   return r };
-// aproximado: devolve um Number, exato so ate 2^53 (nao ha literal 1n nem typeof "bigint")
-g.BigInt = function BigInt(v){
-  var n = typeof v === "string" && !/^\s*([-+]?\d+|0[xob][\da-f]+)?\s*$/i.test(v) ? NaN : Number(v);
-  if (n !== Math.floor(n) || Math.abs(n) === Infinity) throw new (typeof v === "string" ? SyntaxError : RangeError)("Cannot convert " + v + " to a BigInt");
-  return n };
 var X = g.XMLHttpRequest;
 ["UNSENT","OPENED","HEADERS_RECEIVED","LOADING","DONE"].forEach(function(k, i){ X[k] = X.prototype[k] = i });
 g.PerformanceObserver.supportedEntryTypes = [];

@@ -4,6 +4,7 @@ return [[
 html,body,address,article,aside,blockquote,center,details,dialog,dd,div,dl,dt,fieldset,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hgroup,hr,main,menu,nav,ol,p,pre,search,section,summary,ul,optgroup{display:block}
 head,script,style,template,noscript,datalist,param,area,title,dialog,source,track,rp,audio,object,embed{display:none}
 [hidden],input[type=hidden],[popover],dialog:not([open]){display:none}
+slot{display:contents}
 html{color:#000}
 body{margin:8px}
 p,blockquote,figure,dl,ul,ol,menu,pre{margin:16px 0}
@@ -14,7 +15,7 @@ ol{list-style-type:decimal}
 ul ul,ol ul,ul ol,ol ol{margin-top:0;margin-bottom:0}
 li{display:list-item}
 h1{font-size:2em;margin:16px 0}h2{font-size:1.5em;margin:16px 0}h3,h4,h5,h6{margin:16px 0}
-a[href]{color:#0000ee}
+a[href]{color:#0000ee;text-decoration:underline}
 pre,textarea{white-space:pre-wrap}
 nobr{white-space:nowrap}
 center{text-align:center}

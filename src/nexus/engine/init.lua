@@ -35,7 +35,7 @@ function M.parse(o)
   local p = {}
   p.root, p.sheets, p.title, p.classes, p.ids = D.parse(o.html, o.entities, o.tick, o.js)
   p.tags = {html = true, body = true}
-  local function walk(n) for _, c in ipairs(n.children) do if c.tag then p.tags[c.tag] = true if c.tag ~= "svg" then walk(c) end end end end
+  local function walk(n) for _, c in ipairs(n.children) do if c.tag then p.tags[c.tag] = true if c.tag ~= "svg" then walk(c) end if c.shadow then walk(c.shadow) end end end end
   walk(p.root)
   local want = {}
   for _, s in ipairs(p.sheets) do if s.href then want[#want + 1] = s.href end end
@@ -59,11 +59,37 @@ function M.rescan(p)
         for w in pairs(c.cls or {}) do classes[w] = true end
         if c.stale then D.redraw(c) end
         if c.tag ~= "svg" then walk(c) end
+        if c.shadow then walk(c.shadow) end
       end
     end
   end
   walk(p.root)
   p.classes, p.ids, p.tags = classes, ids, tags
+end
+-- as folhas de cada arvore de sombra, uma vez por texto diferente
+local function shadowSheets(bk, root)
+  local added = {}
+  local function sheet(n, out)
+    if n.text then out[#out + 1] = n.text end
+    if n.code then out[#out + 1] = n.code end
+    for _, c in ipairs(n.children or {}) do sheet(c, out) end
+  end
+  local function walk(n, out)
+    for _, c in ipairs(n.children) do
+      if c.tag == "style" and out then sheet(c, out)
+      elseif c.tag and c.tag ~= "svg" then
+        if c.shadow then
+          local css = {}
+          walk(c.shadow, css)
+          local sk = table.concat(css, "\n")
+          c.shadow.sk = sk
+          if not added[sk] then added[sk] = true C.add(bk, sk, false, sk) end
+        end
+        walk(c, out)
+      end
+    end
+  end
+  walk(root)
 end
 function M.render(p, o)
   local st = o.status or function() end
@@ -76,6 +102,8 @@ function M.render(p, o)
   local bk = C.book({classes = p.classes, ids = p.ids, tags = p.tags}, tick, p.hot)
   C.add(bk, UA, true)
   for _, s in ipairs(p.sheets) do if C.media(s.media) then C.add(bk, s.css) end end
+  bk.scoped = p.root.scoped
+  if bk.scoped then shadowSheets(bk, p.root) end
   st("montando caixas")
   if bk.dyn then
     if bk.dyn.checked or bk.dyn["placeholder-shown"] or bk.dyn.invalid then snapshot(p) end -- antes de montar
@@ -165,6 +193,7 @@ local function styles(pg, roots)
   bk.stack, bk.on, bk.anc = {}, {}, {{}, {}, {}}
   M.viewport(pg.w, pg.rows, pg.zoom)
   local function above(n)
+    if n.host then return above(n.host) end
     if n == top or not n.parent then return bk.base, {} end
     number(n.parent)
     return C.compute(bk, n, above(n.parent))
@@ -172,7 +201,10 @@ local function styles(pg, roots)
   local function walk(n, pd, pv)
     local d, v = C.compute(bk, n, pd, pv)
     out[n] = {d, bk.pe.before and C.compute(bk, n, d, v, "before") or false, bk.pe.after and C.compute(bk, n, d, v, "after") or false}
-    if d.display ~= "none" and n.tag ~= "svg" then for _, c in ipairs(number(n)) do walk(c, d, v) end end
+    if d.display ~= "none" and n.tag ~= "svg" then
+      for _, c in ipairs(number(n)) do walk(c, d, v) end
+      if n.shadow then for _, c in ipairs(number(n.shadow)) do walk(c, d, v) end end
+    end
   end
   local function covered(r)
     local n = r.parent
@@ -187,8 +219,9 @@ local function styles(pg, roots)
 end
 -- so mudam a tinta; o resto muda tamanho ou lugar
 local PAINT = {color = true, visibility = true, ["background-color"] = true, ["-webkit-text-fill-color"] = true,
-  ["border-top-color"] = true, ["border-right-color"] = true, ["border-bottom-color"] = true, ["border-left-color"] = true}
-local TINT = {"color", "bg", "grad", "bc1", "bc2", "bc3", "bc4", "hid"}
+  ["border-top-color"] = true, ["border-right-color"] = true, ["border-bottom-color"] = true, ["border-left-color"] = true,
+  ["text-decoration-line"] = true}
+local TINT = {"color", "bg", "grad", "bc1", "bc2", "bc3", "bc4", "hid", "deco"}
 local function compare(a, b)
   local tint, size = false, false
   if a == b then return tint, size end

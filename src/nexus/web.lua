@@ -232,6 +232,7 @@ local last, light = 0, 0
 local CANCEL = {}
 local scripting    -- corrotina dos scripts: so ela pode ceder no meio do JS
 local reply
+local INPUT = {char = true, key = true, key_up = true, paste = true, mouse_click = true, mouse_up = true, mouse_drag = true, mouse_scroll = true, monitor_touch = true}
 local function tick(k)
   if k then light = light + 1 if light < 60 then return end light = 0 end
   local now = os.epoch("utc")
@@ -239,10 +240,14 @@ local function tick(k)
     if running and running.gen ~= gen then error(CANCEL, 0) end
     os.queueEvent("web_tick")
     -- na corrotina dos scripts (ela tambem remonta a tela) filtrar o evento jogaria fora as respostas
+    -- na corrotina da entrada (o foco remonta a pagina), o que foi digitado volta para a fila
+    local typed = {}
     repeat
       local e = {os.pullEvent()}
-      if coroutine.running() == scripting then reply(e) end
+      if coroutine.running() == scripting then reply(e)
+      elseif coroutine.running() == nav.ui and INPUT[e[1]] then typed[#typed + 1] = e end
     until e[1] == "web_tick"
+    for _, e in ipairs(typed) do os.queueEvent(table.unpack(e)) end
     last = os.epoch("utc")
   end
 end
@@ -293,7 +298,8 @@ function wantImg(b, w, h, tw, th)
   local key = id .. "|" .. tw .. "x" .. th
   local p = pics[key]
   if not p then
-    p = {b = b, w = w, h = h, tw = tw, th = th, url = b.src and W.resolve(url, b.src)}
+    local src = b.src or b.svg and E.S.external(b.svg) -- <use> de outro arquivo tambem precisa baixar
+    p = {b = b, w = w, h = h, tw = tw, th = th, url = src and W.resolve(url, src)}
     pics[key] = p
     if p.url then
       -- Next.js entrega o tamanho que a gente pedir
@@ -356,6 +362,7 @@ local function imager()
         rest[#rest + 1] = p
       else
         local s = p.b.svg or bytes[p.url]
+        if p.url and p.b.svg then s = E.S.sprite(s, bytes[p.url]) end
         if s == "" and p.alt then p.url, p.alt = p.alt, nil rest[#rest + 1] = p
         elseif s ~= "" then
           local t0 = os.epoch("utc")
@@ -377,7 +384,7 @@ local function imager()
             local at = p.b.n.attrs
             if im.nw and not (p.b.aw or p.b.ah) and type(p.b.s.w) == "nil" and type(p.b.s.h) == "nil" and not at.width then
               at.width, at.height, relay = tostring(im.nw), tostring(im.nh), true
-            elseif im.nw and im.nh > 0 and not at.nxratio and not (p.b.aw and p.b.ah) and (at.width or ""):find("%", 1, true) then
+            elseif im.nw and im.nh > 0 and not at.nxratio and not ((p.b.aw or p.b.s.w) and (p.b.ah or p.b.s.h)) then -- falta um lado: o outro sai da foto
               at.nxratio, relay = im.nw / im.nh, true
             end
           end
@@ -669,11 +676,10 @@ local function request(u, method, body, headers, cb)
   local h = {}
   for k, x in pairs(HEAD) do h[k] = x end
   for k, x in pairs(headers or {}) do h[k] = x end
-  local post = method == "POST"
+  local sends = method == "POST" or method == "PUT" or method == "PATCH" or method == "DELETE"
   u = u:gsub("#.*", "")
-  if not u:match("^%a[%w+.-]*:") then u = W.resolve(s.url, u) or u end -- fetch("/api")
-  local ok = (method == "GET" or post) and u:match("^https?://")
-    and pcall(http.request, {url = u, headers = h, body = post and (body or "") or nil, method = method, binary = true, timeout = 8})
+  local ok = (sends or method == "GET" or method == "HEAD" or method == "OPTIONS") and u:match("^https?://")
+    and pcall(http.request, {url = u, headers = h, body = sends and (body or "") or nil, method = method, binary = true, timeout = 8})
   if not ok then s.tasks[#s.tasks + 1] = function() cb(0, "", "", u) end os.queueEvent("web_js") return end
   s.wait[u] = s.wait[u] or {}
   table.insert(s.wait[u], cb)
@@ -682,23 +688,23 @@ function reply(e)
   local s = js
   local list = s and s.wait[e[2]]
   if not list or (e[1] ~= "http_success" and e[1] ~= "http_failure") then return end
-  s.wait[e[2]] = nil
+  -- um pedido, uma resposta: dois POST para o mesmo endereco nao dividem a primeira
+  local first = table.remove(list, 1)
+  if not list[1] then s.wait[e[2]] = nil end
   local r = e[1] == "http_success" and e[3] or e[4]
-  local code, text, kind = 0, "", ""
+  local code, text, kind, got = 0, "", "", nil
   if r then
     pcall(function()
       code = r.getResponseCode()
       text = W.decode(r.readAll() or "")
-      local hs = r.getResponseHeaders()
-      kind = hs["Content-Type"] or hs["content-type"] or ""
+      got = r.getResponseHeaders()
+      kind = got["Content-Type"] or got["content-type"] or ""
       r.close()
     end)
   end
-  for _, cb in ipairs(list) do
-    local task = function() cb(code, text, kind, e[2]) end
-    s.answers[task] = e[2]
-    s.tasks[#s.tasks + 1] = task
-  end
+  local task = function() first(code, text, kind, e[2], got) end
+  s.answers[task] = e[2]
+  s.tasks[#s.tasks + 1] = task
 end
 -- tetos dos scripts de uma pagina, em bytes
 local SCRIPT_MAX, SCRIPTS_MAX = 400000, 1000000
@@ -760,10 +766,11 @@ local function boot(s)
       root = s.p.root, title = s.p.title, url = s.url, css = E.C, dom = E.D, entities = W.entities, sheets = s.p.sheets, storage = storage[origin], cookies = cookies[origin],
       parse = function(h) return E.fragment(h, W.entities) end,
       changed = function() s.moves = (s.moves or 0) + 1 if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
-      resolve = function(u)
+      resolve = function(u, from)
         local base, frag = u:match("^([^#]*)(#.*)$")
         local t
-        if base == "" then t = s.url:gsub("#.*", "") else t = W.resolve(s.url, base or u) end
+        from = from or s.url
+        if base == "" then t = from:gsub("#.*", "") else t = W.resolve(from, base or u) end
         return t and t:match("^https?://") and t .. (frag or "")
       end,
       navigate = function(u) if hashOnly(u) then return end s.tasks[#s.tasks + 1] = function() go(u) end os.queueEvent("web_js") end,
@@ -1335,6 +1342,7 @@ function nav.play(target)
   nav.watch(found.id and "v=" .. found.id or "u=" .. W.urlencode(found.url) .. "&r=" .. W.urlencode(found.ref), via)
 end
 local function ui()
+  nav.ui = coroutine.running()
   local timer, ctrl
   local ZKEY = {}
   for d, names in pairs{[1] = {"equals", "numPadAdd"}, [-1] = {"minus", "numPadSubtract"}, [0] = {"zero", "numPad0"}} do

@@ -151,6 +151,21 @@ function M.parse(html, ent, tick, js)
   local root = {tag = "#root", attrs = {}, children = {}}
   local cur, sheets, title = root, {}, nil
   local classes, ids, count = {}, {}, 0
+  -- <template shadowrootmode>: o conteudo vira a arvore de sombra do pai
+  local function shadow(host, body, mode)
+    local inner, _, _, cls, is = M.parse(body, ent, tick, true)
+    local s = {tag = "#fragment", attrs = {}, children = {}, host = host, mode = mode, declared = true}
+    local function take(n)
+      for _, c in ipairs(n.children) do
+        if c.tag == "html" or c.tag == "head" or c.tag == "body" then take(c)
+        else c.parent = s s.children[#s.children + 1] = c end
+      end
+    end
+    take(inner)
+    for k in pairs(cls) do classes[k] = true end
+    for k in pairs(is) do ids[k] = true end
+    host.shadow, root.scoped = s, true
+  end
   local function add(n)
     local last = js and n.text and cur.children[#cur.children]
     if last and last.text then last.text = last.text .. n.text return end
@@ -211,11 +226,17 @@ function M.parse(html, ent, tick, js)
           if name == "script" or name == "style" or name == "template" or name == "svg" or name == "title" or name == "textarea" or name == "iframe" or name == "math" or name == "noscript" and js then
             local z, z2
             if raw:sub(-1) ~= "/" then
-              local q = i
+              local q, depth = i, 0
               while true do
                 local c1, c2, nm = html:find("</([%a]+)[^>]*>", q)
                 if not c1 then z, z2 = #html + 1, #html break end
-                if nm:lower() == name then z, z2 = c1, c2 break end
+                if name == "template" then -- um template pode conter outros
+                  for _ in html:sub(q, c1 - 1):gmatch("<[tT][eE][mM][pP][lL][aA][tT][eE][%s/>]") do depth = depth + 1 end
+                end
+                if nm:lower() == name then
+                  if depth == 0 then z, z2 = c1, c2 break end
+                  depth = depth - 1
+                end
                 q = c2 + 1
               end
               local body = html:sub(i, z - 1)
@@ -229,9 +250,12 @@ function M.parse(html, ent, tick, js)
                 if not at.media or at.media ~= "print" then sheets[#sheets + 1] = {css = body, media = at.media} end
               elseif name == "title" and not title then title = ent(body):gsub("%s+", " ")
               elseif name == "textarea" then node.children[1] = {text = ent(body), parent = node}
-              elseif name == "script" and js then node.code = body end
+              elseif name == "script" and js then node.code = body
+              elseif name == "template" and at.shadowrootmode and cur.parent then shadow(cur, body, at.shadowrootmode)
+              elseif name == "template" and js then node.tpl = body end
             end
-            if name == "svg" or name == "textarea" or name == "script" and js then add(node)
+            if name == "template" and at.shadowrootmode then
+            elseif name == "svg" or name == "textarea" or name == "script" and js then add(node)
             elseif js or name == "iframe" then -- o iframe de um player ocupa lugar (media.lua)
               -- o React conta estes nos ao hidratar; o desenho os ignora
               node.ghost = true
