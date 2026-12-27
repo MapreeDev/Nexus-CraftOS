@@ -9,7 +9,7 @@ if not JS then
   print("ANCHOR OK") return
 end
 dofile("test/sim.lua")
-local function block(id, word) return ('<div style="height:600px">.</div><h2 %s>%s</h2>'):format(id, word) end
+local function block(id, word) return ('<div style="height:600px">.</div><h3 %s>%s</h3>'):format(id, word) end
 local page = "<title>t</title><p>INICIO</p><p><a href='#b'>irb</a></p><p><a href='#sec%C3%A3o'>ira</a></p><p><a href='/outra#c'>irc</a></p><p><a href='/doc#b'>mesma</a></p>"
   .. (JS == "com" and [[<p id=go>rolar</p><p id=push>empurrar</p><p><a id=dead href="/outra">morto</a></p><p><a id=live href="/outra">vivo</a></p><p id=log>log</p>
 <script>var L=[],log=function(x){L.push(x);document.getElementById('log').textContent='log '+L.join()}
@@ -19,7 +19,7 @@ document.getElementById('go').onclick=function(){document.querySelector('#c').sc
 document.getElementById('push').onclick=function(){history.replaceState({n:1},'');history.pushState({n:2},'','/doc?p=2');log('push'+location.search)}
 document.getElementById('dead').onclick=function(e){e.preventDefault()}
 document.getElementById('live').onclick=function(e){e.preventDefault();log('vivo')}</script>]] or "")
-  .. block("id=b", "ALVOB") .. block('id="se\195\167\195\163o" id=x', "nada") .. "<a name='sec\195\163o'></a><h2>ALVOA</h2>" .. block("id=c", "ALVOC") .. '<div style="height:900px">.</div>'
+  .. block("id=b", "ALVOB") .. block('id="se\195\167\195\163o" id=x', "nada") .. "<a name='sec\195\163o'></a><h3>ALVOA</h3>" .. block("id=c", "ALVOC") .. '<div style="height:900px">.</div>'
 local asked = {}
 http.get = function(o)
   asked[#asked + 1] = o.url

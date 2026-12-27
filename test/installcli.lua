@@ -295,4 +295,12 @@ for _, size in ipairs{{51, 19}, {39, 13}, {26, 20}} do
     end
   end
 end
+-- the installation may be on a disk: a "/nexus/..." path in the code would miss it
+for name in real("src/files.txt"):gmatch("[^\n]+") do
+  if name:find("%.lua$") then
+    for l in real("src/" .. name):gmatch("[^\n]+") do
+      assert(l:find("^%s*%-%-") or not l:find('"/nexus/', 1, true), "failed: fixed path in " .. name .. ": " .. l)
+    end
+  end
+end
 out("INSTALLCLI OK")

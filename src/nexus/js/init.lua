@@ -37,6 +37,15 @@ R.arrayMT = R.arrayMT or R.arrmt(R.ArrayProto)
 R.symIterator = R.symIterator or {}
 R.symAsyncIterator = R.symAsyncIterator or {}
 R.inspect = R.inspect or tostring
+-- Intl so e carregado quando a pagina pede (ou um toLocaleString)
+do
+  local loaded
+  function R.intl()
+    if not loaded then loaded = assert(loadfile(dir .. "/intl.lua", nil, env))()(R) end
+    return loaded
+  end
+  R.define(R.global, "Intl", {get = R.FN(function() return R.intl().Intl end, "Intl", 0), configurable = true})
+end
 if not getmetatable(R.FunctionProto) then setmetatable(R.FunctionProto, R.instmt(R.ObjectProto)) end
 R.fn = function(name, n, impl) return R.FN(impl, name, n) end
 function R.syntax(msg, line) R.throw("SyntaxError", msg .. (line and " (linha " .. line .. ")" or "")) end
@@ -60,6 +69,7 @@ function H.TK()
   last = clock()
   return 0
 end
+R.pulse = H.TK
 local jobs, runTimers = R.jobs, R.runTimers
 local function guarded(f)
   return function(...)
@@ -242,6 +252,8 @@ end
 -- ({n = 0, size = 0}, do hospedeiro). bind liga a unidade a este runtime
 R.cache = {n = 0, size = 0}
 local CACHE_MAX = 2000000
+-- fonte maior que stripFrom: o miolo de funcao com mais de stripBody tokens nao fica na memoria
+R.stripFrom, R.stripBody = 60000, 40
 local function bind(unit)
   local id = unit.id
   R.sources[id], R.chunkNames[id], R.jssrc[id] = unit.src, unit.name, unit.js
@@ -269,23 +281,25 @@ end
 local function compile(src, name, module)
   if src:sub(1, 3) == "\239\187\191" then src = src:sub(4) end
   if src:sub(1, 2) == "#!" then src = "//" .. src end
-  local key = (module and "m " or "s ") .. name .. "\n" .. src
-  local hit = R.cache[key]
+  -- duas chaves: juntar tudo numa so copiava o fonte inteiro
+  local key = (module and "m " or "s ") .. name
+  local hit = R.cache[key] and R.cache[key][src]
   if not hit then
     hit = {}
     -- as funcoes que faltam sao compiladas depois, talvez por outra pagina: o tick e o de quem pede
     local function tick() return R.cache.tick() end
     R.cache.tick = H.TK
-    local parser = R.parser(R.lex(src, tick), tick)
-    local ast = parser.program(module)
+    local parser = R.parser(R.lex(src, tick, #src > R.stripFrom), tick)
     parser.js = src
+    local ast = parser.program(module)
     hit.strict = ast.strict or false
     hit.unit = build(name, parser, module, function(g) return g.program(ast) end, src)
     if R.cache.size + #src > CACHE_MAX then
       for k in pairs(R.cache) do if k ~= "n" and k ~= "tick" then R.cache[k] = nil end end
       R.cache.size = 0
     end
-    R.cache[key], R.cache.size = hit, R.cache.size + #src
+    R.cache[key] = R.cache[key] or {}
+    R.cache[key][src], R.cache.size = hit, R.cache.size + #src
   end
   R.strictName[name] = hit.strict
   return bind(hit.unit)
@@ -364,15 +378,39 @@ function H.RX(source, flags)
   return R.regex(source, flags)
 end
 local modules = {}
+-- <script type="importmap">: nome solto ("react") -> endereco; lido no primeiro import que precisar
+local imports
+local function mapped(spec)
+  if spec:find("^[%.]?%.?/") or spec:find("^%a[%w+.-]*:") then return spec end
+  if not imports then
+    imports = {}
+    pcall(function()
+      local doc = GO.document
+      local node = R.call(R.G(doc, "querySelector"), doc, 'script[type="importmap"]')
+      local json = GO.JSON
+      imports = R.call(json.parse, json, R.G(node, "textContent")).imports
+    end)
+  end
+  local url = rawget(imports, spec)
+  if url then return url end
+  for key, base in pairs(imports) do
+    if type(key) == "string" and key:sub(-1) == "/" and spec:sub(1, #key) == key then return base .. spec:sub(#key + 1) end
+  end
+  return spec
+end
 function H.IMPORT(spec, from)
   if not R.loadModule then R.typeError("modulos indisponiveis") end
-  local src, name = R.loadModule(spec, from)
+  local src, name = R.loadModule(mapped(spec), from)
   if not src then R.typeError("Cannot find module '" .. spec .. "'") end
   name = name or spec
   local ns = modules[name]
   if not ns then
     ns = R.newobj(nil)
     modules[name] = ns
+    if name:find("%.json%f[%z?#]") then
+      ns.default = R.call(GO.JSON.parse, GO.JSON, src)
+      return ns
+    end
     local f = compile(src, name, true)
     if type(f) == "function" then f(nil, ns) else R.call(R.FN(f), nil, ns) end
   end

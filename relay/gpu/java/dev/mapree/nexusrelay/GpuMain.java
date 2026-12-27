@@ -1,0 +1,80 @@
+package dev.mapree.nexusrelay;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+
+/**
+ * nexus-gpu.jar (o wgpu-native e os cabecalhos vao dentro):
+ * <pre>
+ * java -jar nexus-gpu.jar serve [arquivo.properties]   o servidor da placa ({@link GpuServer})
+ * java -jar nexus-gpu.jar [MB]                         o processo de uma sessao, pelo cano
+ * </pre>
+ */
+public final class GpuMain {
+    public static void main(String[] args) throws Exception {
+        if (args.length > 0 && args[0].equals("serve")) {
+            var jar = Path.of(GpuMain.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            GpuServer.serve(args.length > 1 ? args[1] : null, jar.toString());
+            return;
+        }
+        var out = System.out;
+        System.setOut(System.err); // nada alem das respostas sai no cano
+        GpuBackend gpu;
+        try {
+            gpu = open((args.length > 0 ? Long.parseLong(args[0]) : 256) << 20);
+            System.err.println("[nexus-gpu] placa: " + gpu.name());
+        } catch (Exception | LinkageError e) {
+            System.err.println("[nexus-gpu] " + e);
+            gpu = broken(e.getMessage());
+        }
+        new GpuHost(gpu).pipe(System.in, new PrintStream(out, false));
+        System.exit(0); // o wgpu nao precisa ser desmontado
+    }
+
+    private static GpuBackend open(long memory) throws IOException {
+        var library = Files.createTempFile("nexus-wgpu", ".so");
+        library.toFile().deleteOnExit();
+        try (var in = resource("/native/libwgpu_native.so")) {
+            Files.copy(in, library, StandardCopyOption.REPLACE_EXISTING);
+        }
+        try {
+            return new WgpuDevice(library, new Abi(header("/include/webgpu.h"), header("/include/wgpu.h")), memory);
+        } finally {
+            Files.delete(library); // ja esta mapeada na memoria
+        }
+    }
+
+    /** sem placa: o motivo vai ate a pagina */
+    private static GpuBackend broken(String why) {
+        return new GpuBackend() {
+            @Override
+            public String name() {
+                throw new IllegalStateException(why);
+            }
+
+            @Override
+            public java.util.List<String> run(java.util.List<?> commands, java.util.Map<Integer, byte[]> reads) {
+                throw new IllegalStateException(why);
+            }
+
+            @Override
+            public Frame frame(int canvas) {
+                return null;
+            }
+        };
+    }
+
+    private static java.io.InputStream resource(String name) throws IOException {
+        var in = GpuMain.class.getResourceAsStream(name);
+        if (in == null) throw new IOException("falta " + name + " no jar");
+        return in;
+    }
+
+    private static String header(String name) throws IOException {
+        try (var in = resource(name)) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+}

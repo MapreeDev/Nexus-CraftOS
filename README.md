@@ -12,15 +12,16 @@ wget run https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/install.
 
 Depois digite `nexus`, ou `nexus neotrip.ai`. Quando sai versão nova, a página inicial mostra o botão "Atualizar"; rodar o instalador de novo também atualiza. Precisa de computador avançado para ter cores.
 
-A instalação grava o navegador (cerca de 330 KB; o disco padrão de um computador tem 1 MB). O que só alguns usam é baixado na primeira vez, com aviso na tela:
+A instalação grava o navegador (cerca de 350 KB; o disco padrão de um computador tem 1 MB). O que só alguns usam é baixado na primeira vez, com aviso na tela:
 
 | parte | quando baixa | tamanho gravado |
 |---|---|---|
-| JavaScript | primeira página com scripts | cerca de 330 KB |
+| JavaScript | primeira página com scripts | cerca de 360 KB |
 | Node | `node` ou `zap` | cerca de 90 KB, mais o JavaScript |
 | Zap | `zap` | cerca de 30 KB |
 | WebP | primeira imagem `.webp` | cerca de 35 KB |
 | player de vídeo | primeiro vídeo ou endereço do YouTube | cerca de 10 KB |
+| placa de vídeo (WebGPU) | página que usa `navigator.gpu` | cerca de 40 KB |
 | Doom | `doom` ou o botão | cerca de 15 KB |
 | explorador de arquivos | botão "Arquivos" | cerca de 8 KB |
 | verificação da rede do jogo | ao aprovar um site da rede | cerca de 3 KB |

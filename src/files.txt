@@ -17,6 +17,7 @@ nexus/engine/webpl.lua
 nexus/fetch.lua
 nexus/files.lua
 nexus/get.lua
+nexus/gpu.lua
 nexus/home.lua
 nexus/i18n.lua
 nexus/identity.lua
@@ -25,6 +26,7 @@ nexus/js/core.lua
 nexus/js/dom.lua
 nexus/js/gen.lua
 nexus/js/init.lua
+nexus/js/intl.lua
 nexus/js/lex.lua
 nexus/js/lib.lua
 nexus/js/lib2.lua
@@ -52,12 +54,14 @@ nexus/node/url.js
 nexus/node/util.js
 nexus/node/ws.js
 nexus/players.lua
+nexus/screen.lua
 nexus/sitedata.lua
 nexus/sound.lua
 nexus/tunnel.lua
 nexus/tv.lua
 nexus/version.lua
 nexus/web.lua
+nexus/webgpu.lua
 nexus/webnet.lua
 nexus/websocket.lua
 nexus/zap/client.html

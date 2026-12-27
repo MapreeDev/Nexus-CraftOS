@@ -18,7 +18,7 @@ h1{font-size:2em;margin:16px 0}h2{font-size:1.5em;margin:16px 0}h3,h4,h5,h6{marg
 a[href]{color:#0000ee;text-decoration:underline}
 pre,textarea{white-space:pre-wrap}
 nobr{white-space:nowrap}
-center{text-align:center}
+center{text-align:-webkit-center}
 hr{border-top:1px solid #808080;margin:8px 0}
 table{display:table;border-spacing:0;text-align:left}
 tr{display:table-row}td,th{display:table-cell;padding:1px}

@@ -3,9 +3,10 @@ return function(V, C)
 local M = {}
 local CW, CH = 8, 12 -- px de CSS por letra; mudam com o zoom
 -- titulo em blocos (2 ou 3 linhas): vale o tamanho na tela; texto comum nunca, nem com zoom
-local function level(fs)
-  local px = fs >= 20 and fs * V.zoom or 0
-  return px >= 40 and 3 or px >= 28 and 2
+-- from 24px up only a heading counts: 24px body text (TodoMVC items) stays plain
+local function level(s)
+  local px = s.fs >= 20 and s.fs * V.zoom or 0
+  return px >= 40 and 3 or (px >= 28 or s.title and px >= 24) and 2
 end
 local max, min, floor, ceil = math.max, math.min, math.floor, math.ceil
 local split, trim = V.split, V.trim
@@ -120,7 +121,7 @@ local function typed(d)
     local u = bi:match('url%(%s*"(.-)"%s*%)') or bi:match("url%(%s*'(.-)'%s*%)") or bi:match("url%(%s*(.-)%s*%)")
     if u and u ~= "" then
       -- caixa falsa que o carregador de imagens entende como uma foto
-      local im = {src = u, n = {attrs = {width = "1"}}, alt = "", s = {color = s.color, fit = "contain"}}
+      local im = {src = u, n = {attrs = {width = "1", nxratio = 1}}, alt = "", s = {color = s.color, fit = "contain"}}
       if u:sub(1, 5) == "data:" then im.src, im.svg = nil, V.dataSvg(u) end
       local size = split(trim(d["background-size"] or "auto"), " ")
       if size[1] == "cover" then im.s.fit = "cover"
@@ -210,11 +211,15 @@ local function anon(p, kids)
   return {s = s, kids = kids, link = p.link, ord = kids[1] and kids[1].ord or 0, anon = true}
 end
 local function copy(s) local t = {} for k, v in pairs(s) do t[k] = v end return t end
-function M.build(root, bk, tk)
+-- linhas e celulas de tabela
+local ROW = {["table-row"] = 1, ["table-cell"] = 2, ["table-row-group"] = 1, ["table-header-group"] = 1, ["table-footer-group"] = 1}
+-- inc: {map = no -> caixa ja montada (ou so o estilo), g = geracao de agora, all = geracao em que tudo
+-- mudou}. init.lua marca em cada elemento a geracao em que mudou; o registro vale se e mais novo
+function M.build(root, bk, tk, inc)
   tick = tk or tick
   local ord = 0
   local masks = 0 -- caixas mascaradas ja montadas: sem nenhuma nova, nem olha o link
-  local styles = {}
+  local styles = bk.typed
   -- um estilo tipado por estilo da cascata; quem for alterar faz copy() antes
   local function styleOf(d)
     local s = styles[d]
@@ -264,6 +269,16 @@ function M.build(root, bk, tk)
     return not out and table.concat(t)
   end
   local kidsOf
+  -- caixa aproveitada da montagem anterior: so os numeros de ordem podem mudar
+  local function keep(b)
+    ord = ord + 1
+    if b.ord == ord and b.span then ord = ord + b.span return end
+    b.ord = ord
+    if ord % 60 == 0 then tick() end
+    for _, k in ipairs(b.kids or {}) do keep(k) end
+    for _, k in ipairs(b.items or {}) do if k.anon then k.ord = k.kids[1].ord end end
+    b.span = ord - b.ord
+  end
   -- ::before/::after viram uma caixa com o texto de "content"
   local function pseudo(n, d, vars, which, link, out)
     local pd = C.compute(bk, n, d, vars, which)
@@ -280,18 +295,26 @@ function M.build(root, bk, tk)
     if a then txt = n.attrs[a] or "" end
     local cs = styleOf(pd)
     if cs.op == 0 or cs.gone then return end
-    -- enfeite absoluto sem texto costuma ser uma pelicula por cima do conteudo
-    if txt == "" and (cs.pos == "absolute" or cs.pos == "fixed") then return end
+    -- enfeite absoluto sem texto costuma ser uma pelicula por cima do conteudo; fino e colorido e um risco (aba ativa)
+    local rule = cs.bg and type(cs.h) == "number" and cs.h <= 3
+    if txt == "" and (cs.pos == "absolute" or cs.pos == "fixed") and not rule then return end
     ord = ord + 1
     if cs.masked then masks = masks + 1 end
     local b = {s = cs, ord = ord, link = link, kids = {}, pe = which}
     if txt ~= "" then b.kids[1] = {text = txt, s = cs, ord = ord, link = link} end
     out[#out + 1] = b
   end
-  function kidsOf(n, d, vars, s, link, out)
+  -- deep: geracao mais nova de uma mudanca que alcanca a subarvore toda
+  function kidsOf(n, d, vars, s, link, out, deep)
     siblings(n) -- os seletores olham os irmaos no DOM, nao os da tela
     if n.shadow then siblings(n.shadow) end
     local item = 0
+    -- o que mudou nos irmaos alcanca estes? shal: o proprio estilo; deep: a subarvore
+    local dep, shal = bk.dep, 0
+    if inc then
+      if dep.struct or dep.anySib then shal = n.kv or 0 end
+      if dep.structUp or dep.sibUp then deep = max(deep, n.kv or 0) end
+    end
     for _, c in ipairs(C.flat(n)) do
       ord = ord + 1
       if ord % 60 == 0 then tick() end
@@ -303,12 +326,37 @@ function M.build(root, bk, tk)
         out[#out + 1] = {text = t, s = s, link = link, ord = ord, by = c.parent or n}
       elseif c.tag == "br" then out[#out + 1] = {br = true, s = s, ord = ord}
       else
-        local cd, cv = C.compute(bk, c, d, vars)
+        local old, down, reuse, cd, cv = inc and inc.map[c], deep, false, nil, nil
+        if inc then
+          down = max(deep, c.av or 0)
+          if old then
+            local g = old.g
+            if max(down, shal, c.sh or 0, dep.struct and c.kv or 0, dep.hasSelf and c.tv or 0) <= g and old.pd == d then cd, cv = old.d, old.v end
+            reuse = old.kids and down <= g and (c.tv or 0) <= g
+          end
+          -- irmaos seguintes, mesmo que este nao tenha caixa (checkbox escondido e ~)
+          shal, deep = max(shal, c.sd or 0), max(deep, c.sdd or 0)
+        end
+        if not cd then cd, cv = C.compute(bk, c, d, vars) end
         local dp = cd.display
-        if dp == "contents" then kidsOf(c, cd, cv, styleOf(cd), link, out)
-        elseif dp ~= "none" then
+        -- a mesma caixa: nada mudou dentro dela, o estilo e o mesmo e o link de fora tambem
+        if reuse and old.d == cd and old.lk == link then
+          out[#out + 1], masks = old, masks + old.nmask
+          keep(old)
+          if old.s.disp == "list-item" and old.s.lst and old.s.lst ~= "none" then
+            item = item + 1
+            local mk = old.s.lst == "decimal" and (item .. ".") or (old.s.lst == "circle" and "o" or "\7")
+            if mk ~= old.mark then old.mark, old.cache = mk, nil end
+          end
+        elseif dp == "contents" then
+          if inc then inc.map[c] = {pd = d, d = cd, v = cv, g = inc.g} end
+          kidsOf(c, cd, cv, styleOf(cd), link, out, down)
+        elseif dp == "none" then
+          if inc then inc.map[c] = {pd = d, d = cd, v = cv, g = inc.g} end
+        else
           local cs = styleOf(cd)
           local at = c.attrs
+          if s.title or c.tag == "h1" or c.tag == "h2" or c.tag == "h3" then cs = copy(cs) cs.title = true end
           if REPL[c.tag] or c.tag == "input" or c.tag == "select" or c.tag == "textarea" then cs = copy(cs) end
           if at.bgcolor or at.width and (c.tag == "table" or c.tag == "td" or c.tag == "th") then
             cs = copy(cs)
@@ -317,7 +365,8 @@ function M.build(root, bk, tk)
           end
           if not (cs.op == 0 and c.tag ~= "input" or cs.gone) then
             local b = {n = c, s = cs, ord = ord, link = link, kids = {}}
-            local before = masks
+            local before, outer = masks, link
+            if cs.sc and inc then inc.sc = true end -- scale mexe nos fragmentos prontos
             if cs.masked then masks = masks + 1 end
             if c.tag == "a" and c.attrs.href then b.link = c.attrs.href end
             if c.tag == "label" then b.link = c end -- o toque no label vai para o campo
@@ -384,7 +433,7 @@ function M.build(root, bk, tk)
               b.kids[1] = {text = txt, s = ks, ord = ord, link = b.link}
             else
               if bk.pe.before then pseudo(c, cd, cv, "before", b.link, b.kids) end
-              kidsOf(c, cd, cv, cs, b.link, b.kids)
+              kidsOf(c, cd, cv, cs, b.link, b.kids, down)
               if bk.pe.after then pseudo(c, cd, cv, "after", b.link, b.kids) end
             end
             if cs.masked and #b.kids == 0 and at["aria-label"] then b.kids[1] = {text = at["aria-label"], s = cs, ord = ord, link = b.link} end
@@ -408,14 +457,22 @@ function M.build(root, bk, tk)
             end
             if cs.disp == "inline" and c.tag == "a" and at.name and #b.kids == 0 then b = nil end
             out[#out + 1] = b
+            if inc and b then
+              -- partes de tabela sao alteradas pela tabela que as monta, e o svg depende do pai
+              if ROW[cd.display] or c.tag == "svg" then inc.map[c] = {pd = d, d = cd, v = cv, g = inc.g}
+              else
+                b.pd, b.d, b.v, b.g, b.lk, b.nmask, b.span = d, cd, cv, inc.g, outer, masks - before, ord - b.ord
+                inc.map[c] = b
+              end
+            end
           end
         end
       end
     end
   end
   -- linhas e celulas fora de uma tabela (table{display:block}) ganham uma anonima
-  local ROW = {["table-row"] = 1, ["table-cell"] = 2, ["table-row-group"] = 1, ["table-header-group"] = 1, ["table-footer-group"] = 1}
   local function tables(b)
+    if b.tabled then return end
     local d, inner = b.s.disp, b.s.inner
     if inner ~= "table" and not ROW[d] then
       local out, run, found = {}, nil, false
@@ -442,21 +499,24 @@ function M.build(root, bk, tk)
       end
     end
     for _, k in ipairs(b.kids) do if k.kids then tables(k) end end
+    b.tabled = true
   end
   local base = bk.base or {fs = 16, color = "#000"} -- o mesmo nas remontagens: reaproveita a cascata
   bk.base = base
   local rs = typed({display = "block", fs = 16})
   local rb = {s = rs, kids = {}, ord = 0, root = true}
-  kidsOf(root, base, {}, rs, nil, rb.kids)
+  kidsOf(root, base, {}, rs, nil, rb.kids, inc and inc.all or 0)
   -- bloco dentro de inline vira bloco
+  -- caixas aproveitadas ja passaram por fix e tables (que juntas nao se repetem igual)
   local function fix(b)
-    if b.kids then
+    if b.kids and not b.fixed then
       for _, k in ipairs(b.kids) do fix(k) end
       if b.s.out == "inline" and not b.repl then
         for _, k in ipairs(b.kids) do
           if k.kids and k.s.out == "block" and not k.s.fl and k.s.pos ~= "absolute" and k.s.pos ~= "fixed" then b.s = copy(b.s) b.s.out = "block" b.s.inner = "block" break end
         end
       end
+      b.fixed = true
     end
   end
   fix(rb)
@@ -472,7 +532,7 @@ local function flatten(kids, out)
     if k.br then out[#out + 1] = {br = true}
     elseif k.text then
       local t, ws = V.show(k.text), s.ws
-      if level(s.fs) then t = t:gsub("\160", " ") end
+      if level(s) then t = t:gsub("\160", " ") end
       if ws == "pre" or ws == "pre-wrap" or ws == "pre-line" or ws == "break-spaces" then
         local first = true
         for ln in (t:gsub("\r", ""):gsub("\t", "    ") .. "\n"):gmatch("(.-)\n") do
@@ -492,7 +552,7 @@ local function flatten(kids, out)
           if (a or #t + 1) > p then out[#out + 1] = {sp = true, b = k, nw = nw} end
           if not a then break end
           local w = t:sub(a, b)
-          local big = level(s.fs)
+          local big = level(s)
           out[#out + 1] = {w = w, b = k, nw = nw, c = big and V.bigWidth(w, 2) or nil, c3 = big == 3 and V.bigWidth(w, 3) or nil}
           p = b + 1
           if p > #t then break end
@@ -505,7 +565,8 @@ local function flatten(kids, out)
       local l = (num(s.m4, 0) or 0) + (num(s.p4, 0) or 0)
       local r = (num(s.m2, 0) or 0) + (num(s.p2, 0) or 0)
       if s.pos == "relative" or s.bg then
-        for _, q in ipairs(k.kids) do if q.text then q.s = setmetatable({}, {__index = q.s}) q.s.tbg = s.bg or q.s.tbg end end
+        -- uma vez so: a caixa aproveitada passa por aqui de novo
+        for _, q in ipairs(k.kids) do if q.text and q.wr ~= k then q.s, q.wr = setmetatable({}, {__index = q.s}), k q.s.tbg = s.bg or q.s.tbg end end
       end
       if l >= 4 then out[#out + 1] = {pad = floor(l / CW + 0.5) * CW, b = k} end
       flatten(k.kids, out)
@@ -528,7 +589,7 @@ local function inlineMM(items)
   for _, t in ipairs(items) do
     if t.br then mx = max(mx, cur) mn = max(mn, word) cur, word, pend = 0, 0, 0
     elseif t.sp then
-      if cur > 0 then pend = level(t.b.s.fs) == 3 and 2 * CW or CW end
+      if cur > 0 then pend = level(t.b.s) == 3 and 2 * CW or CW end
       if not t.nw then mn = max(mn, word) word = 0 elseif word > 0 then word = word + CW end
     elseif t.w then
       local big = t.c3 or t.c
@@ -735,7 +796,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
   for l = 3, 2, -1 do
     local k, ok, total = l == 3 and "c3" or "c", true, 0
     for _, t in ipairs(its) do
-      if t.w and level(t.b.s.fs) then
+      if t.w and level(t.b.s) then
         local c = t[k]
         if not c or c * CW > cw then ok = false break end
         total = total + (c + l - 1) * CW
@@ -743,6 +804,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
     end
     if ok and total > 0 and total <= 3 * cw then lv, key = l, k break end
   end
+  local tail -- resto de uma palavra cortada, para a linha seguinte
   while i <= n do
     local x1, x2 = x0, x0 + cw
     if #fc > 0 then
@@ -754,9 +816,10 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
       end
     end
     local wmax = x2 - x1 + 0.5
-    local line, w, sp, lh, real, forced, below = {}, 0, nil, 0, false, false, {}
+    local line, w, sp, lh, real, forced, below, photos = {}, 0, nil, 0, false, false, {}, 0
     while i <= n do
-      local t = its[i]
+      local t = tail or its[i]
+      tail = nil
       if t.br then i = i + 1 forced = true lh = max(lh, CH) break
       elseif t.abs then fr.abs[#fr.abs + 1] = {b = t.abs, x = x1 + w, y = y} i = i + 1
       elseif t.fl then
@@ -790,18 +853,18 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           tw = f.w + ml + mr
           f = {f = f, ml = ml, mt = mt, h = f.h + mt + mb}
         end
-        local bsp = lv == 3 and sp and level(sp.b.s.fs)
+        local bsp = lv == 3 and sp and level(sp.b.s)
         local lead = sp and (bsp and 2 or 1) * CW or 0
         if real and w + lead + tw > wmax and not (t.w and t.nw and (sp == nil or sp.nw)) then
           if t.keep then i = i + 1 end
           break
         end
-        if sp then line[#line + 1] = {x = w, w = bsp and "  " or " ", b = sp.b, big = level(sp.b.s.fs) and lv} w = w + lead sp = nil end
+        if sp then line[#line + 1] = {x = w, w = bsp and "  " or " ", b = sp.b, big = level(sp.b.s) and lv} w = w + lead sp = nil end
         if t.w and tw > wmax and not t.nw and not real then
           -- palavra maior que a linha: corta
           local c = max(1, floor((wmax - w) / CW))
           line[#line + 1] = {x = w, w = t.w:sub(1, c), b = t.b}
-          its[i] = {w = t.w:sub(c + 1), b = t.b}
+          tail = {w = t.w:sub(c + 1), b = t.b} -- a lista e da caixa e vale para outra largura
           t.cut = true
           w = w + c * CW
           lh = max(lh, CH)
@@ -810,12 +873,15 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
         end
         line[#line + 1] = {x = w, w = t.w, b = t.b, f = f, pad = t.pad, big = isBig and lv or false}
         w = w + tw
+        photos = photos and (t.atom and t.atom.repl == "img" and photos + 1 or not t.atom and not t.w and photos)
         lh = max(lh, f and f.h or isBig and max(lv * CH, t.b.s.lh or 0) or CH) -- titulo: a altura de linha do site
         real = true
         i = i + 1
       end
     end
     if real or forced then
+      -- fileira so de fotos (selos do README): fecha em letras inteiras, senao as fileiras saem desiguais
+      if photos and photos > 1 and lh > 1.5 * CH and lh <= 4 * CH then lh = floor(lh / CH + 0.5) * CH end
       count = count + 1
       if not (s.clamp and count > s.clamp) then
         local off = 0
@@ -1129,13 +1195,13 @@ function tracks(t, cw, gap, names)
       local fr = z:match("^([%d%.]+)fr$")
       if fr then return {fr = tonumber(fr), mn = num(V.len(trim(a)), cw)} end
       local m, w = num(V.len(trim(a)), cw), num(V.len(trim(z)), cw)
-      return {mn = m or 0, w = w and max(w, m or 0), auto = not w}
+      return {mn = m or 0, w = w and max(w, m or 0), auto = not w, cap = w ~= nil}
     end
     local fr = x:match("^([%d%.]+)fr$")
     if fr then return {fr = tonumber(fr), content = true} end
     local w = num(V.len(x), cw)
     if w then return {w = w} end
-    return {auto = true, fit = x ~= "auto"}
+    return {auto = true, fit = x ~= "auto", small = x == "min-content"}
   end
   for _, x in ipairs(split(t, " ")) do
     x = trim(x)
@@ -1266,22 +1332,23 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
         if c.c == i and c.cs == 1 then
           local a, z = minmax(c.k)
           local m = (num(c.k.s.m2, 0) or 0) + (num(c.k.s.m4, 0) or 0)
-          if c.k.s.clip then a = 0 end
+          if c.k.s.clip or c.k.s.minw == 0 then a = 0 end
           mn, mx = max(mn, a + m), max(mx, z + m)
         end
       end
       t.lo, t.hi = max(mn, t.mn or 0), max(mx, t.mn or 0)
     end
     if t.fr then frs = frs + t.fr t.lo = max(t.lo or 0, t.mn or 0)
-    elseif t.auto then autoN = autoN + 1 t.size = t.hi end
+    elseif t.auto then autoN = autoN + (t.fit and 0 or 1) t.size = t.small and t.lo or t.hi end
+    if t.cap then t.lo, t.hi = t.mn, t.size end
     left = left - t.size
   end
-  if autoN > 0 and left < 0 then
+  if left < 0 then
     -- encolhe as automaticas ate o minimo
     local room = 0
-    for i = 1, n do if tr[i].auto and not tr[i].fr then room = room + tr[i].hi - tr[i].lo end end
+    for i = 1, n do if (tr[i].auto or tr[i].cap) and not tr[i].fr and not tr[i].small then room = room + tr[i].hi - tr[i].lo end end
     local k = room > 0 and min(1, -left / room) or 0
-    for i = 1, n do local t = tr[i] if t.auto and not t.fr then local d = (t.hi - t.lo) * k t.size = t.size - d left = left + d end end
+    for i = 1, n do local t = tr[i] if (t.auto or t.cap) and not t.fr and not t.small then local d = (t.hi - t.lo) * k t.size = t.size - d left = left + d end end
   end
   if frs > 0 then
     local space, f2 = max(0, left), frs
@@ -1295,7 +1362,7 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
     end
     for i = 1, n do local t = tr[i] if t.fr and not t.fx then t.size = space * t.fr / max(f2, 1) end end
   elseif autoN > 0 and left > 0 and (not s.jc or s.jc == "normal" or s.jc == "stretch") then
-    for i = 1, n do if tr[i].auto then tr[i].size = tr[i].size + left / autoN end end
+    for i = 1, n do local t = tr[i] if t.auto and not t.fit then t.size = t.size + left / autoN end end
     left = 0
   end
   local st, bt = 0, 0
@@ -1398,8 +1465,8 @@ function gridMM(b)
   local a, z, frMin, frMax, frs = 0, 0, 0, 0, 0
   for i = 1, n do
     local t = tr[i] or {}
-    if t.w then a, z = a + t.w, z + t.w
-    elseif t.fr then frs, frMin, frMax = frs + 1, max(frMin, mn[i] or 0, t.mn or 0), max(frMax, mx[i] or 0, t.mn or 0)
+    if t.w then a, z = a + (t.cap and t.mn or t.w), z + t.w
+    elseif t.fr then frs, frMin, frMax = frs + 1, max(frMin, not t.content and tr[i] and 0 or mn[i] or 0, t.mn or 0), max(frMax, mx[i] or 0, t.mn or 0)
     else a, z = a + max(mn[i] or 0, t.mn or 0), z + max(mx[i] or 0, t.mn or 0) end
   end
   local g = (n - 1) * (num(s.gc, 0) or 0)
@@ -1544,7 +1611,7 @@ local function tableFlow(fr, b, x0, y0, cw)
   end
   for i, row in ipairs(r) do
     local h = max(rh[i], num(row.b.s.h) or 0)
-    local n = h > 0 and max(1, floor(h / CH + 0.3)) or 0
+    local n = h > 0 and max(1, floor(h / CH + 0.2)) or 0
     local text = 0
     for _, c in ipairs(row.cells) do if c.rs == 1 then text = max(text, lines(c.f, 0)) end end
     -- linha sem texto nem imagem fica do tamanho pedido
@@ -1642,9 +1709,14 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   local own = not fc
   local key
   if own or #fc == 0 then
-    key = floor(aw * 8) .. "|" .. (fw and floor(fw * 8) or "") .. "|" .. (fh and floor(fh * 8) or "") .. "|" .. (ch and floor(ch) or "")
+    key = (own and "o" or "") .. floor(aw * 8) .. "|" .. (fw and floor(fw * 8) or "") .. "|" .. (fh and floor(fh * 8) or "") .. "|" .. (ch and floor(ch) or "")
     local c = b.cache and b.cache[key]
     if c and (own or not c.floats) then return c end
+    -- a caixa aproveitada em larguras que mudam sempre nao pode juntar fragmentos sem fim
+    if b.cache then
+      b.ncache = (b.ncache or 0) + 1
+      if b.ncache > 12 then b.cache, b.ncache = nil, 0 end
+    end
   end
   local s = b.s
   local pt, pr, pb, pl = edges(s, aw)

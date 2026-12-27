@@ -8,7 +8,8 @@ M.PARTS = {
   node = {name = "o Node", has = "^nexus/node/", "^nexus/node/", "^nexus/js/", "^nexus/tunnel%.lua$", "^nexus/auth%.lua$"},
   -- the engine comes with Node too; dom.lua is what only a page with scripts needs
   js = {name = "o JavaScript", has = "^nexus/js/dom%.lua$", "^nexus/js/"},
-  doom = {name = "o Doom", has = "^nexus/doom%.lua$", "^nexus/doom%.lua$", "^nexus/tunnel%.lua$"},
+  doom = {name = "o Doom", has = "^nexus/doom%.lua$", "^nexus/doom%.lua$", "^nexus/tunnel%.lua$", "^nexus/screen%.lua$"},
+  gpu = {name = "a placa de v\237deo", has = "^nexus/gpu%.lua$", "^nexus/gpu%.lua$", "^nexus/webgpu%.lua$", "^nexus/screen%.lua$", "^nexus/tunnel%.lua$"},
   webp = {name = "o leitor de WebP", has = "^nexus/engine/webp", "^nexus/engine/webp"},
   auth = {name = "a verifica\231\227o da rede do jogo", has = "^nexus/auth%.lua$", "^nexus/auth%.lua$"},
   video = {name = "o player de v\237deo", has = "^nexus/tv%.lua$", "^nexus/tv%.lua$"},

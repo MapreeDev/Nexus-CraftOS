@@ -707,7 +707,14 @@ o.resolve = function(u)
   return plain(u, b and plain(b) or nil)
 end
 
+-- canvas.width/height, which libraries read before they ever ask for a context
+local CANVAS = {width = 300, height = 150}
 local function setter(n, k, v)
+  if n.tag == "canvas" and CANVAS[k] then
+    local size = tostring(math.max(0, math.floor(tonumber(str(v)) or 0)))
+    if n.attrs[k] ~= size then setAttr(n, k, size) end
+    return true
+  end
   if n.text or n.comment then
     if k == "textContent" or k == "data" or k == "nodeValue" then
       if n.comment then n.comment = str(v) else n.text = str(v) end
@@ -751,6 +758,7 @@ function wrap(n)
     if type(k) ~= "string" then return end
     local e = D.ext and D.ext[k] if e then local v = e(n, doc) if v ~= nil then return v end end -- webapi.lua
     if M[k] then return M[k] end
+    if n.tag == "canvas" and CANVAS[k] then return tonumber((n.attrs[k] or ""):match("^%d+")) or CANVAS[k] end
     if doc and DOC_GET[k] then return DOC_GET[k]() end
     if NODE_GET[k] then return NODE_GET[k](n) end
     if n.text or n.comment then return end
@@ -1210,57 +1218,6 @@ g.DOMParser = function(){ this.parseFromString = function(s){
     createElement: function(t){ return doc.createElement(t) }} } };
 g.CSS = {supports: function(a, b){ return b !== undefined || /:/.test(a) }, escape: function(s){ return String(s).replace(/[^\w-]/g, "\\$&") }};
 
-// Intl minimo: pt-BR e en-US
-var MONTHS = {pt: ["janeiro","fevereiro","mar\xe7o","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"],
-  en: ["January","February","March","April","May","June","July","August","September","October","November","December"]};
-var DAYS = {pt: ["domingo","segunda-feira","ter\xe7a-feira","quarta-feira","quinta-feira","sexta-feira","s\xe1bado"],
-  en: ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]};
-function lang(l){ return String(Array.isArray(l) ? l[0] : l || "pt").startsWith("en") ? "en" : "pt" }
-function pad(n){ return (n < 10 ? "0" : "") + n }
-function NumberFormat(locale, o){
-  if (!(this instanceof NumberFormat)) return new NumberFormat(locale, o);
-  o = o || {}; var en = lang(locale) === "en", money = o.style === "currency", percent = o.style === "percent";
-  var min = o.minimumFractionDigits !== undefined ? o.minimumFractionDigits : money ? 2 : 0;
-  var max = Math.max(min, o.maximumFractionDigits !== undefined ? o.maximumFractionDigits : money ? 2 : percent ? 0 : 3);
-  this.format = function(n){
-    n = Number(n); if (percent) n *= 100;
-    var p = Math.abs(n).toFixed(max).split("."), f = p[1] || "";
-    while (f.length > min && f.endsWith("0")) f = f.slice(0, -1);
-    var i = o.useGrouping === false ? p[0] : p[0].replace(/\B(?=(\d{3})+$)/g, en ? "," : ".");
-    var s = i + (f ? (en ? "." : ",") + f : "");
-    if (money) { var sym = {BRL: "R$", USD: en ? "$" : "US$", EUR: "\x80", GBP: "\xa3"}[o.currency] || o.currency; s = sym + (en ? "" : "\xa0") + s }
-    return (n < 0 && /[1-9]/.test(s) ? "-" : "") + s + (percent ? "%" : "") };
-  this.resolvedOptions = function(){ return {locale: en ? "en-US" : "pt-BR"} };
-}
-function DateTimeFormat(locale, o){
-  if (!(this instanceof DateTimeFormat)) return new DateTimeFormat(locale, o);
-  o = o || {}; var l = lang(locale), en = l === "en";
-  var st = o.dateStyle, time = o.hour || o.minute || o.timeStyle;
-  var day = o.day, month = o.month || (st === "long" || st === "full" ? "long" : st === "medium" ? "short" : undefined), year = o.year, week = o.weekday || (st === "full" ? "long" : undefined);
-  if (st) { day = "numeric"; year = "numeric"; month = month || "2-digit" }
-  if (!day && !month && !year && !week && !time) { day = month = year = "numeric" }
-  this.format = function(d){
-    d = d === undefined ? new Date() : new Date(d);
-    var utc = o.timeZone === "UTC", get = function(k){ return d[(utc ? "getUTC" : "get") + k]() };
-    var out = [];
-    if (day || month || year) {
-      var m = get("Month"), dd = get("Date"), y = get("FullYear");
-      if (month === "long" || month === "short") {
-        var name = MONTHS[l][m]; if (month === "short") name = name.slice(0, 3) + (en ? "" : ".");
-        out.push(en ? name + (day ? " " + dd : "") + (year ? (day ? ", " : " ") + y : "") : (day ? dd + " de " : "") + name + (year ? " de " + y : ""));
-      } else {
-        var dm = [day && pad(dd), month && pad(m + 1)]; if (en) dm.reverse();
-        out.push(dm.concat(year ? [y] : []).filter(Boolean).join("/")) }
-    }
-    if (week) { var w = DAYS[l][get("Day")]; out.unshift(week === "long" ? w : w.slice(0, 3)) }
-    var s = out.join(", ");
-    if (time) { var h = get("Hours"), mi = pad(get("Minutes")), sec = o.second ? ":" + pad(get("Seconds")) : "";
-      var t = en ? ((h + 11) % 12 + 1) + ":" + mi + sec + (h < 12 ? " AM" : " PM") : pad(h) + ":" + mi + sec;
-      s = s ? s + (en ? ", " : " ") + t : t }
-    return s };
-  this.resolvedOptions = function(){ return {locale: en ? "en-US" : "pt-BR", timeZone: o.timeZone || "America/Sao_Paulo"} };
-}
-g.Intl = {NumberFormat: NumberFormat, DateTimeFormat: DateTimeFormat};
 } }).run(window);
 ]==]
 for i, src in ipairs{PRELUDE, WEBAPI} do

@@ -39,6 +39,7 @@ for _, n in ipairs{"iterator", "asyncIterator", "hasInstance", "toPrimitive", "t
   wk[n] = newsym("Symbol." .. n)
 end
 local symIterator, symTag = wk.iterator, wk.toStringTag
+R.symSpecies = wk.species
 R.symIterator, R.symAsyncIterator, R.symHasInstance, R.symToPrimitive, R.symToStringTag = symIterator, wk.asyncIterator, wk.hasInstance, wk.toPrimitive, symTag
 
 local global = R.global or newobj(ObjectProto)
@@ -262,6 +263,20 @@ def(ObjectCtor, "fromEntries", 1, function(_, it)
   end
   return o
 end)
+local function groupBy(src, f, put)
+  local i = 0
+  for _, v in R.ITER(src) do put(call(f, nil, v, i), v) i = i + 1 end
+end
+def(ObjectCtor, "groupBy", 2, function(_, src, f)
+  local o = newobj(nil)
+  groupBy(src, f, function(k, v)
+    k = R.propkey(k)
+    local list = rawget(o, k)
+    if not list then list = newArray({}, 0) R.DEFF(o, k, list) end
+    R.S(list, list.length, v)
+  end)
+  return o
+end)
 def(ObjectCtor, "getOwnPropertyNames", 1, function(_, o)
   local k = ownKeys(toObject(o), true)
   return R.newarr(k, #k)
@@ -433,14 +448,17 @@ R.ArrayProto = ArrayProto
 R.arrayMT = R.arrmt(ArrayProto)
 
 -- this generico: devolve objeto, tamanho, e se e array
+-- um laco nativo nao cede o tempo: acima disso o computador morreria nos 7 s
+local function bounded(n) if n > 2000000 then throw("RangeError", "Invalid array length") end return n end
 local function arr(this)
   if type(this) ~= "table" or this == NULL then this = toObject(this) end
   local m = getmetatable(this)
-  if m.arr and not m.proxy then return this, rawget(this, "length"), true end
+  if m.arr and not m.proxy then return this, bounded(rawget(this, "length")), true end
   local n = toInt(G(this, "length"), 0)
   if n < 0 then n = 0 end
-  return this, n, false
+  return this, bounded(n), false
 end
+
 -- proxy de array tem m.arr: R.setlen nao serve para ele
 local function setLength(o, n) if getmetatable(o).proxy then o.length = n else S(o, "length", n) end end
 local function get(o, i, a) if a then return o[i] end return G(o, i) end
@@ -579,7 +597,7 @@ def(ArrayProto, "concat", 1, function(this, ...)
   local function add(v)
     if type(v) == "table" and v ~= NULL and getmetatable(v).arr then
       if rawget(v, HOLEY) then r[HOLEY] = true end
-      for i = 0, rawget(v, "length") - 1 do r[n + i] = v[i] end
+      for i = 0, bounded(rawget(v, "length")) - 1 do r[n + i] = v[i] end
       n = n + rawget(v, "length")
     else r[n] = v n = n + 1 end
   end
@@ -616,12 +634,12 @@ def(ArrayProto, "toString", 0, function(this)
   if isfn(j) then return j[true](o) end
   return call(ObjectProto.toString, o)
 end)
-def(ArrayProto, "toLocaleString", 0, function(this)
+def(ArrayProto, "toLocaleString", 0, function(this, l, o)
   local o, n, a = arr(this)
   local t = {}
   for i = 0, n - 1 do
     local v = get(o, i, a)
-    t[i + 1] = (v == nil or v == NULL) and "" or TOS(call(G(v, "toLocaleString"), v))
+    t[i + 1] = (v == nil or v == NULL) and "" or TOS(call(G(v, "toLocaleString"), v, l, o))
   end
   return concat(t, ",")
 end)
@@ -789,6 +807,7 @@ end)
 local function msort(t, n, before)
   local src, dst = t, {}
   for lo = 1, n, 8 do
+    if lo % 2048 == 1 then R.pulse() end
     local hi = lo + 7 < n and lo + 7 or n
     for i = lo + 1, hi do
       local v, j = t[i], i - 1
@@ -799,6 +818,7 @@ local function msort(t, n, before)
   local w = 8
   while w < n do
     for lo = 1, n, 2 * w do
+      if (lo - 1) % 2048 == 0 then R.pulse() end
       local mid, hi = lo + w, lo + 2 * w - 1
       if hi > n then hi = n end
       local i, j = lo, mid
@@ -1073,12 +1093,12 @@ smethod("repeat", 1, function(s, n)
   if s == "" or n == 0 then return "" end
   return rep(s, n)
 end)
-smethod("localeCompare", 1, function(a, b)
+smethod("localeCompare", 1, function(a, b, l, o)
   b = TOS(b)
   if a == b then return 0 end
-  local x, y = lower(a), lower(b)
-  if x ~= y then return x < y and -1 or 1 end
-  return a > b and -1 or 1
+  -- so minusculas sem acento: a ordem dos bytes e a mesma
+  if not l and not o and a:find("^[a-z]*$") and b:find("^[a-z]*$") then return a < b and -1 or 1 end
+  return R.intl().compare(a, b, l, o)
 end)
 smethod("normalize", 0, function(s) return s end)
 smethod("isWellFormed", 0, function() return true end)
@@ -1246,13 +1266,8 @@ def(NumberProto, "toPrecision", 1, function(this, p)
   if e < -6 or e >= p then return expo(s) end
   return format("%." .. (p - 1 - e) .. "f", n)
 end)
-def(NumberProto, "toLocaleString", 0, function(this)
-  local n = thisNum(this)
-  if n ~= n then return "NaN" elseif not finite(n) then return n > 0 and "Infinity" or "-Infinity" end
-  local s = format("%.3f", abs(n)):gsub("%.?0+$", "")
-  local i, f = s:match("^(%d+)(.*)$")
-  i = i:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
-  return (n < 0 and s ~= "0" and "-" or "") .. i .. f
+def(NumberProto, "toLocaleString", 0, function(this, l, o)
+  return R.intl().number(thisNum(this), l, o)
 end)
 
 local function parseIntJS(_, s, radix)
@@ -1826,7 +1841,7 @@ local function collection(name, isMap, weak)
   return proto, ctor
 end
 local function mapLike(name, isMap)
-  local proto = collection(name, isMap, false)
+  local proto, ctor = collection(name, isMap, false)
   if isMap then
     def(proto, "set", 2, function(this, k, v) mset(this, store(this, name), k, v) return this end)
     def(proto, "get", 1, function(this, k)
@@ -1866,9 +1881,50 @@ local function mapLike(name, isMap)
   local values = def(proto, "values", 0, iter(2))
   if isMap then def(proto, "keys", 0, iter(1)) hidden(proto, symIterator, entries)
   else hidden(proto, "keys", values) hidden(proto, symIterator, values) end
+  return proto, ctor
 end
-mapLike("Map", true)
-mapLike("Set", false)
+local MapProto, MapCtor = mapLike("Map", true)
+def(MapCtor, "groupBy", 2, function(_, src, f)
+  local m = R.construct(MapCtor, MapCtor)
+  groupBy(src, f, function(k, v)
+    local list = call(MapProto.get, m, k)
+    if not list then list = newArray({}, 0) call(MapProto.set, m, k, list) end
+    R.S(list, list.length, v)
+  end)
+  return m
+end)
+-- set algebra: the argument only needs has() and keys()
+do
+  local SetProto, SetCtor = mapLike("Set", false)
+  local function copy(set) return R.construct(SetCtor, SetCtor, set) end
+  local function has(set, v) return R.T(call(G(set, "has"), set, v)) end
+  local function all(set, other, want)
+    for _, v in R.ITER(set) do if has(other, v) ~= want then return false end end
+    return true
+  end
+  local function keys(other) return R.ITER(call(G(other, "keys"), other)) end
+  local function method(name, f)
+    def(SetProto, name, 1, function(this, o) checkfn(G(o, "has")) checkfn(G(o, "keys")) return f(this, o) end)
+  end
+  method("union", function(this, o) local r = copy(this) for _, v in keys(o) do call(SetProto.add, r, v) end return r end)
+  local function keep(want)
+    return function(this, o)
+      local r = copy()
+      for _, v in R.ITER(this) do if has(o, v) == want then call(SetProto.add, r, v) end end
+      return r
+    end
+  end
+  method("intersection", keep(true))
+  method("difference", keep(false))
+  method("symmetricDifference", function(this, o)
+    local r = copy(this)
+    for _, v in keys(o) do call(has(this, v) and SetProto.delete or SetProto.add, r, v) end
+    return r
+  end)
+  method("isSubsetOf", function(this, o) return all(this, o, true) end)
+  method("isDisjointFrom", function(this, o) return all(this, o, false) end)
+  method("isSupersetOf", function(this, o) for _, v in keys(o) do if not has(this, v) then return false end end return true end)
+end
 local function weakLike(name, isMap)
   local proto = collection(name, isMap, true)
   local function key(k)

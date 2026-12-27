@@ -236,6 +236,11 @@ end)
 function R.THROWV(v) error(setmetatable({v = v}, R.EXC), 0) end
 method(Promise, "resolve", 1, function(_, v) return resolved(v) end)
 method(Promise, "reject", 1, function(_, v) return rejectedP(v) end)
+method(Promise, "withResolvers", 0, function()
+  local p = newPromise()
+  local res, rej = resolvers(p)
+  return plain{"promise", p, "resolve", FN(function(_, v) res(v) end), "reject", FN(function(_, v) rej(v) end)}
+end)
 local function combinator(name, each, empty)
   method(Promise, name, 1, function(_, list)
     local p = newPromise()
@@ -265,8 +270,7 @@ combinator("allSettled", function(state, x, i, out, res, _, last, n)
 end, function(res) res(arr({}, 0)) end)
 combinator("race", function(state, x, _, _, res, rej) if state == 1 then res(x) else rej(x) end end)
 local function aggregate(out, n)
-  local e = R.mkerr("Error", "All promises were rejected")
-  hidden(e, "name", "AggregateError")
+  local e = R.mkerr("AggregateError", "All promises were rejected")
   hidden(e, "errors", arr(out, n))
   return e
 end
@@ -325,9 +329,10 @@ end
 
 ---------------------------------------------------------------- RegExp: motor
 local LIMIT = 2000000
-local steps = 0
+local steps, beat = 0, 0
 local function step()
-  steps = steps + 1
+  steps, beat = steps + 1, beat + 1
+  if beat > 4000 then beat = 0 R.pulse() end
   if steps > LIMIT then R.throw("RangeError", "Regular expression too complex") end
 end
 local function isWord(b) return b and (b == 95 or (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)) end
@@ -646,6 +651,8 @@ local function compile(src, flags)
   local function exec(s, i, sticky)
     steps = 0
     for at = i, sticky and i or #s + 1 do
+      beat = beat + 1
+      if beat > 4000 then beat = 0 R.pulse() end
       local c = {}
       local e = root(s, at, c, done)
       if e then return at, e, c end
@@ -927,6 +934,7 @@ local function join(f)
   return (days(y, m + 1, 1) + f[3] - 1) * DAY + f[4] * 3600000 + f[5] * 60000 + f[6] * 1000 + f[7]
 end
 local function clip(t) if not (t >= -8.64e15 and t <= 8.64e15) then return NAN end return t < 0 and -floor(-t) or floor(t) end
+R.splitTime = split
 local function offset() return R.tz * 60000 end
 local MONTHS = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
 local WEEK = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
@@ -955,9 +963,20 @@ local function parse(s)
     if m < 1 or m > 12 or d < 1 or d > 31 or h > 24 or mi > 59 or sec > 59 then return NAN end
     return join{y + 0, m - 1, d, h, mi, sec, ms} - (localtime and offset() or zone)
   end
-  local mon, d, yr, h, mi, sec = s:match("(%a%a%a) (%d+) (%d+) (%d+):(%d+):(%d+)")
-  if mon then
-    for i = 1, 12 do if MONTHS[i] == mon then return join{yr + 0, i - 1, d + 0, h + 0, mi + 0, sec + 0, 0} - offset() end end
+  -- RFC 1123, Date#toString and "Month d, yyyy"
+  s = s:gsub("%b()", ""):gsub("^%s*%a+,%s*", ""):gsub("^%s*%a%a%a%s+(%a%a%a)", "%1")
+  local d, mon, yr, rest = s:match("^%s*(%d%d?)[ %-](%a+)[ %-](%d%d%d%d)(.*)$")
+  if not d then mon, d, yr, rest = s:match("^%s*(%a+)%.? (%d%d?),? (%d%d%d%d)(.*)$") end
+  if not d then return NAN end
+  local h, mi, t = rest:match("^,?%s*(%d%d?):(%d%d)(.*)$")
+  local sec, after = (t or ""):match("^:(%d%d)(.*)$")
+  rest = (after or t or rest):match("^%s*(.-)%s*$")
+  local zone = rest:gsub("^GMT", ""):gsub("^UTC", "")
+  local sg, zh, zm = zone:match("^([+-])(%d%d):?(%d%d)$")
+  if zone ~= "" and zone ~= "Z" and not sg then return NAN end
+  local shift = rest == "" and offset() or sg and (sg == "-" and -1 or 1) * (zh * 60 + zm) * 60000 or 0
+  for i = 1, 12 do
+    if MONTHS[i] == mon:sub(1, 3) then return join{yr + 0, i - 1, d + 0, (h or 0) + 0, (mi or 0) + 0, (sec or 0) + 0, 0} - shift end
   end
   return NAN
 end
@@ -1048,11 +1067,8 @@ method(DateProto, "toUTCString", 0, function(this)
   local f, w = split(t)
   return format("%s, %02d %s %04d %02d:%02d:%02d GMT", WEEK[w + 1], f[3], MONTHS[f[2] + 1], f[1], f[4], f[5], f[6])
 end)
-local function localeDate(t) local f = split(t + offset()) return format("%d/%d/%d", f[2] + 1, f[3], f[1]) end
-local function localeTime(t) local f = split(t + offset()) return format("%d:%02d:%02d %s", (f[4] - 1) % 12 + 1, f[5], f[6], f[4] < 12 and "AM" or "PM") end
-for name, fn in pairs{toLocaleDateString = localeDate, toLocaleTimeString = localeTime,
-  toLocaleString = function(t) return localeDate(t) .. ", " .. localeTime(t) end} do
-  method(DateProto, name, 0, function(this) local t = time(this) if t ~= t then return "Invalid Date" end return fn(t) end)
+for name, need in pairs{toLocaleDateString = "date", toLocaleTimeString = "time", toLocaleString = "all"} do
+  method(DateProto, name, 0, function(this, l, o) local t = time(this) if t ~= t then return "Invalid Date" end return R.intl().date(t, l, o, need) end)
 end
 if R.symToPrimitive then
   hidden(DateProto, R.symToPrimitive, FN(function(this, hint)
@@ -1701,5 +1717,8 @@ method(DecProto, "decode", 1, function(this, a, o)
   end
   return text(s)
 end)
+end
+for _, n in ipairs{"Array", "Map", "Set", "RegExp", "Promise"} do
+  getter(R.G(global, n), R.symSpecies, function(this) return this end)
 end
 end
