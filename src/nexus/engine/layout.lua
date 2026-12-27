@@ -376,7 +376,8 @@ function M.build(root, bk, tk)
             -- fundo por imagem em inline (icone ao lado do link): curto, vira caixa como um inline-block
             if cs.bgimg and cs.out == "inline" and #plain(b.kids) <= 40 then
               b.s = copy(cs) cs = b.s
-              cs.out, cs.inner, cs.w, cs.h = "atom", "block", nil, CH -- a altura da linha, ate vazio
+              b.deco = plain(b.kids):find("%S") ~= nil -- enfeite atras do texto, e nao icone
+              cs.out, cs.inner, cs.w, cs.h = "atom", "block", nil, not b.deco and CH or nil -- vazio: a altura da linha
               cs.p1, cs.p3, cs.m1, cs.m3 = nil, nil, nil, nil
             end
             if cs.disp == "list-item" and cs.lst and cs.lst ~= "none" then

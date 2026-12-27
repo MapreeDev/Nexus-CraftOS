@@ -462,7 +462,7 @@ function M.paint(root, cols, T0, T1, getimg)
             if f.w >= 200 and f.h >= 100 then bi.s.fit, bi.natural = "cover", nil ask() else im = nil end
           elseif im.nw < f.w * 0.9 or im.nh < f.h * 0.9 then w, h = min(f.w, im.nw), min(f.h, im.nh) ask() end
         end
-        if im then picture(im, GX, GY, {max(clip[1], x1 - pad), max(clip[2], y1 - pad), min(clip[3], x2 + pad), min(clip[4], y2 + pad)}, op, false, f.h * Z <= 64) end
+        if im then picture(im, GX, GY, {max(clip[1], x1 - pad), max(clip[2], y1 - pad), min(clip[3], x2 + pad), min(clip[4], y2 + pad)}, op, false, f.h * Z <= 64 and not f.b.deco) end
       end
       if f.b.repl then
         local rp, small = f.b.repl, f.w * Z <= 40 or f.h * Z <= 24
