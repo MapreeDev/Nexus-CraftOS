@@ -55,6 +55,7 @@ O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os c
   - Devolvem Promise: `turtle.*`, `commands.*`, `peripheral.call`, os métodos de periféricos (menos monitores, que são síncronos), `sleep`, `read`, `os.sleep`, `os.run`, `os.pullEvent`, `shell.run`, `gps.locate`, `rednet.receive`, `rednet.lookup`, `http.get/post` e as escritas lentas de `textutils`. O resto é síncrono.
   - `peripheral.find(tipo)` devolve o primeiro ou `undefined`; `findAll(tipo)` devolve Array. `craftos.speaker`, `monitor`, `printer`, `drive` e `modem` são atalhos.
   - Eventos do jogo: `craftos.on('redstone', f)`, `on('monitor_touch', f)`, `await craftos.once('modem_message')` (devolve os argumentos em Array). Ter ouvinte mantém o programa vivo.
+- Jogadores (só com o `nexus-relay` como mod no servidor): `const {players} = require('craftos')`; `await players.list()`, `players.using()` (quem está com a tela deste computador aberta), `players.near(8)` (até 32 blocos, com distância) e `players.on('join'|'leave'|'using', p => …)`. Sem o mod, o erro tem `code` `ENOPLAYERS`.
 - Fora: `net`/`tls`, `child_process`, `cluster`, streams completos, `npm install`, WebAssembly, `import ... with {}`.
 
 ## Desenvolver

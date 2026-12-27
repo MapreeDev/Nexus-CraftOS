@@ -174,7 +174,7 @@ return function(target)
   local names = {}
   for _, scope in ipairs{env._G or {}, env} do
     for k, v in pairs(scope) do
-      if type(k) == "string" and not PLAIN[k] and (type(v) == "table" or type(v) == "function") then names[k] = true end
+      if type(k) == "string" and not PLAIN[k] and k ~= "players" and (type(v) == "table" or type(v) == "function") then names[k] = true end
     end
   end
   for _, k in ipairs{"os", "fs", "term", "peripheral", "shell", "sleep"} do if env[k] then names[k] = true end end
@@ -201,10 +201,12 @@ return function(target)
       end, k, 0), configurable = true})
     end
   end
-  return {event = function(e)
+  return {value = tojs, event = function(e)
+    local who = e[1]:match("^nexus_player_(%a+)$")
+    if who then return "players", {tojs({uuid = e[2], name = e[3]})}, 1, who end
     local args = {}
     for i = 2, e.n do args[i - 1] = tojs(e[i]) end
-    return args, e.n - 1
+    return nil, args, e.n - 1, e[1]
   end}
 end
 end

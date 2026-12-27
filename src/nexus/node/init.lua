@@ -125,15 +125,24 @@ local function block(f)
   end
 end
 local bridge -- modulo craftos, quando carregado
+local players -- players.lua
+local function listeners(o)
+  local names = R.call(R.G(o, "eventNames"), o)
+  for i = 0, R.G(names, "length") - 1 do
+    if R.G(names, i) ~= "newListener" then return true end
+  end
+  return false
+end
 local function listening()
-  return bridge and R.G(R.call(R.G(bridge.target, "eventNames"), bridge.target), "length") > 0
+  return bridge and (listeners(bridge.target) or listeners(R.G(bridge.target, "players")))
 end
 local INTERNAL = {node_tick = true, node_yield = true, nexus_net = true}
 local function craftosEvent(e)
   if not bridge or INTERNAL[e[1]] then return end
   e.n = e.n or #e
-  local args, n = bridge.event(e)
-  guard(R.call, R.G(bridge.target, "emit"), bridge.target, e[1], unpack(args, 1, n))
+  local sub, args, n, name = bridge.event(e)
+  local target = sub and R.G(bridge.target, sub) or bridge.target
+  guard(R.call, R.G(target, "emit"), target, name, unpack(args, 1, n))
   drain()
 end
 local function deliver(e)
@@ -503,6 +512,21 @@ native = obj{
     end})
     bridge = make(target)
     bridge.target = target
+  end),
+  players = fn(function(name, arg, cb)
+    hold(1)
+    spawn(function()
+      local ok, value, why = pcall(function()
+        players = players or assert(loadfile(DIR .. "/players.lua", nil, env))()
+        if not name then return true end
+        return players[name](tonumber(arg))
+      end)
+      hold(-1)
+      if not cb then return end
+      if not ok then why, value = tostring(value), nil end
+      -- depois: quem pediu ainda nao pos o catch
+      later(function() R.call(cb, nil, value == nil and tostring(why) or NULL, bridge.value(value)) end)
+    end)
   end),
   isClass = fn(function(f) return rawget(f, R.ISCLASS) == true end),
   -- bytes
