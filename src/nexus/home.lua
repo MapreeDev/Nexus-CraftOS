@@ -16,7 +16,7 @@ p{color:#78716c;margin:12px 0 0}@media(min-width:900px){small{display:block}main
   .. '<h1>Nexus</h1><a class=q href="browser:edit:">Buscar ou abrir um site</a>'
   .. links("app", {{"V\237deo", "browser:edit:play ", "abrir link"}, {"Arquivos", "browser:arquivos", "deste PC"}, {"NexusNet", "browser:nexusnet", "pasta comum"}, {"Doom", "browser:doom", "jogar"}})
   .. "<h2>Sites</h2>"
-  .. links("web", {{"YouTube", "https://www.youtube.com/"}, {"Wikip\233dia", "https://pt.wikipedia.org"}, {"NeoTrip", "https://neotrip.ai"},
+  .. links("web", {{"YouTube", "https://www.youtube.com/"}, {"Wikip\233dia", "https://pt.wikipedia.org"},
     {"Minecraft Wiki", "https://minecraft.wiki"}, {"CC: Tweaked", "https://tweaked.cc"}, {"Hacker News", "https://news.ycombinator.com"},
     {"DuckDuckGo", "https://html.duckduckgo.com/html/"}})
   .. "<p>vers\227o " .. VERSION .. "</main>"
