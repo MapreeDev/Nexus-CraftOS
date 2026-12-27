@@ -62,7 +62,7 @@ Quando o disco enche, o Nexus apaga as partes que nenhum programa ou serviço em
 
 ### Atualizar
 
-Quando sai versão nova, a página inicial mostra o botão **Atualizar**. Rodar o comando de instalar de novo também atualiza. As partes que você já tem continuam.
+Quando sai versão nova, a página inicial mostra o botão **Atualizar**. `nexus update` baixa os arquivos mais recentes a qualquer hora, mesmo sem número de versão novo; rodar o comando de instalar de novo faz o mesmo. As partes que você já tem continuam.
 
 ## Primeiros passos
 

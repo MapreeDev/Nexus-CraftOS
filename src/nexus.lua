@@ -1,5 +1,5 @@
 -- Nexus: browser for CraftOS
--- usage: nexus [site or search]      Ctrl+T exits
+-- usage: nexus [site or search] | nexus update      Ctrl+T exits
 local args = {...}
 NEXUS_DIR = "/" .. fs.combine(fs.getDir(shell.getRunningProgram()), "nexus") -- here or on a disk
 local t = assert(loadfile(NEXUS_DIR .. "/i18n.lua", nil, _ENV))(NEXUS_DIR).t
@@ -13,6 +13,15 @@ local function update()
   local src = r.readAll()
   r.close()
   assert(load(src, "@install.lua", "t", _ENV))()
+end
+
+if #args == 1 and args[1] == "update" then
+  local done, why = pcall(update)
+  if not done and why ~= "Terminated" then
+    printError(why)
+    print(t("launcher.keeping_installed"))
+  end
+  return
 end
 
 local tries = 0

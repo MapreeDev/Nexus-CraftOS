@@ -62,7 +62,7 @@ When the disk gets full, Nexus removes parts that no running program or service 
 
 ### Update
 
-When a new version is out, the home page shows an **Update** button. Running the install command again also updates. The parts you already have stay.
+When a new version is out, the home page shows an **Update** button. `nexus update` gets the latest files at any time, even without a new version number; running the install command again does the same. The parts you already have stay.
 
 ## First steps
 

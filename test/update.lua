@@ -121,7 +121,7 @@ returned = web()
 eq(returned, "update", "signal for nexus.lua")
 
 -- ===== nexus.lua: updates and reopens =====
-local function launcher(installer, results)
+local function launcher(installer, results, ...)
   local runs, log, env = {}, {}, {}
   env.pcall, env.error, env.tostring, env.table, env.assert = pcall, error, tostring, table, assert
   -- the installer runs in the program's environment, as in the game
@@ -154,7 +154,7 @@ local function launcher(installer, results)
   env._ENV = env
   local chunk = assert(loadfile("src/nexus.lua")) -- the simulator's loadfile ignores the environment
   setfenv(chunk, env)
-  chunk("shop.test")
+  if ... then chunk(...) else chunk("shop.test") end
   return runs, table.concat(log, "\n")
 end
 local runs, text = launcher('print("Baixando 1/1") log[#log+1] = "instalou"', {"update"})
@@ -170,5 +170,16 @@ runs = launcher('error("Terminated", 0)', {"update"})
 eq(#runs, 1, "Ctrl+T during the update quits")
 runs = launcher(nil, {})
 eq(#runs, 1, "normal exit does not reopen")
+
+-- nexus update: the installer runs and the browser does not open
+runs, text = launcher('log[#log+1] = "instalou"', {}, "update")
+eq(#runs, 0, "nexus update does not open the browser") eq(text:find("instalou") ~= nil, true, "nexus update ran the installer")
+runs, text = launcher(nil, {}, "update")
+eq(#runs, 0, "nexus update without network") eq(text:find("sem rede") ~= nil, true, "nexus update shows the error")
+eq(text:find(assert(loadfile("src/nexus/lang/pt.lua"))()["launcher.keeping_installed"], 1, true) ~= nil, true, "nexus update says the old version stays")
+runs, text = launcher('error("Terminated", 0)', {}, "update")
+eq(#runs, 0, "Ctrl+T during nexus update quits") eq(text:find("Terminated", 1, true), nil, "Ctrl+T is not an error")
+runs = launcher(nil, {}, "update", "minecraft")
+eq(#runs, 1, "a search that starts with update still opens the browser")
 
 print(fails == 0 and "UPDATE OK" or fails .. " failures")
