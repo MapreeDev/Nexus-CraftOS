@@ -373,13 +373,67 @@ local function styles(pg, roots)
   end
   return out
 end
-local function differs(a, b)
-  if a == b then return false end
-  for k, v in pairs(a) do if b[k] ~= v then return true end end
-  for k in pairs(b) do if a[k] == nil then return true end end
-  return false
+-- these only change the ink; everything else changes a size or a place
+local PAINT = {color = true, visibility = true, ["background-color"] = true, ["-webkit-text-fill-color"] = true,
+  ["border-top-color"] = true, ["border-right-color"] = true, ["border-bottom-color"] = true, ["border-left-color"] = true,
+  ["text-decoration-line"] = true}
+local TINT = {"color", "bg", "grad", "bc1", "bc2", "bc3", "bc4", "hid", "deco"}
+local function compare(a, b)
+  local tint, size = false, false
+  if a == b then return tint, size end
+  local function key(k)
+    if a[k] == b[k] then return end
+    if PAINT[k] or k == "background-image" and not tostring(a[k]):find("url(", 1, true) and not tostring(b[k]):find("url(", 1, true) then tint = true
+    else size = true end
+  end
+  for k in pairs(a) do key(k) end
+  for k in pairs(b) do if a[k] == nil then key(k) end end
+  return tint, size
+end
+-- the background of a table row or of an inline is laid into fragments and text styles
+local function laid(a, b)
+  local d = b.display
+  return (not d or d == "inline" or d:find("^table%-row") ~= nil)
+    and (a["background-color"] ~= b["background-color"] or a["background-image"] ~= b["background-image"])
 end
 local function hidden(d) return d.display == "none" and 1 or d.visibility == "hidden" and 2 or tonumber(d.opacity) == 0 and 3 end
+-- swaps the ink of the boxes without rebuilding them (a style may be shared: copies first)
+local function repaint(boxes, tints)
+  local function tint(b, d)
+    local old, t = b.s, L.typed(d)
+    local function inked(s)
+      local new = {}
+      for k, v in pairs(s) do new[k] = v end
+      for _, k in ipairs(TINT) do new[k] = t[k] end
+      return new
+    end
+    local new = inked(old)
+    b.s = new
+    -- the texts follow, also inside anonymous boxes and behind the wrappers of inline ancestors. Their
+    -- style is not always the box's: a block found inside an inline gave the box a copy
+    local function follow(kids)
+      for _, k in ipairs(kids or {}) do
+        if k.text then
+          local q, wrapper = k.s, nil
+          while getmetatable(q) do wrapper, q = q, getmetatable(q).__index end
+          q = q == old and new or inked(q)
+          if wrapper then setmetatable(wrapper, {__index = q}) else k.s = q end
+        elseif not k.n and not k.pe then follow(k.kids) end
+      end
+    end
+    follow(b.kids)
+  end
+  local function walk(b)
+    local d = b.n and tints[b.n]
+    if d then
+      tint(b, d[1])
+      -- the ::before/::after boxes of the same element
+      for _, k in ipairs(b.kids or {}) do if k.pe and d[k.pe == "before" and 2 or 3] then tint(k, d[k.pe == "before" and 2 or 3]) end end
+    end
+    for _, k in ipairs(b.kids or {}) do if k.kids then walk(k) end end
+  end
+  walk(boxes)
+end
 -- applies want = {hover=, active=, focus=, visible=, target=} to page p and its builds pgs
 -- returns the builds that changed, whether something hidden appeared, and whether the focus got the site's style
 function M.state(p, pgs, want, tick)
@@ -407,7 +461,6 @@ function M.state(p, pgs, want, tick)
     if next(roots) then todo[#todo + 1] = {pg = pg, roots = roots, old = styles(pg, roots)} end
   end
   apply(p, set)
-  if not p.root.sa and todo[1] then M.rescan(p) p.scanned = false end
   local g = p.dep.gen + 1
   p.dep.gen = g
   local function touch(n, key)
@@ -418,24 +471,37 @@ function M.state(p, pgs, want, tick)
   local focused = false
   for _, c in ipairs(list) do if c[2]:find("^focus") then touch(c[1]) focused = true end end
   for _, q in ipairs(todo) do
-    local pg, changed = q.pg, false
+    local pg, tints, tint, size = q.pg, {}, false, false
     for n, b in pairs(styles(pg, q.roots)) do
       local a = q.old[n]
       if a then
         for k = 1, 3 do
-          if a[k] ~= b[k] and differs(a[k] or {}, b[k] or {}) then changed = true end
+          if a[k] ~= b[k] then
+            local t, s = compare(a[k] or {}, b[k] or {})
+            -- contents has no box; a ::before that appears or goes changes the size
+            if k == 1 and a[1].display == "contents" or k > 1 and not (a[k] and b[k]) then s = s or t
+            elseif t then s = s or laid(a[k], b[k]) end
+            if t then tint, tints[n] = true, b end
+            size = size or s
+          end
         end
         if hidden(a[1]) and not hidden(b[1]) then revealed = true end
       end
     end
-    if changed then
+    if tint or size then
+      -- the next build must not reuse what changed here
       for r in pairs(q.roots) do touch(r, "av") end
-      M.viewport(pg.w, pg.rows, pg.zoom)
-      V.reset()
-      pg.boxes, pg.fr = build(p, pg.bk, pg.w * V.cw, held(tick, pg.w, pg.rows, pg.zoom))
-      pg.bk.pg, pg.live = pg, pg.bk.map ~= nil
-      pg.h = P.measure(pg.fr)
-      if focused then pg.strip = nil end
+      if size then
+        -- the snapshot costs memory: taken only once a state change has to rebuild
+        if not p.root.sa then M.rescan(p) p.scanned = false end
+        M.viewport(pg.w, pg.rows, pg.zoom)
+        V.reset()
+        pg.boxes, pg.fr = build(p, pg.bk, pg.w * V.cw, held(tick, pg.w, pg.rows, pg.zoom))
+        pg.bk.pg, pg.live = pg, pg.bk.map ~= nil
+        pg.h = P.measure(pg.fr)
+      else repaint(pg.boxes, tints) end
+      -- ink swapped in place leaves nothing to compare the old strip with
+      if focused or not size then pg.strip = nil end
       dirty[#dirty + 1] = pg
       styled = true
     end

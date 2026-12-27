@@ -4,10 +4,11 @@ local t = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))(NE
 local M = {}
 local CW, CH = 8, 12 -- CSS px per letter; they change with zoom
 -- heading in blocks (2 or 3 rows): the size on screen counts; plain text never does, not even with zoom
--- from 24px up only a heading counts: 24px body text (TodoMVC items) stays plain
+-- from 24px up only a heading counts: 24px body text (TodoMVC items) stays plain.
+-- false, never nil: with nil the text runs took about a fifth more memory
 local function level(s)
   local px = s.fs >= 20 and s.fs * V.zoom or 0
-  return px >= 40 and 3 or (px >= 28 or s.title and px >= 24) and 2
+  return px >= 40 and 3 or (px >= 28 or s.title and px >= 24) and 2 or false
 end
 local max, min, floor, ceil = math.max, math.min, math.floor, math.ceil
 local split, trim = V.split, V.trim

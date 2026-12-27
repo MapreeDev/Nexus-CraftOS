@@ -92,9 +92,9 @@ do
   local function words(f, out) for _, r in ipairs(f.runs) do out[r.t] = r.b end for _, k in ipairs(f.kids) do words(k.f, out) end return out end
   E.state(p, {pg}, {hover = get(p.root, "a")}) E.state(p, {pg}, {}) -- the first change stores what can be reused
   local before = words(pg.fr, {})
-  eq(#E.state(p, {pg}, {hover = get(p.root, "a")}), 1, "cor muda")
+  eq(#E.state(p, {pg}, {hover = get(p.root, "a")}), 1, "color changes")
   eq(words(pg.fr, {}).y, before.y, "color: the neighbour is not redone")
-  eq(words(pg.fr, {}).x ~= before.x, true, "color: the link is redone")
+  eq(words(pg.fr, {}).x, before.x, "color: without rebuilding the link")
   local h = pg.h
   E.state(p, {pg}, {hover = get(p.root, "b")})
   eq(pg.h > h, true, "display: rebuilds")
