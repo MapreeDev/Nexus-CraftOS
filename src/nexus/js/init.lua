@@ -1,20 +1,20 @@
--- runtime JS: local R = assert(loadfile(dir.."/init.lua", nil, _ENV))(dir)
---   R.global                  objeto global (window)
---   R.run(fonte, nome)        -> true, valor | false, "Nome: mensagem (arquivo:linha)"
---   R.fn(nome, aridade, impl) -> funcao JS; impl(this, ...) recebe e devolve valores JS
---   R.jobs()                  roda as microtarefas; R.runTimers() / R.nextTimer() (lib2)
---   R.tick                    opcional: chamado de tempos em tempos para ceder
---   R.budget                  ms de CPU por entrada antes de abortar (10000)
---   R.loadModule(spec, de)    -> fonte, nome   (import/export)
--- valores: undefined = nil, null = R.NULL, strings em Latin-1 (R.latin1(utf8) converte)
--- cp(n): opcional, letra da tela para um codigo Unicode fora do Latin-1
+-- JS runtime: local R = assert(loadfile(dir.."/init.lua", nil, _ENV))(dir)
+--   R.global                  global object (window)
+--   R.run(source, name)       -> true, value | false, "Name: message (file:line)"
+--   R.fn(name, arity, impl)   -> JS function; impl(this, ...) receives and returns JS values
+--   R.jobs()                  runs the microtasks; R.runTimers() / R.nextTimer() (lib2)
+--   R.tick                    optional: called from time to time to yield
+--   R.budget                  CPU ms per entry before aborting (10000)
+--   R.loadModule(spec, from)  -> source, name   (import/export)
+-- values: undefined = nil, null = R.NULL, strings in Latin-1 (R.latin1(utf8) converts)
+-- cp(n): optional, screen glyph for a Unicode code point outside Latin-1
 local dir, cp = ...
 local env = _ENV or getfenv()
 local R = {cp = cp}
 for _, m in ipairs{"lex", "parse", "core", "lib", "lib2", "bigint", "gen"} do
   local path = dir .. "/" .. m .. ".lua"
   if m == "lib" then
-    -- o que core e as bibliotecas esperam antes de lib.lua
+    -- what core and the libraries expect before lib.lua
     R.ObjectProto = {}
     R.global = R.newobj(R.ObjectProto)
     R.BOUND, R.BARGS, R.ISCLASS = {}, {}, {}
@@ -37,7 +37,7 @@ R.arrayMT = R.arrayMT or R.arrmt(R.ArrayProto)
 R.symIterator = R.symIterator or {}
 R.symAsyncIterator = R.symAsyncIterator or {}
 R.inspect = R.inspect or tostring
--- Intl so e carregado quando a pagina pede (ou um toLocaleString)
+-- Intl is loaded only when the page asks for it (or a toLocaleString)
 do
   local loaded
   function R.intl()
@@ -53,7 +53,7 @@ function R.syntax(msg, line) R.throw("SyntaxError", msg .. (line and " (linha " 
 local GO, LEX = R.global, {}
 local H = setmetatable({}, {__index = R})
 
----------------------------------------------------------------- orcamento
+---------------------------------------------------------------- budget
 R.budget = 10000
 local used, last = 0, 0
 local function clock() return R.now and R.now() or os.clock() * 1000 end
@@ -82,7 +82,7 @@ end
 R.jobs = guarded(jobs or function() end)
 if runTimers then R.runTimers = guarded(runTimers) end
 
----------------------------------------------------------------- geradores
+---------------------------------------------------------------- generators
 local YIELD, AWAIT = {}, {}
 local gens, agens = setmetatable({}, {__mode = "k"}), setmetatable({}, {__mode = "k"})
 local RESULT = R.SHAPE{"value", "done"}
@@ -94,7 +94,7 @@ local AGenProto = R.newobj(R.ObjectProto)
 hidden(GenProto, R.symIterator, function(this) return this end)
 hidden(AGenProto, R.symAsyncIterator, function(this) return this end)
 
--- retoma a corrotina; um yield que nao e nosso (os.pullEvent no tick) sobe ao hospedeiro
+-- resumes the coroutine; a yield that is not ours (os.pullEvent in the tick) goes up to the host
 local function resume(g, ...)
   local r = {co.resume(g.co, ...)}
   while r[1] and co.status(g.co) ~= "dead" and r[2] ~= YIELD and r[2] ~= AWAIT do
@@ -247,12 +247,12 @@ function H.AITER(x)
   end
 end
 
----------------------------------------------------------------- compilacao
--- unidade = Lua ja carregado, sem nada desta pagina: serve de novo em outra que receba o mesmo R.cache
--- ({n = 0, size = 0}, do hospedeiro). bind liga a unidade a este runtime
+---------------------------------------------------------------- compilation
+-- unit = Lua already loaded, with nothing from this page: reused by another page that gets the same R.cache
+-- ({n = 0, size = 0}, from the host). bind links the unit to this runtime
 R.cache = {n = 0, size = 0}
 local CACHE_MAX = 2000000
--- fonte maior que stripFrom: o miolo de funcao com mais de stripBody tokens nao fica na memoria
+-- source larger than stripFrom: function bodies over stripBody tokens are not kept in memory
 R.stripFrom, R.stripBody = 60000, 40
 local function bind(unit)
   local id = unit.id
@@ -263,8 +263,8 @@ local function bind(unit)
   for i, tpl in ipairs(unit.sites) do sites[i] = {tpl = tpl} end
   return f(H, sites)
 end
--- tenta com variaveis em locais; se estourar um limite do Lua, todas em tabelas; se ainda assim passar
--- de 60 upvalues, os ajudantes deixam de ser locais e vem do ambiente do chunk
+-- tries with variables as locals; if a Lua limit is hit, all of them go into tables; if it still fails
+-- above 60 upvalues, the helpers stop being locals and come from the chunk's environment
 local function build(name, parser, module, emit, js)
   local err
   for _, limit in ipairs{40, 0, -1} do
@@ -276,17 +276,17 @@ local function build(name, parser, module, emit, js)
     f, err = load(src, "=" .. id, "t", env or {})
     if f then return {f = f, id = id, env = env, src = src, name = name, js = js, sites = sites} end
   end
-  R.syntax("codigo grande demais para o Lua: " .. tostring(err))
+  R.syntax("code too big for Lua: " .. tostring(err))
 end
 local function compile(src, name, module)
   if src:sub(1, 3) == "\239\187\191" then src = src:sub(4) end
   if src:sub(1, 2) == "#!" then src = "//" .. src end
-  -- duas chaves: juntar tudo numa so copiava o fonte inteiro
+  -- two keys: joining everything into one would copy the whole source
   local key = (module and "m " or "s ") .. name
   local hit = R.cache[key] and R.cache[key][src]
   if not hit then
     hit = {}
-    -- as funcoes que faltam sao compiladas depois, talvez por outra pagina: o tick e o de quem pede
+    -- missing functions are compiled later, maybe by another page: the tick belongs to whoever asks
     local function tick() return R.cache.tick() end
     R.cache.tick = H.TK
     local parser = R.parser(R.lex(src, tick, #src > R.stripFrom), tick)
@@ -326,9 +326,9 @@ function H.LZ(site, name, len, ...)
   return f
 end
 
----------------------------------------------------------------- ajudantes do codigo gerado
+---------------------------------------------------------------- helpers of the generated code
 H.GO, H.LEX, H.TY, H.SEL, H.PC, H.ERR = GO, LEX, type, select, pcall, error
--- Math.floor(numero) e companhia: atalho so enquanto o objeto Math e a funcao forem os de fabrica
+-- Math.floor(number) and friends: a shortcut only while the Math object and function are the originals
 do
   local floor, abs, sqrt = math.floor, math.abs, math.sqrt
   for name, fast in pairs{
@@ -378,7 +378,7 @@ function H.RX(source, flags)
   return R.regex(source, flags)
 end
 local modules = {}
--- <script type="importmap">: nome solto ("react") -> endereco; lido no primeiro import que precisar
+-- <script type="importmap">: bare name ("react") -> address; read at the first import that needs it
 local imports
 local function mapped(spec)
   if spec:find("^[%.]?%.?/") or spec:find("^%a[%w+.-]*:") then return spec end
@@ -433,7 +433,7 @@ end
 
 R.import = H.IMPORT
 
----------------------------------------------------------------- entrada
+---------------------------------------------------------------- entry
 local function errtext(e)
   if type(e) == "table" and getmetatable(e) == FATAL then return e.m end
   local c, n
@@ -458,7 +458,7 @@ function R.run(source, name, module)
   local ok, r = pcall(function()
     local main = compile(source, name, module)
     if module then
-      -- script type=module: import e export valem, como num arquivo importado
+      -- script type=module: import and export work, as in an imported file
       local ns = R.newobj(nil)
       if type(main) == "function" then return main(nil, ns) end
       return R.call(main, nil, ns)

@@ -1,15 +1,15 @@
--- dom.js: o DOM visto pelo script. Embrulha os nos de engine/dom.lua (um objeto por no, sem copia).
--- return function(R, o) com o = {root, title, url, changed(), navigate(url), parse(html)->raiz, css,
---   http(url, metodo, corpo, cabecalhos, cb(status, texto, tipo, url)), resolve(u), status(s), size() -> w,h}
+-- dom.js: the DOM as scripts see it. Wraps the nodes of engine/dom.lua (one object per node, no copy).
+-- return function(R, o) with o = {root, title, url, changed(), navigate(url), parse(html)->root, css,
+--   http(url, method, body, headers, cb(status, text, type, url)), resolve(u), status(s), size() -> w,h}
 return function(R, o)
 local NULL, unpack = R.NULL, table.unpack or unpack
 local C = o.css
-local X = o.dom -- engine/dom.lua: leitor e escritor de HTML/SVG
+local X = o.dom -- engine/dom.lua: HTML/SVG reader and writer
 local root = o.root
 local D = {}
 local wrap, dispatch
 
--- prototipos por tipo de no, para instanceof, Element.prototype e customElements
+-- prototypes per node type, for instanceof, Element.prototype and customElements
 local protos = {}
 do
   local function make(name, parent) protos[name] = R.newobj(protos[parent] or R.ObjectProto) end
@@ -23,7 +23,7 @@ do
     protos[tag] = protos["HTML" .. name .. "Element"]
   end
 end
-local custom = setmetatable({}, {__mode = "k"}) -- no -> prototipo da classe registrada
+local custom = setmetatable({}, {__mode = "k"}) -- node -> prototype of the registered class
 local function protoFor(n, doc)
   if doc then return protos.Document end
   if n.text then return protos.Text end
@@ -47,24 +47,23 @@ local function obj(t)
   return x
 end
 local function changed() o.changed() if D.onchange then D.onchange() end end -- webapi.lua: MutationObserver
-local hooks -- {born, connect, changed} do customElements, depois que o script dele roda
+local hooks -- {born, connect, changed}: set by customElements after its script runs
 function D.custom(name, n, ...)
   if not (hooks and n.tag and n.tag:find("-", 1, true)) then return end
   local ok, e = pcall(R.call, R.G(hooks, name), nil, D.wrap(n), ...)
   if not ok then R.log("error", e) end
 end
 
--- ===== arvore =====
-local nodes = setmetatable({}, {__mode = "k"}) -- objeto JS -> no
-local objs = setmetatable({}, {__mode = "k"})  -- no -> objeto JS
+-- ===== tree =====
+local nodes = setmetatable({}, {__mode = "k"}) -- JS object -> node
+local objs = setmetatable({}, {__mode = "k"})  -- node -> JS object
 local function node(x) return x and nodes[x] end
-local function isText(n) return n.text ~= nil end
 local function index(n)
   local p = n.parent
   if not p then return end
   for i, c in ipairs(p.children) do if c == n then return i, p end end
 end
--- mudou algo dentro de um <svg>: o texto dele sera refeito antes do proximo desenho
+-- something changed inside an <svg>: its text is rebuilt before the next draw
 local function touch(n)
   while n do
     if n.tag == "svg" and n.ns then n.stale = true end
@@ -129,7 +128,7 @@ local function clone(n, deep)
   elseif c.svg then c.svg, c.stale = "", true end
   return c
 end
--- nos a inserir: fragmento entrega os filhos; texto vira no
+-- nodes to insert: a fragment yields its children; text becomes a node
 local function incoming(x)
   local n = node(x)
   if not n then return {{text = str(x)}} end
@@ -157,7 +156,7 @@ local function insert(p, list, before)
   changed()
 end
 local function fromHtml(s, ctx)
-  -- aspa sobrando depois de um valor (class="x"") faz o leitor de HTML engolir o resto
+  -- a stray quote after a value (class="x"") makes the HTML reader swallow the rest
   s = s:gsub('(="[^"<>]*")"+([%s/>])', "%1%2")
   if ctx and ctx.ns then return X.xml(s, o.entities, {tag = "#fragment", attrs = {}, children = {}}).children end
   local r = o.parse(s)
@@ -171,11 +170,11 @@ local function fromHtml(s, ctx)
   return out
 end
 local html = X.serialize
-local function inner(n) if n.code then return n.code end local out = {} for _, c in ipairs(n.children) do html(c, out) end return table.concat(out) end -- script e style: o texto fica em code
+local function inner(n) if n.code then return n.code end local out = {} for _, c in ipairs(n.children) do html(c, out) end return table.concat(out) end -- script and style: the text is kept in code
 
--- ===== seletores (o casador do css.lua) =====
+-- ===== selectors (the matcher from css.lua) =====
 local compiled = {}
--- o casador descarta seletores que a folha nunca usaria; aqui tudo pode existir
+-- the matcher drops selectors the sheet would never use; here anything may exist
 local ANY = setmetatable({}, {__index = function() return true end})
 local function selectors(s)
   local l = compiled[s]
@@ -224,8 +223,8 @@ local function query(n, sel, all)
   return out
 end
 
--- ===== eventos =====
-local listeners = setmetatable({}, {__mode = "k"}) -- alvo -> tipo -> lista
+-- ===== events =====
+local listeners = setmetatable({}, {__mode = "k"}) -- target -> type -> list
 local WIN = {}
 local function capture(opt)
   if type(opt) == "table" then return truthy(R.G(opt, "capture")), truthy(R.G(opt, "once")) end
@@ -284,10 +283,10 @@ local function makeEvent(type_, init)
   R.S(ev, "stopImmediatePropagation", fn("stopImmediatePropagation", 0, function() R.S(ev, "__stop", true) R.S(ev, "__now", true) end))
   return ev
 end
--- t: no, ou WIN; devolve false se houve preventDefault
+-- t: node, or WIN; returns false if preventDefault was called
 function dispatch(t, ev)
   local type_ = str(R.G(ev, "type"))
-  -- fora de uma arvore de sombra, o alvo e o hospedeiro dela
+  -- outside a shadow tree, the target is its host
   local path, seen = {t}, {t}
   if t ~= WIN then
     local n, target = t, t
@@ -328,7 +327,7 @@ function dispatch(t, ev)
   return not truthy(R.G(ev, "defaultPrevented"))
 end
 
--- ===== formularios: o mesmo estado que o forms.lua usa =====
+-- ===== forms: the same state forms.lua uses =====
 local function options(n) return query(n, "option", true) end
 local function optionValue(c) return c.attrs.value or text(c):gsub("%s+", " "):match("^ ?(.-) ?$") end
 local function selected(n)
@@ -366,12 +365,12 @@ local function setStyle(n, k, v)
   changed()
 end
 
--- display efetivo (folhas da pagina + atributo style): show/hide de bibliotecas dependem dele
+-- effective display (page sheets + style attribute): libraries' show/hide depends on it
 local BLOCK = {}
 for w in ("html body div p section article header footer main nav aside ul ol form h1 h2 h3 h4 h5 h6 table pre blockquote figure fieldset"):gmatch("%w+") do BLOCK[w] = "block" end
 BLOCK.li = "list-item"
 local book
-local BASE = {display = "block", fs = 16} -- pai de quem esta no topo
+local BASE = {display = "block", fs = 16} -- parent of the top-level nodes
 local function display(n)
   if not book then
     book = C.book({classes = ANY, ids = ANY, tags = ANY}, nil, {})
@@ -387,7 +386,7 @@ local function display(n)
   return ok and d and d.display or BLOCK[n.tag] or "inline"
 end
 
--- objeto "hospedeiro": get(k)/set(k, v) em Lua
+-- "host" object: get(k)/set(k, v) in Lua
 local function host(get, set, ownkeys)
   local expando = {}
   local mt
@@ -471,7 +470,7 @@ local function dataset(n)
     end)
 end
 
--- ===== o objeto de cada no =====
+-- ===== the object of each node =====
 local function list(l) local out = {} for i, n in ipairs(l) do out[i] = wrap(n) end return array(out) end
 local function opt(n) return n and wrap(n) or NULL end
 local function sibling(n, d, el)
@@ -487,7 +486,7 @@ end
 local function many(...) local out = {} for i = 1, select("#", ...) do for _, c in ipairs(incoming((select(i, ...)))) do out[#out + 1] = c end end return out end
 local function find(n, id) return walk(n, function(c) return c.attrs.id == id end) end
 
-local M = {} -- metodos (this -> no)
+local M = {} -- methods (this -> node)
 local function method(name, n, f)
   M[name] = fn(name, n, function(this, ...)
     local x = node(this)
@@ -624,7 +623,7 @@ local EL_GET = {
   innerText = text, innerHTML = inner,
   outerHTML = function(n) local out = {} html(n, out) return table.concat(out) end,
   style = styleObj, classList = classList, dataset = dataset,
-  -- so "prefetch": quem espera o onload de um preload ficaria parado
+  -- only "prefetch": whoever waits for a preload's onload would stall
   relList = function() return obj{supports = fn("supports", 1, function(_, rel) return str(rel) == "prefetch" end)} end,
   value = value,
   checked = function(n) if n.on == nil then return n.attrs.checked ~= nil end return n.on end,
@@ -644,7 +643,7 @@ local EL_GET = {
   end,
   form = function(n) while n and n.tag ~= "form" do n = n.parent end return opt(n) end,
   type = function(n) return n.attrs.type or (n.tag == "input" and "text") or (n.tag == "button" and "submit") or "" end,
-  -- <template>: o conteudo so e lido quando o script pede
+  -- <template>: its content is read only when a script asks for it
   content = function(n)
     if n.tag == "meta" then return n.attrs.content or "" end
     if not n.frag then
@@ -675,7 +674,7 @@ EL_GET.offsetTop = function(n) if o.rect then local _, y = o.rect(n) return y en
 EL_GET.scrollLeft = function() return 0 end
 EL_GET.scrollTop = function(n) return (n.tag == "html" or n.tag == "body") and o.scrollPos and o.scrollPos() or 0 end
 
--- document.write na carga: o texto entra logo depois do script, na ordem; depois da carga nao faz nada
+-- document.write during load: the text goes right after the script, in order; after load it does nothing
 local wrote, tail
 local function writer(name, ending)
   local f = fn(name, 1, function(_, ...)
@@ -701,11 +700,11 @@ local DOC_GET = {
   defaultView = function() return R.global end,
   location = function() return R.G(R.global, "location") end,
   activeElement = function() return opt(o.active and o.active()) end,
-  -- o Turbopack acha o proprio pedaco por aqui
+  -- Turbopack finds its own chunk through here
   currentScript = function() if D.current then return opt(D.current) end return R.NULL end,
   nodeType = function() return 9 end,
 }
--- <base href> diz a partir de onde vale um endereco relativo
+-- <base href> sets where relative addresses start
 local plain = o.resolve
 local function baseHref(n)
   for _, c in ipairs(n.children or {}) do
@@ -760,7 +759,7 @@ local function setter(n, k, v)
   return true
 end
 
-local cache = setmetatable({}, {__mode = "k"}) -- style/classList/dataset por no
+local cache = setmetatable({}, {__mode = "k"}) -- style/classList/dataset per node
 local CACHED = {style = true, classList = true, dataset = true}
 function wrap(n)
   local x = objs[n]
@@ -784,7 +783,7 @@ function wrap(n)
     if URLS[k] then local v = n.attrs[URLS[k]] return v and (o.resolve(v) or v) or "" end
     if BOOL[k] then return n.attrs[BOOL[k]] ~= nil end
     if k:sub(1, 2) == "on" then return NULL end
-    -- form.email: os campos pelo nome
+    -- form.email: fields by name
     if n.tag == "form" then
       local c = walk(n, function(c) return c ~= n and c.attrs and (c.attrs.name == k or c.attrs.id == k) and (c.tag == "input" or c.tag == "select" or c.tag == "textarea" or c.tag == "button") end)
       if c then return wrap(c) end
@@ -799,7 +798,7 @@ function wrap(n)
     return setter(n, k, v)
   end)
   getmetatable(x).proto = protoFor(n, doc)
-  -- "onclick" lido sem valor devolve null, mas a atribuicao precisa vencer
+  -- reading "onclick" without a value returns null, but an assignment must win
   if not doc and not n.text and not n.comment then
     local mt = getmetatable(x)
     local idx, new, own = mt.__index, mt.__newindex, {}
@@ -811,7 +810,7 @@ function wrap(n)
 end
 D.wrap, D.node = wrap, node
 
--- ===== eventos vindos da tela =====
+-- ===== events coming from the screen =====
 function D.fire(n, type_, init)
   init = init or {}
   if init.bubbles == nil then init.bubbles = true end
@@ -822,7 +821,7 @@ function D.click(n)
   D.fire(n, "mouseup")
   local t = n.tag == "input" and n.attrs.type
   if t ~= "checkbox" and t ~= "radio" then return D.fire(n, "click") end
-  -- como no navegador, "click" ja ve a caixa marcada; quem marca de fato e o formulario
+  -- as in the browser, "click" already sees the box checked; the form is what really checks it
   local old = n.on
   if old == nil then old = n.attrs.checked ~= nil end
   n.on = t == "radio" or not old
@@ -830,7 +829,7 @@ function D.click(n)
   n.on = old
   return go_on
 end
--- voltar, avancar ou #ancora na mesma pagina; state: o que history.pushState guardou
+-- back, forward or #anchor on the same page; state: what history.pushState stored
 function D.pop(u, state, hash)
   D.url = u
   if state == nil then state = NULL end
@@ -849,7 +848,7 @@ function D.loaded()
   dispatch(WIN, makeEvent("load", {}))
 end
 
--- ===== globais =====
+-- ===== globals =====
 local G = R.global
 local function global(k, v) R.S(G, k, v) end
 for name, p in pairs(M) do R.hidden(protos.Node, name, p) end
@@ -867,7 +866,7 @@ function D.connected(n)
   while n.parent or n.host do n = n.parent or n.host end
   return n == root
 end
--- todo elemento da subarvore, contando as arvores de sombra
+-- every element of the subtree, counting shadow trees
 function D.deep(n, f)
   if n.tag then f(n) end
   if n.shadow then D.deep(n.shadow, f) end
@@ -896,7 +895,7 @@ for _, k in ipairs{"window", "self", "globalThis", "top", "parent"} do global(k,
 for _, k in ipairs{"addEventListener", "removeEventListener", "dispatchEvent"} do global(k, M[k]) end
 local W, H = o.size()
 global("innerWidth", W) global("innerHeight", H) global("devicePixelRatio", 1)
-global("onhashchange", NULL) global("onpopstate", NULL) -- bibliotecas testam se existem
+global("onhashchange", NULL) global("onpopstate", NULL) -- libraries test whether these exist
 global("navigator", obj{userAgent = "Mozilla/5.0 (compatible; Nexus; CC: Tweaked)", platform = "Linux x86_64", vendor = "", maxTouchPoints = 1, hardwareConcurrency = 1, cookieEnabled = true, language = "pt-BR", languages = array{"pt-BR", "pt", "en"}, onLine = true})
 global("alert", fn("alert", 1, function(_, s) o.status(s == nil and "" or str(s)) end))
 global("confirm", fn("confirm", 1, function(_, s) o.status(str(s)) return false end))
@@ -935,15 +934,15 @@ global("__push", fn("push", 2, function(_, u, old)
 end))
 global("__hist", fn("hist", 1, function(_, n) if o.history then o.history(tonumber(n) or 0) end end))
 global("__url", fn("url", 1, function(_, u)
-  local t = u ~= nil and u ~= NULL and o.resolve(str(u)) -- about: e afins nao mudam o endereco
+  local t = u ~= nil and u ~= NULL and o.resolve(str(u)) -- about: and the like do not change the address
   if t then D.url = t if o.address then o.address(t) end end
   return D.url or o.url
 end))
--- cabecalhos que o script nao pode mandar
+-- headers the script is not allowed to send
 local FORBIDDEN = {}
 for w in ("accept-charset accept-encoding access-control-request-headers access-control-request-method connection content-length cookie cookie2 " ..
   "date dnt expect host keep-alive origin referer set-cookie te trailer transfer-encoding upgrade via"):gmatch("%S+") do FORBIDDEN[w] = true end
--- cookies, redirecionamentos e CORS sao de quem faz o pedido (o.http)
+-- cookies, redirects and CORS belong to whoever makes the request (o.http)
 global("__http", fn("http", 6, function(_, u, method_, body, headers, cb, credentials)
   local url = o.resolve(str(u)) or str(u)
   local h, typed = {}, false
@@ -953,9 +952,9 @@ global("__http", fn("http", 6, function(_, u, method_, body, headers, cb, creden
       if not (FORBIDDEN[n] or n:find("^sec%-") or n:find("^proxy%-")) then h[k], typed = str(R.G(headers, k)), typed or n == "content-type" end
     end
   end
-  -- os textos do motor nao sao UTF-8; o servidor espera UTF-8
+  -- the engine's strings are not UTF-8; the server expects UTF-8
   body = (body ~= nil and body ~= NULL) and R.bytes.utf8(str(body)) or nil
-  -- sem isto o CC manda todo corpo como formulario
+  -- without this, the CC sends every body as a form
   if body and not typed then h["Content-Type"] = "text/plain;charset=UTF-8" end
   o.http(url, str(method_):upper(), body, h, function(status, text_, type_, final, got)
     local seen = {}
@@ -966,7 +965,7 @@ global("__http", fn("http", 6, function(_, u, method_, body, headers, cb, creden
   end, credentials == "omit" and "omit" or credentials == "include" and "include" or "same-origin")
 end))
 local store = o.storage or {}
-local STORAGE_MAX = 262144 -- por origem, na memoria (no disco o teto e menor: sitedata)
+local STORAGE_MAX = 262144 -- per origin, in memory (on disk the cap is smaller: sitedata)
 local function storage(kind)
   store[kind] = store[kind] or {}
   local t = store[kind]
@@ -1041,7 +1040,7 @@ if (!g.requestAnimationFrame) { g.requestAnimationFrame = function(f){ return se
 } }).run(window);
 ]==]
 
--- APIs web que os frameworks esperam encontrar
+-- web APIs that frameworks expect to find
 local WEBAPI = [==[
 (class { static run(g){
 var P = g.__protos, upgrade = g.__upgrade, tagged = g.__tagged, random = g.__random, doc = g.document;
