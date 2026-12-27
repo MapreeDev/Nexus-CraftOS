@@ -1,0 +1,226 @@
+package dev.mapree.nexusrelay;
+
+import org.bytedeco.ffmpeg.avcodec.*;
+import org.bytedeco.ffmpeg.avformat.*;
+import org.bytedeco.ffmpeg.avutil.*;
+import org.bytedeco.ffmpeg.swresample.SwrContext;
+import org.bytedeco.ffmpeg.swscale.SwsContext;
+import org.bytedeco.javacpp.*;
+
+import java.io.IOException;
+import java.util.*;
+
+import static org.bytedeco.ffmpeg.global.avcodec.*;
+import static org.bytedeco.ffmpeg.global.avformat.*;
+import static org.bytedeco.ffmpeg.global.avutil.*;
+import static org.bytedeco.ffmpeg.global.swresample.*;
+import static org.bytedeco.ffmpeg.global.swscale.*;
+
+/**
+ * Uma entrada do FFmpeg: entrega video em RGB a 20 quadros/s (um byte[] por
+ * tamanho de tela) e/ou audio PCM u8 mono 48 kHz. Sem arquivo intermediario.
+ */
+final class Media implements AutoCloseable {
+    static final int FPS = 20, RATE = 48000;
+
+    final ArrayDeque<byte[][]> frames = new ArrayDeque<>();
+    final Pcm audio = new Pcm();
+    boolean eof;
+
+    private final AVFormatContext fmt = avformat_alloc_context();
+    private final AVPacket packet = av_packet_alloc();
+    private final AVFrame frame = av_frame_alloc();
+    private AVCodecContext vdec, adec;
+    private int vi = -1, ai = -1;
+    private SwrContext swr;
+    private final int[][] sizes;
+    private final SwsContext[] sws;
+    private final double base;
+    private AVFrame held; // ultimo quadro, ainda nao emitido ate o proximo chegar
+    private long next;    // proximo quadro de saida
+
+    static {
+        av_log_set_level(AV_LOG_ERROR);
+    }
+
+    /** sizes: {largura, altura} em celulas; vazio = sem video */
+    Media(String url, int[][] sizes, boolean wantAudio, double start, String userAgent) throws IOException {
+        this.sizes = sizes;
+        sws = new SwsContext[sizes.length];
+        var options = new AVDictionary(null);
+        if (url.startsWith("http")) {
+            av_dict_set(options, "protocol_whitelist", "http,https,tcp,tls,crypto", 0);
+            av_dict_set(options, "reconnect", "1", 0);
+            av_dict_set(options, "reconnect_streamed", "1", 0);
+            av_dict_set(options, "reconnect_delay_max", "5", 0);
+            av_dict_set(options, "rw_timeout", "20000000", 0);
+            if (userAgent != null) av_dict_set(options, "user_agent", userAgent, 0);
+        }
+        try {
+            check(avformat_open_input(fmt, url, null, options), "abrir");
+            check(avformat_find_stream_info(fmt, (PointerPointer<?>) null), "ler");
+            if (sizes.length > 0) {
+                vi = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, (AVCodec) null, 0);
+                check(vi, "achar o v\u00eddeo");
+                vdec = decoder(vi);
+            }
+            if (wantAudio) {
+                ai = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, (AVCodec) null, 0);
+                if (ai >= 0) adec = decoder(ai);
+            }
+            long first = fmt.start_time() == AV_NOPTS_VALUE ? 0 : fmt.start_time();
+            if (start > 0) av_seek_frame(fmt, -1, first + (long) (start * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD);
+            base = first / (double) AV_TIME_BASE + start;
+        } catch (IOException e) {
+            close();
+            throw e;
+        } finally {
+            av_dict_free(options);
+        }
+    }
+
+    private static void check(int code, String what) throws IOException {
+        if (code >= 0) return;
+        byte[] msg = new byte[128];
+        av_strerror(code, msg, msg.length);
+        throw new IOException("N\u00e3o consegui " + what + " o v\u00eddeo (" + new String(msg).trim() + ")");
+    }
+
+    private AVCodecContext decoder(int stream) throws IOException {
+        var par = fmt.streams(stream).codecpar();
+        var codec = avcodec_find_decoder(par.codec_id());
+        if (codec == null) throw new IOException("Formato de v\u00eddeo sem decodificador");
+        var ctx = avcodec_alloc_context3(codec);
+        check(avcodec_parameters_to_context(ctx, par), "preparar");
+        ctx.thread_count(2);
+        check(avcodec_open2(ctx, codec, (AVDictionary) null), "decodificar");
+        return ctx;
+    }
+
+    /** le um pacote; no fim esvazia os decodificadores e marca eof */
+    void pump() throws IOException {
+        if (eof) return;
+        if (av_read_frame(fmt, packet) < 0) {
+            if (vdec != null) decode(vdec, null, true);
+            if (adec != null) decode(adec, null, false);
+            if (held != null) emit();
+            eof = true;
+            return;
+        }
+        if (packet.stream_index() == vi) decode(vdec, packet, true);
+        else if (packet.stream_index() == ai) decode(adec, packet, false);
+        av_packet_unref(packet);
+    }
+
+    private void decode(AVCodecContext ctx, AVPacket p, boolean video) throws IOException {
+        if (avcodec_send_packet(ctx, p) < 0) return; // pacote estragado: pula
+        while (avcodec_receive_frame(ctx, frame) >= 0) {
+            long pts = frame.best_effort_timestamp();
+            double t = pts == AV_NOPTS_VALUE ? -1 : pts * av_q2d(fmt.streams(video ? vi : ai).time_base()) - base;
+            if (video) video(t);
+            else sound(t);
+            av_frame_unref(frame);
+        }
+    }
+
+    // como o filtro fps: cada quadro de saida e o ultimo de entrada ate aquele instante
+    private void video(double t) throws IOException {
+        if (t < -0.5 / FPS) return;
+        long slot = Math.round(t * FPS);
+        while (held != null && next < slot) emit();
+        if (held != null) av_frame_free(held);
+        held = av_frame_clone(frame);
+    }
+
+    private void emit() throws IOException {
+        byte[][] out = new byte[sizes.length][];
+        for (int i = 0; i < sizes.length; i++) out[i] = scale(i);
+        frames.add(out);
+        next++;
+    }
+
+    // reduz por area, mantendo a proporcao, com bordas pretas
+    private byte[] scale(int i) throws IOException {
+        int ow = sizes[i][0] * 2, oh = sizes[i][1] * 3, iw = held.width(), ih = held.height();
+        int w = (int) Math.max(1, Math.min(ow, Math.round((double) oh * iw / ih)));
+        int h = (int) Math.max(1, Math.min(oh, Math.round((double) ow * ih / iw)));
+        sws[i] = sws_getCachedContext(sws[i], iw, ih, held.format(), w, h, AV_PIX_FMT_RGB24, SWS_AREA, null, null, (double[]) null);
+        if (sws[i] == null) throw new IOException("N\u00e3o consegui redimensionar o v\u00eddeo");
+        if (held.colorspace() == AVCOL_SPC_BT709) {
+            sws_setColorspaceDetails(sws[i], sws_getCoefficients(SWS_CS_ITU709), held.color_range() == AVCOL_RANGE_JPEG ? 1 : 0,
+                    sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
+        }
+        int stride = (w * 3 + 63) / 64 * 64;
+        var buffer = new BytePointer((long) stride * h + 64);
+        var planes = new PointerPointer<>(4).put(0, buffer);
+        var strides = new IntPointer(4).put(stride, 0, 0, 0);
+        sws_scale(sws[i], held.data(), held.linesize(), 0, ih, planes, strides);
+        byte[] out = new byte[ow * oh * 3];
+        for (int y = 0; y < h; y++) {
+            buffer.position((long) y * stride).get(out, ((y + (oh - h) / 2) * ow + (ow - w) / 2) * 3, w * 3);
+        }
+        buffer.position(0).close();
+        planes.close();
+        strides.close();
+        return out;
+    }
+
+    private void sound(double t) throws IOException {
+        int n = frame.nb_samples();
+        if (t >= -1 && t + (double) n / frame.sample_rate() < 0) return;
+        if (swr == null) {
+            var mono = new AVChannelLayout();
+            av_channel_layout_default(mono, 1);
+            swr = new SwrContext(null);
+            check(swr_alloc_set_opts2(swr, mono, AV_SAMPLE_FMT_U8, RATE, frame.ch_layout(), frame.format(), frame.sample_rate(), 0, null), "converter o som d");
+            check(swr_init(swr), "converter o som d");
+        }
+        int room = swr_get_out_samples(swr, n);
+        var buffer = new BytePointer((long) room);
+        var out = new PointerPointer<>(1).put(0, buffer);
+        int got = swr_convert(swr, out, room, frame.extended_data(), n);
+        if (got > 0) {
+            byte[] pcm = new byte[got];
+            buffer.get(pcm);
+            int skip = t < 0 && t > -1 ? (int) Math.min(got, -t * RATE) : 0; // antes do ponto pedido
+            audio.write(pcm, skip, got - skip);
+        }
+        buffer.close();
+        out.close();
+    }
+
+    @Override
+    public void close() {
+        if (held != null) av_frame_free(held);
+        held = null;
+        for (var s : sws) if (s != null) sws_freeContext(s);
+        if (swr != null) swr_free(swr);
+        if (vdec != null) avcodec_free_context(vdec);
+        if (adec != null) avcodec_free_context(adec);
+        av_frame_free(frame);
+        av_packet_free(packet);
+        if (!fmt.isNull()) avformat_close_input(fmt);
+    }
+
+    /** fila de bytes */
+    static final class Pcm {
+        private byte[] data = new byte[1 << 17];
+        private int size;
+
+        int size() {
+            return size;
+        }
+
+        void write(byte[] b, int off, int len) {
+            if (size + len > data.length) data = Arrays.copyOf(data, Math.max(data.length * 2, size + len));
+            System.arraycopy(b, off, data, size, len);
+            size += len;
+        }
+
+        byte[] take(int n) {
+            byte[] out = Arrays.copyOf(data, n);
+            System.arraycopy(data, n, data, 0, size -= n);
+            return out;
+        }
+    }
+}

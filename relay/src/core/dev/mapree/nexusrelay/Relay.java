@@ -1,0 +1,217 @@
+package dev.mapree.nexusrelay;
+
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.regex.Pattern;
+
+/** Os mesmos pedidos de video/server.py, por HTTP ou pelo cano do mod. */
+public final class Relay {
+    private static final int MAX_SESSIONS = 4, IDLE_SECONDS = 60;
+    private static final Pattern CHUNK = Pattern.compile("/(c|close)/([0-9a-f]{12})(?:/(\\d{1,6}))?");
+    private static final Pattern SIZE = Pattern.compile("(\\d{1,3})x(\\d{1,3})");
+    private static final String CSS = """
+            body{margin:0;background:#0f0f0f;color:#f1f1f1}a{color:#f1f1f1;display:block}.t{background:#212121;padding:8px 16px;display:flex;gap:16px;align-items:center}
+            .t b{color:#ff0033}.t .s{background:#3d3d3d;padding:0 16px;flex:1}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;padding:16px}
+            img{width:100%;aspect-ratio:4/3;object-fit:cover}.c{color:#aaaaaa}h3{margin:16px 16px 0;color:#ff0033}""";
+
+    private final Map<String, Session> sessions = new LinkedHashMap<>();
+    private final SecureRandom random = new SecureRandom();
+
+    Relay() {
+        var timer = Executors.newSingleThreadScheduledExecutor(r -> {
+            var t = new Thread(r);
+            t.setDaemon(true);
+            return t;
+        });
+        timer.scheduleWithFixedDelay(this::reap, 10, 10, TimeUnit.SECONDS);
+    }
+
+    /** java -jar nexus-relay.jar [porta] [endereco]  |  --pipe (usado pelo mod) */
+    public static void main(String[] args) throws Exception {
+        var relay = new Relay();
+        if (args.length > 0 && args[0].equals("--pipe")) {
+            relay.pipe(System.in, System.out);
+            System.exit(0);
+        }
+        var address = new InetSocketAddress(args.length > 1 ? args[1] : "127.0.0.1", args.length > 0 ? Integer.parseInt(args[0]) : 8791);
+        relay.serve(address);
+        System.out.println("nexus-relay em http://" + address.getHostString() + ":" + address.getPort());
+    }
+
+    HttpServer serve(InetSocketAddress address) throws IOException {
+        var server = HttpServer.create(address, 0);
+        server.createContext("/", x -> {
+            try (x) {
+                var u = x.getRequestURI();
+                var r = handle(u.getRawPath() + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery()));
+                x.getResponseHeaders().set("Content-Type", r.type());
+                x.sendResponseHeaders(r.status(), r.body().length == 0 ? -1 : r.body().length);
+                x.getResponseBody().write(r.body());
+            }
+        });
+        server.setExecutor(Executors.newFixedThreadPool(16));
+        server.start();
+        return server;
+    }
+
+    void pipe(InputStream in, PrintStream out) throws IOException {
+        System.setOut(System.err); // nada alem das respostas sai no cano
+        var pool = Executors.newFixedThreadPool(16);
+        var lines = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        for (String line; (line = lines.readLine()) != null; ) {
+            var part = line.split(" ", 2);
+            pool.execute(() -> {
+                var r = handle(part[1]);
+                synchronized (out) {
+                    var head = (part[0] + " " + r.status() + " " + r.body().length + "\n").getBytes(StandardCharsets.UTF_8);
+                    out.write(head, 0, head.length);
+                    out.write(r.body(), 0, r.body().length);
+                    out.flush();
+                }
+            });
+        }
+    }
+
+    Reply handle(String target) {
+        try {
+            int mark = target.indexOf('?');
+            var path = mark < 0 ? target : target.substring(0, mark);
+            var q = query(mark < 0 ? "" : target.substring(mark + 1));
+            switch (path) {
+                case "/ok": return Reply.text(200, "ok");
+                case "/home": return home();
+                case "/search": {
+                    var s = q.getOrDefault("q", "").strip();
+                    s = s.substring(0, Math.min(100, s.length()));
+                    var items = s.isEmpty() ? List.<YouTube.Item>of() : YouTube.search(s, 12);
+                    return page(s + " - YouTube", Collections.singletonMap(null, items));
+                }
+                case "/open": return open(q);
+                default:
+            }
+            var m = CHUNK.matcher(path);
+            if (m.matches()) {
+                Session s;
+                synchronized (sessions) {
+                    s = m.group(1).equals("close") ? sessions.remove(m.group(2)) : sessions.get(m.group(2));
+                }
+                if (s != null) {
+                    if (m.group(1).equals("close")) {
+                        s.close();
+                        return Reply.text(200, "ok");
+                    }
+                    var r = s.get(m.group(3) == null ? 0 : Integer.parseInt(m.group(3)));
+                    if (r.status() == 502) YouTube.forget(s.info); // o endereco pode ter vencido
+                    return r;
+                }
+            }
+            return Reply.text(404, "nada aqui");
+        } catch (Exception | LinkageError e) {
+            var msg = String.valueOf(e.getMessage());
+            return Reply.text(502, msg.substring(0, Math.min(200, msg.length())));
+        }
+    }
+
+    private Reply open(Map<String, String> q) throws IOException {
+        var id = q.getOrDefault("v", "");
+        List<int[]> sizes = new ArrayList<>();
+        boolean bad = false;
+        for (var s : q.getOrDefault("s", "").split(",")) {
+            var m = SIZE.matcher(s);
+            if (!m.matches() || sizes.size() == 3) continue;
+            int w = Integer.parseInt(m.group(1)), h = Integer.parseInt(m.group(2));
+            bad |= w < 8 || w > 164 || h < 3 || h > 81;
+            sizes.add(new int[] {w, h});
+        }
+        if (!YouTube.ID.matcher(id).matches() || sizes.isEmpty() || bad) return Reply.text(400, "pedido inv\u00e1lido");
+        int start = (int) Math.max(0, Math.min(86400, Double.parseDouble(q.getOrDefault("t", "0"))));
+        var info = YouTube.info(id);
+        var session = new Session(info, sizes.toArray(int[][]::new), start);
+        var sid = String.format("%012x", random.nextLong() >>> 16);
+        synchronized (sessions) {
+            sessions.put(sid, session);
+            while (sessions.size() > MAX_SESSIONS) {
+                var oldest = Collections.min(sessions.entrySet(), Comparator.comparingLong(e -> e.getValue().used)).getKey();
+                sessions.remove(oldest).close();
+            }
+        }
+        return Reply.text(200, sid + " " + info.duration() + " " + Session.SECS + "\n" + info.title());
+    }
+
+    private void reap() {
+        synchronized (sessions) {
+            sessions.values().removeIf(s -> {
+                boolean old = System.currentTimeMillis() - s.used > IDLE_SECONDS * 1000;
+                if (old) s.close();
+                return old;
+            });
+        }
+    }
+
+    private Reply home() throws Exception {
+        Map<String, List<YouTube.Item>> sections = new LinkedHashMap<>();
+        sections.put("Filmes livres", YouTube.LIVRES.entrySet().stream()
+                .map(e -> new YouTube.Item(e.getKey(), e.getValue().title(), "Blender", e.getValue().duration())).toList());
+        String[][] names = {{"Minecraft", "minecraft brasil"}, {"M\u00fasica", "musicas mais tocadas clipe oficial"}, {"Games", "gameplay brasil"}};
+        var found = Arrays.stream(names).map(n -> CompletableFuture.supplyAsync(() -> {
+            try {
+                return YouTube.search(n[1], 6);
+            } catch (IOException e) {
+                throw new CompletionException(e);
+            }
+        })).toList();
+        String problem = null;
+        for (int i = 0; i < names.length; i++) {
+            try {
+                sections.put(names[i][0], found.get(i).join());
+            } catch (CompletionException e) {
+                problem = e.getCause().getMessage(); // os filmes livres continuam na pagina
+            }
+        }
+        var r = page("YouTube", sections);
+        if (problem == null) return r;
+        var body = new String(r.body(), StandardCharsets.UTF_8) + "<p>" + escape(problem);
+        return new Reply(200, body.getBytes(StandardCharsets.UTF_8), r.type());
+    }
+
+    static Reply page(String title, Map<String, List<YouTube.Item>> sections) {
+        var b = new StringBuilder("<!doctype html><title>").append(escape(title)).append("</title><style>").append(CSS)
+                .append("</style><div class=t><a href=\"https://www.youtube.com/\"><b>YouTube</b></a><a class=s href=\"browser:edit:yt \">Buscar v\u00eddeo...</a></div>");
+        sections.forEach((name, items) -> {
+            if (name != null) b.append("<h3>").append(escape(name)).append("</h3>");
+            b.append("<div class=g>");
+            for (var x : items) {
+                b.append("<a href=\"https://www.youtube.com/watch?v=").append(x.id()).append("\"><img src=\"https://i.ytimg.com/vi/").append(x.id())
+                        .append("/mqdefault.jpg\" alt=\"\"><div>").append(escape(x.title())).append("</div><div class=c>")
+                        .append(escape(x.channel())).append(' ').append(clock(x.seconds())).append("</div></a>");
+            }
+            b.append("</div>");
+            if (items.isEmpty()) b.append("<p>Nada encontrado</p>");
+        });
+        return new Reply(200, b.toString().getBytes(StandardCharsets.UTF_8), "text/html; charset=utf-8");
+    }
+
+    private static String clock(long s) {
+        if (s <= 0) return "";
+        return s >= 3600 ? String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format("%d:%02d", s / 60, s % 60);
+    }
+
+    private static String escape(String s) {
+        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#x27;");
+    }
+
+    private static Map<String, String> query(String q) {
+        Map<String, String> out = new HashMap<>();
+        for (var pair : q.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) out.putIfAbsent(pair.substring(0, eq), URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8));
+        }
+        return out;
+    }
+}

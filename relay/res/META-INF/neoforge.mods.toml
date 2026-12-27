@@ -1,0 +1,14 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "GPL-3.0-or-later"
+
+[[mods]]
+modId = "nexusrelay"
+version = "${file.jarVersion}"
+displayName = "Nexus Relay"
+description = "Video e busca do YouTube para o navegador Nexus no CC: Tweaked (so no servidor)."
+
+[[dependencies.nexusrelay]]
+modId = "computercraft"
+type = "required"
+versionRange = "[1.113,)"
