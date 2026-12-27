@@ -1,0 +1,28 @@
+-- o otimizador nao pode mudar o comportamento: programas aleatorios (test/js/fuzz.js) contra a saida do Node,
+-- e a forma do codigo que ele promete gerar
+_ENV = _ENV or _G
+if jit then jit.off() end
+bit32 = bit32 or bit
+local function read(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
+local function engine() return assert(loadfile("src/nexus/js/init.lua"))("src/nexus/js") end
+local failed = 0
+local function check(ok, msg) if not ok then failed = failed + 1 print("falhou: " .. msg) end end
+
+for i = 1, 6 do
+  local name = "test/js/opt/fuzz" .. i
+  local R, out = engine(), {}
+  R.log = function(_, text) out[#out + 1] = text end
+  local ok, err = R.run(read(name .. ".js"), "fuzz" .. i .. ".js")
+  if not ok then out[#out + 1] = "!! " .. tostring(err) end
+  local got, want = table.concat(out, "\n") .. "\n", read(name .. ".out")
+  if got ~= want then
+    local a, b = got:gmatch("[^\n]*"), want:gmatch("[^\n]*")
+    local n = 0
+    repeat n = n + 1 local x, y = a(), b() until x ~= y or not x
+    a, b = got:gmatch("[^\n]*"), want:gmatch("[^\n]*")
+    for _ = 1, n - 1 do a() b() end
+    check(false, ("fuzz%d linha %d: saiu %s, Node diz %s"):format(i, n, tostring(a()), tostring(b())))
+  end
+end
+
+print(failed == 0 and "OPT OK" or "OPT falhas: " .. failed)

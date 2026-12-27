@@ -373,7 +373,14 @@ local function numstr(n, radix)
     end
     return neg and "-" .. s or s
   end
-  if n == floor(n) and n < 1e21 and n > -1e21 then return n == 0 and "0" or format("%.0f", n) end
+  -- ate 2^53 todo digito e exato; acima, o JS mostra os digitos mais curtos e completa com zeros
+  if n == floor(n) and n < 2^53 and n > -2^53 then return n == 0 and "0" or format("%.0f", n) end
+  if n == floor(n) and n < 1e21 and n > -1e21 then
+    local d
+    for p = 14, 16 do d = format("%." .. p .. "e", n) if tonumber(d) == n then break end end
+    local sign, int, frac, e = d:match("^(%-?)(%d)%.(%d-)0*e%+(%d+)$")
+    return sign .. int .. frac .. ("0"):rep(tonumber(e) - #frac)
+  end
   local s
   for p = 15, 17 do s = format("%." .. p .. "g", n) if tonumber(s) == n then break end end
   local m, sign, e = s:match("^(.-)e([+-])0*(%d+)$")
@@ -464,6 +471,10 @@ function P(o, k)
   end
   typeError("Cannot read properties of " .. TOS(o) .. " (reading '" .. tostring(k) .. "')")
 end
+-- "o.x" de um primitivo sem chamar P no caminho dos objetos: BX(v).x == P(v, "x")
+local boxed
+local BOXED = setmetatable({}, {__index = function(_, k) return P(boxed, k) end})
+function R.BX(v) if v == nil then return nil end boxed = v return BOXED end
 -- chave JS -> chave crua; arrays usam numeros
 local function propkey(k)
   local t = type(k)

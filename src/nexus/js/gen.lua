@@ -271,7 +271,9 @@ local function generator(C)
     if ot == "str" then
       if name == "length" then return "#" .. pre(o), "num" end
     elseif simple(o) then
-      return "(" .. H("TY") .. "(" .. o .. ') == "table" and ' .. field(o, name) .. " or " .. H("P") .. "(" .. o .. ", " .. q(name) .. "))"
+      -- uma leitura so: "o.x or P(o, x)" chamava duas vezes o getter que devolve falso
+      local base = "(" .. H("TY") .. "(" .. o .. ') == "table" and ' .. o .. " or " .. H("BX") .. "(" .. o .. "))"
+      return isident(name) and base .. "." .. name or base .. "[" .. q(name) .. "]"
     end
     return H("P") .. "(" .. o .. ", " .. q(name) .. ")"
   end
