@@ -29,5 +29,5 @@ Para dispensar a ida ao servidor, o contrato de jogadores precisaria de um bilhe
 
 ## O que o navegador e o Node precisam ter
 
-- Navegador: `window.WebSocket`. O toque no speaker usa `window.nexus.note(instrumento, volume, tom)`; sem ele a chamada só pisca na tela.
+- Navegador: `window.WebSocket` e `AudioContext` (o toque sai no speaker, depois de um toque na página; a tela pisca de qualquer jeito).
 - Node: `http`, `ws` (`WebSocketServer({server, maxPayload})`), `fs`, `path`, `events` e `require('craftos').players`.

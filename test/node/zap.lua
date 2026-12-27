@@ -69,6 +69,9 @@ S.has(server.text(), "Zap em http://localhost:80", "o servidor sobe no nosso Nod
 a.browser("pc1")
 W.run(2000)
 b.browser("pc1")
+local notes = 0 -- speaker no computador 3
+b.env.peripheral = {getNames = function() return {"back", "left"} end, hasType = function(n, t) return t == (n == "left" and "speaker" or "modem") end,
+  wrap = function() return {playNote = function() notes = notes + 1 return true end} end}
 
 -- ===== vincular pelo codigo =====
 local function login(C, p)
@@ -131,6 +134,7 @@ S.eq(times(a, "voce caiu"), 1, "a que veio durante a queda aparece uma vez")
 click(a, "Chamar")
 see(a, "chamando Bia")
 see(b, "Ana est\225 chamando")
+wait(function() return notes >= 2 end, "o speaker do outro computador toca")
 click(b, "Atender")
 see(a, "Ao vivo com Bia")
 see(b, "Ao vivo com Ana")

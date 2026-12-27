@@ -113,10 +113,21 @@
   }
 
   // ===== chamada =====
+  var audio;
+  function beep(frequency, wait) {
+    var o = audio.createOscillator(), at = audio.currentTime + wait;
+    o.frequency.value = frequency;
+    o.connect(audio.destination);
+    o.start(at);
+    o.stop(at + 0.2);
+  }
   function ring() {
-    var note = window.nexus && window.nexus.note;
-    // speaker: so toca se o navegador oferecer window.nexus.note
-    if (note) window.nexus.note('bell', 3, 12);
+    // o navegador so deixa sair som depois de um toque na pagina; a tela pisca de qualquer jeito
+    if (window.AudioContext) {
+      audio = audio || new AudioContext();
+      beep(740, 0);
+      beep(587, 0.25);
+    }
     $('who').className = $('who').className === 'bar' ? 'bar flash' : 'bar';
   }
   function startCall(who, state) {

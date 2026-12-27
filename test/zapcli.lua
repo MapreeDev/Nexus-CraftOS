@@ -11,7 +11,6 @@ local function photo(name) shot(PC, "zap-" .. name .. tag) end
 
 -- o WebSocket falso manda cada quadro por POST /ws e recebe na resposta o que o roteiro enfileirou
 local FAKE = [==[<script>
-window.nexus = {note: function (i) { fetch('https://zap.test/ws?note' + Math.random(), {method: 'POST', body: 'note ' + i}) }};
 window.WebSocket = function (url) {
   var ws = this, dead = false, seq = 0;
   function post(d) {
@@ -30,6 +29,9 @@ window.WebSocket = function (url) {
 </script>]==]
 local function file(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
 local sent, inbox = {}, {}
+local notes = 0 -- o speaker de mentira
+peripheral = {getNames = function() return {"left"} end, hasType = function(_, t) return t == "speaker" end,
+  wrap = function() return {playNote = function() notes = notes + 1 return true end} end}
 local function push(s) inbox[#inbox + 1] = s end
 http.get = function(o)
   local path = o.url:match("^https://zap%.test(.*)$")
@@ -131,7 +133,7 @@ local script = coroutine.wrap(function()
 
   -- chamada recebida: toca (tela e speaker), atende e as letras aparecem na hora
   push('{"t":"ring","name":"Bia"}')
-  see("Bia est\225 chamando") got("^note bell") photo("toque")
+  see("Bia est\225 chamando") wait(function() return notes >= 2 end, "o speaker toca") photo("toque")
   tap("Atender") got('"t":"answer","ok":true')
   push('{"t":"talk","name":"Bia"}')
   see("Ao vivo com Bia")
@@ -147,18 +149,15 @@ local script = coroutine.wrap(function()
   tap("Desligar") got('"t":"hang"')
   push('{"t":"end","why":"desligou"}')
   see("desligou") see("recado numero 60")
-  local notes = 0 for _, s in ipairs(sent) do if s:find("^note") then notes = notes + 1 end end
-
   if not mon then tap("Voltar") end
   tap("Novo grupo") tap("[ ] Bia") see("[x] Bia") tap("Nome do grupo") typed("Mina") tap("Criar")
   got('"t":"group","name":"Mina","members":%["b"%]')
   push('{"t":"conv","conv":{"id":"g2","name":"Mina","group":true,"got":0,"read":0,"mine":0}}')
   push('{"t":"made","conv":"g2"}')
   see("Mina")
-  local c = #sent
-  local t = os.clock() while os.clock() - t < 0.3 do coroutine.yield({"nada"}) end
-  local after = 0 for i = c + 1, #sent do if sent[i]:find("^note") then after = after + 1 end end
-  if after > 0 then fail("continuou tocando depois de encerrar") end
+  local c = notes
+  local t = os.clock() while os.clock() - t < 2.5 do due() coroutine.yield({"nada"}) end
+  if notes > c then fail("continuou tocando depois de encerrar") end
 
   -- o servidor nao gravou: o texto nao se perde, vai de novo com o mesmo id
   tap("Mensagem") typed("guarde") enter()
