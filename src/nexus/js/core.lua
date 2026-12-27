@@ -225,7 +225,7 @@ local function addkey(o, k)
   if s.dict then
     local n = s.n + 1
     s.n, s[n], s.has[k] = n, k, n
-    if isint(k) then s.int = true end
+    if not s.int and isint(k) then s.int = true end
     return
   end
   local nx = s.next[k]
