@@ -417,7 +417,7 @@ function M.paint(root, cols, T0, T1, getimg)
       if boxed and not f.b.root and y2 - y1 >= 2 and y2 - y1 <= 6 then dy, y2 = centre(f, y, y1, y2) end
       -- numa linha so, borda em cima e embaixo risca o texto: vira fundo
       field = y2 - y1 == 1 and (f.b.field or s.out == "atom" and s.b1 > 0 and s.b3 > 0)
-      local bgc = s.bg or field and {s.bc1[1], s.bc1[2], s.bc1[3], s.bc1[4] * 0.3}
+      local bgc = s.bg or field and s.bc1 and {s.bc1[1], s.bc1[2], s.bc1[3], s.bc1[4] * 0.3}
       local function back()
         if bgc and x2 > x1 then
           if y2 == y1 and f.h > 0 and bgc[4] * op > 0.05 then
