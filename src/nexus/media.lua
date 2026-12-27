@@ -98,6 +98,17 @@ function M.scan(html, base)
   return found
 end
 
+-- player do Blogger (muitos sites usam): a pagina dele so traz script, que pede o endereco ao servidor com o token do iframe
+local function blogger(u)
+  local token = u:match("^https://www%.blogger%.com/video%.g%?.-token=([%w_%-]+)")
+  if not token then return end
+  local body = W.get("https://www.blogger.com/_/BloggerVideoPlayerUi/data/batchexecute?rpcids=WcwnYd&rt=c",
+    "f.req=" .. W.urlencode('[[["WcwnYd","[\\"' .. token .. '\\",\\"\\",0]",null,"generic"]]]'), u)
+  local found = (body or ""):match('(https://[%w%-%.]+%.googlevideo%.com/videoplayback[^"]*)')
+  if not found then return nil, "O Blogger n\227o entregou o v\237deo (removido ou bloqueado)" end
+  found = found:gsub("\\+u(%x%x%x%x)", function(h) return string.char(tonumber(h, 16) % 256) end):gsub("\\+$", "")
+  return {url = found, ref = u}
+end
 -- alvo {url=} ou {frame=} -> {url=, ref=} ou {id=} (YouTube), ou nil e o motivo em uma linha
 function M.resolve(target, page, youtube)
   local first = target.url or target.frame
@@ -110,6 +121,8 @@ function M.resolve(target, page, youtube)
     id = youtube(u)
     if id then return {id = id} end
     if W.isMedia(u) then return {url = u, ref = ref} end
+    local clip, refused = blogger(u)
+    if clip or refused then return clip, refused end
     asked = asked + 1
     local html, kind, code, final = W.get(u, nil, ref)
     if not html then why = "N\227o abri o player: " .. tostring(kind)

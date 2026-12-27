@@ -14,6 +14,7 @@ import java.util.*;
 /** Video de um endereco qualquer: arquivo (MP4, WebM...) ou HLS, lido em fluxo pela guarda de rede. */
 final class Web {
     private static final int PLAYLIST = 2 << 20, TRIES = 3, LONGEST = 6 * 3600;
+    static int piece = 2 << 20; // arquivo pedido em pedacos: ha servidor que entrega o arquivo inteiro no ritmo do video, e a largada demora
     private static final long SKIP = 512 << 10, PROBE_MILLIS = 30_000;
 
     /** abre o endereco e confere que e um video tocavel */
@@ -126,7 +127,11 @@ final class Web {
     }
 
     private static Net.Response answered(Net net, String url, String page, long from) throws IOException {
-        var r = net.get(url, page, from);
+        return answered(net, url, page, from, -1);
+    }
+
+    private static Net.Response answered(Net net, String url, String page, long from, long to) throws IOException {
+        var r = net.get(url, page, from, to);
         if (r.status() >= 400 && !(r.status() == 416 && from > 0)) {
             r.close();
             throw new IOException("O site recusou o v\u00eddeo (HTTP " + r.status() + ")");
@@ -179,7 +184,7 @@ final class Web {
         }
 
         private void connect() throws IOException {
-            r = answered(net, url, page, pos);
+            r = answered(net, url, page, pos, pos + piece - 1);
             if (r.status() == 416) return;
             var range = r.headers().getOrDefault("content-range", "");
             long total = r.status() == 206 ? Long.parseLong("0" + range.substring(range.indexOf('/') + 1).replaceAll("\\D", "")) : r.length();
@@ -196,6 +201,10 @@ final class Web {
                     if (r == null) connect();
                     if (r.status() == 416) return -1;
                     int n = r.body().read(b, 0, len);
+                    if (n < 0 && r.status() == 206 && pos < size && tries < TRIES) { // acabou so o pedaco
+                        close();
+                        continue;
+                    }
                     if (n < 0) return -1;
                     pos += n;
                     got += n;

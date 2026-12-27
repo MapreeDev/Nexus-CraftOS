@@ -34,9 +34,9 @@ f = M.scan([[<iframe src="https://ads.test/b" width="1" height="1"></iframe><ifr
 eq(table.concat(f.frames, " "), "https://site.test/player?id=2 https://v.test/embed/3", "so iframes com cara de player")
 
 -- siga o iframe ate dois niveis, com o Referer de cada pagina
-local web, asked = {}, {}
+local web, asked, posted = {}, {}, nil
 W.get = function(u, post, referer)
-  asked[#asked + 1] = u .. " <- " .. tostring(referer)
+  asked[#asked + 1], posted = u .. " <- " .. tostring(referer), post or posted
   if not web[u] then return "nada", "text/html", 404, u end
   return web[u], "text/html", 200, u
 end
@@ -55,6 +55,22 @@ eq(none, nil, "tres niveis e demais")
 eq(type(why) == "string" and why:find("script") ~= nil, true, "motivo: " .. tostring(why))
 none, why = M.resolve({frame = "https://fora.test/embed"}, PAGE, yt)
 eq(why and why:find("404") ~= nil, true, "motivo do erro do site: " .. tostring(why))
+-- ha sites que amarram o endereco do video a quem o pediu: o relay se apresenta igual ao navegador
+local function agent(path) local h = assert(io.open(path)) local s = h:read("*a") h:close() return s:match("Mozilla/5%.0 %(compatible; [^)]+%)") end
+eq(agent("relay/src/core/dev/mapree/nexusrelay/Net.java"), agent("src/nexus/webnet.lua"), "mesma identificacao no navegador e no relay")
+-- player do Blogger: a pagina so traz script; o endereco vem do mesmo pedido que o player faz
+local RPC = "https://www.blogger.com/_/BloggerVideoPlayerUi/data/batchexecute?rpcids=WcwnYd&rt=c"
+web[RPC] = [==[)]}'
+
+99
+[["wrb.fr","WcwnYd","[1,null,[[\"https://rr2.googlevideo.com/videoplayback?expire\\u003d17,\\u0026itag\\u003d18\",[18]],[\"https://rr2.googlevideo.com/videoplayback?itag\\u003d22\",[22]]]]",null]]
+]==]
+r = M.resolve({frame = "https://www.blogger.com/video.g?token=AD6v_-x"}, PAGE, yt)
+eq(r and r.url, "https://rr2.googlevideo.com/videoplayback?expire=17,&itag=18", "blogger")
+eq(posted, "f.req=" .. W.urlencode('[[["WcwnYd","[\\"AD6v_-x\\",\\"\\",0]",null,"generic"]]]'), "pedido do blogger")
+web[RPC] = "[[\"wrb.fr\",\"WcwnYd\",null]]"
+none, why = M.resolve({frame = "https://www.blogger.com/video.g?token=x"}, PAGE, yt)
+eq(why and why:find("Blogger") ~= nil, true, "motivo do blogger: " .. tostring(why))
 eq(M.resolve({frame = "https://www.youtube.com/embed/abcdefghijk"}, PAGE, yt).id, "abcdefghijk", "youtube pelo caminho de sempre")
 eq(M.resolve({url = "https://cdn.test/a.mp4"}, PAGE, yt).ref, PAGE, "video da propria pagina")
 

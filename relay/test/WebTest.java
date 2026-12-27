@@ -44,14 +44,16 @@ final class WebTest {
                         x.sendResponseHeaders(path.equals("/proibido") ? 403 : 404, -1);
                         return;
                     }
-                    int from = 0, status = 200;
+                    int from = 0, to = d.length - 1, status = 200;
                     if (ranges && range != null) {
                         from = Integer.parseInt(range.substring(6, range.indexOf('-')));
+                        var last = range.substring(range.indexOf('-') + 1);
+                        if (!last.isEmpty()) to = Math.min(to, Integer.parseInt(last));
                         status = 206;
-                        x.getResponseHeaders().set("Content-Range", "bytes " + from + "-" + (d.length - 1) + "/" + d.length);
+                        x.getResponseHeaders().set("Content-Range", "bytes " + from + "-" + to + "/" + d.length);
                     }
-                    x.sendResponseHeaders(status, d.length - from);
-                    x.getResponseBody().write(d, from, d.length - from);
+                    x.sendResponseHeaders(status, to + 1 - from);
+                    x.getResponseBody().write(d, from, to + 1 - from);
                 } catch (IOException e) {
                     // o leitor fechou no meio: faz parte
                 }
@@ -182,8 +184,14 @@ final class WebTest {
         expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4");
         check(site.log.stream().anyMatch(s -> s.startsWith("/clip.mp4") && s.contains("ref=http://pagina.test/")), "referer " + site.log);
         expect(play(relay, site.url("/clip.mp4"), 1), 2, 20, "mp4 a partir de 1 s");
+        int whole = Web.piece;
+        Web.piece = 5000;
+        site.log.clear();
+        expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4 em pedacos");
+        check(site.log.stream().anyMatch(s -> s.contains("bytes=0-4999")) && site.log.stream().anyMatch(s -> s.contains("bytes=5000-9999")), "pedacos " + site.log);
         site.ranges = false;
         expect(play(relay, site.url("/clip.mp4"), 0), 2, 40, "mp4 sem Range");
+        Web.piece = whole;
         site.ranges = true;
     }
 
