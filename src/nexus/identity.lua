@@ -21,9 +21,11 @@ function M.draw(v)
   end
   v.t.setCursorBlink(false)
   line(0, "")
-  line(1, "Entrar em pc" .. open.server .. " como " .. open.name .. "?")
-  line(2, "O site vai saber quem voc\234 \233.")
-  line(3, "")
+  local one = "Entrar em " .. (open.host and open.host .. " (" .. open.pc .. ")" or open.pc) .. " como " .. open.name .. "?"
+  local long = #one > v.w -- nome comprido: o numero do computador e a pessoa nunca sao cortados
+  line(1, long and "Entrar em " .. open.pc .. " como " .. open.name .. "?" or one)
+  line(2, long and open.host or "O site vai saber quem voc\234 \233.")
+  line(3, long and "O site vai saber quem voc\234 \233." or "")
   local pad = line(4, "[ Sim ]      [ N\227o ]")
   open.row, open.yes, open.no = top + 4, pad + 1, pad + 14
   line(5, "")
@@ -65,7 +67,9 @@ local function issue(q, current)
   if not allowed[k] then
     q.page.refused = q.page.refused or {}
     if q.page.refused[k] then return nil, "recusado" end
-    open = {server = q.server, name = who.name, at = os.epoch("utc")}
+    -- pelo nome: os dois, porque o que se aprova e o computador
+    local host = q.page.url:lower():match("^%a+://([^/:?#]+)")
+    open = {host = host:sub(-6) == ".local" and host or nil, pc = "pc" .. q.server, server = q.server, name = who.name, at = os.epoch("utc")}
     redraw()
     local _, yes = os.pullEvent("nexus_answer")
     open = nil

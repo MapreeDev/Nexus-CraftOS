@@ -58,15 +58,14 @@ end
 -- um dono por nome: o ja conhecido, se respondeu; o usuario e avisado da disputa e da troca
 local function choose(name, rows)
   if api then return rows[1] end
-  local pick, ids = rows[1], {}
+  local pick, disputed = rows[1], false
   for _, r in ipairs(rows) do
     if r.id == known[name] then pick = r end
-    ids[#ids + 1] = "pc" .. r.id
+    disputed = disputed or r.id ~= rows[1].id
   end
-  table.sort(ids)
-  local full = name .. ".local"
-  if ids[2] then warnings[name] = full .. ": " .. table.concat(ids, " e ") .. " respondem; usando pc" .. pick.id
-  elseif known[name] and known[name] ~= pick.id then warnings[name] = full .. " agora \233 pc" .. pick.id .. " (antes pc" .. known[name] .. ")"
+  local full = name .. ".local" -- os avisos cabem na barra de estado
+  if disputed then warnings[name] = full .. " em disputa: usando pc" .. pick.id
+  elseif known[name] and known[name] ~= pick.id then warnings[name] = full .. " agora \233 pc" .. pick.id .. " (era pc" .. known[name] .. ")"
   else warnings[name] = nil end
   known[name] = pick.id
   return pick

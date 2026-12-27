@@ -163,7 +163,7 @@ local function wrap(tag, url)
   return '<style>body{margin:0;background:#111}img,video{display:block;margin:0 auto;max-width:100%}video{width:100%}</style><title>' .. (src:match("([^/?]+)[^/]*$") or "midia")
     .. '</title><' .. tag .. ' src="' .. src .. '"></' .. tag .. '>'
 end
--- corpo, tipo, codigo e endereco final; com "post" (corpo ja codificado) faz POST
+-- corpo, tipo, codigo, endereco final e, na rede do jogo, o computador; com "post" (corpo ja codificado) faz POST
 function M.get(url, post, referer)
   local r, h, code
   for _ = 1, 8 do
@@ -185,6 +185,7 @@ function M.get(url, post, referer)
     return wrap("video", url), "text/html", code, url
   end
   local body = r.readAll() or ""
+  local computer = r.getComputer and r.getComputer() -- rede do jogo: de qual computador a pagina veio
   r.close()
   local pic = kind:match("^image/([%w%-%.]+)")
   if pic then
@@ -196,7 +197,7 @@ function M.get(url, post, referer)
   end
   body = body:sub(1, MAX_BYTES)
   if not kind:find("8859") and not kind:find("1252") then body = decode(body) end
-  return body, kind, code, url
+  return body, kind, code, url, computer
 end
 
 M.cp, M.urldecode = cp, urldecode

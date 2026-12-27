@@ -160,12 +160,12 @@ do
   end)
   after(W, 12000) -- o cache venceu
   S.eq(get(W, c, "http://zap.local/"), "bom/", "disputa: vale o ja conhecido")
-  S.eq(c.net.warning("http://zap.local/x"), "zap.local: pc2 e pc4 respondem; usando pc4", "o usuario e avisado")
+  S.eq(c.net.warning("http://zap.local/x"), "zap.local em disputa: usando pc4", "o usuario e avisado")
   -- forjado sem concorrencia: nada no rednet impede
   good.gone = true
   after(W, 12000)
   S.eq(get(W, c, "http://zap.local/"), "forjado/", "so o impostor responde")
-  S.eq(c.net.warning("http://zap.local/"), "zap.local agora \233 pc2 (antes pc4)", "troca de dono avisada")
+  S.eq(c.net.warning("http://zap.local/"), "zap.local agora \233 pc2 (era pc4)", "troca de dono avisada")
   -- quem fecha o programa deixa de responder
   local sites
   c.net.names().list(function(l) sites = l end)

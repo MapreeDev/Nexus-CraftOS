@@ -802,8 +802,9 @@ local function boot(s)
   D.flatten = E.S.flatten
   guard(function() assert(loadfile(DIR .. "/js/webapi.lua", nil, _ENV))()(R, D) end)
   R.hidden(R.global, "__audible", R.FN(function() return sound.active(s) end, "__audible", 0))
-  -- window.nexus.ticket so existe em pagina da rede do jogo, e o servidor do bilhete e o do endereco
-  local server = net.parse(s.url)
+  -- window.nexus.ticket so existe em pagina da rede do jogo, e o servidor do bilhete e o computador
+  -- de onde o documento veio (nao o que o nome dele disser agora)
+  local server = s.server
   if server then
     R.hidden(R.global, "__ticket", R.FN(function(_, challenge, done)
       local function finish(ticket, why)
@@ -973,7 +974,7 @@ local function work(j)
   local function done()
     if told then return end
     told, j.finished = true, true
-    setStatus("")
+    setStatus(net.warning(url) or "") -- nome .local disputado (sem o mod)
     drawAll()
     note("pagina na tela")
     os.queueEvent("web_done", url)
@@ -1003,16 +1004,16 @@ local function work(j)
       return
     end
     pics, queue, ready, notes, born = {}, {}, {}, {}, os.epoch("utc")
-    local html, own
+    local html, own, served
     local disk = j.url:find("^local/arquivo") ~= nil
     if disk then
       local images
       html, images, own = nav.mod("files").page(j.url)
       for u, d in pairs(images or {}) do bytes[u] = d end
-    elseif j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
+    elseif j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/rede" then html = net.sites() else
       setStatus("abrindo...")
       local b, kind, code, final
-      if not yt then b, kind, code, final = W.get(j.url, j.post)
+      if not yt then b, kind, code, final, served = W.get(j.url, j.post)
       elseif via then code, b = tv.get(via, id)
       else b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200 end
       if j.gen ~= gen then error(CANCEL, 0) end
@@ -1046,13 +1047,13 @@ local function work(j)
     if url:find("#", 1, true) then nav.toHash() end
     if settings.get("nexus.js", true) and not p.home and not disk and not j.nojs and hasScript(p.root) then
       -- pagina com script nao e guardada: voltar roda tudo de novo
-      js = {p = p, html = html, size = letters(p.root), url = j.url, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
+      js = {p = p, html = html, size = letters(p.root), url = j.url, server = served, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
       os.queueEvent("web_js")
       saved[j.key .. "|" .. sizes()] = nil
       if told then drawBars() else done() end
       return
     end
-    if p.net or disk then if told then drawBars() else done() end return end -- mostra o estado de agora: nao e guardada
+    if p.net or disk or j.url == "local/rede" then if told then drawBars() else done() end return end -- mostra o estado de agora: nao e guardada
     local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
     local k = j.key .. "|" .. sizes()
@@ -1340,6 +1341,7 @@ local function click(v, x, y)
   if hit == "browser:nexusnet" and pg.home then go("local/nexusnet") return end
   if hit == "browser:doom" and pg.home then video = {doom = true} os.queueEvent("web_tv") return end
   if hit == "browser:arquivos" and pg.home then go("local/arquivos") return end
+  if hit == "browser:rede" and pg.home then go("local/rede") return end
   -- so as paginas do proprio explorador alcancam o disco
   local file = pg.files and hit:match("^browser:file:(.*)$")
   if file then

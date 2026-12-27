@@ -1,0 +1,135 @@
+-- o navegador pelo nome: barra, origem, fetch, ws://, bilhete preso ao numero, pagina local/rede e erros
+package.path = "./?.lua;" .. package.path
+local S = require("test/node/sim")
+local PLAYERS = [[
+local M = {}
+function M.using() return {{uuid = "u-ana", name = "Ana"}} end
+function M.ticket(server, challenge) GAME.asked[#GAME.asked + 1] = server .. " " .. challenge return "bilhete" end
+return M
+]]
+local PAGE = [==[<title>Zap</title><p>pagina do zap</p><p id=o>-</p><p id=f>-</p><p id=w>-</p><p id=t>-</p><button id=b>Entrar</button><script>
+document.getElementById('o').textContent = 'origem ' + location.origin
+fetch('/eco').then(r => r.text()).then(t => { document.getElementById('f').textContent = 'fetch ' + t })
+var s = new WebSocket('ws://zap.local/s')
+s.onopen = () => s.send('oi')
+s.onmessage = e => { document.getElementById('w').textContent = 'ws ' + e.data }
+document.getElementById('b').onclick = () => nexus.ticket('abc').then(t => { document.getElementById('t').textContent = 'recebeu ' + t })
+</script>]==]
+
+local W, reg, game = S.world(), {}, {asked = {}}
+local function computer(id)
+  local C = W.computer(id)
+  C.env.nexus_dns = S.dns(reg, id)
+  return C
+end
+local function serve(id, name)
+  local server = computer(id)
+  server.spawn(function()
+  local net = assert(server.env.loadfile("/nexus/net.lua"))()
+  net.listen(80, function(req, reply)
+    if req.path == "/eco" then return reply(200, {["content-type"] = "text/plain"}, req.headers.host) end
+    reply(200, {["content-type"] = "text/html"}, PAGE)
+  end)
+  net.upgrade(80, function(conn) conn.on = {message = function(d) conn:send("eco " .. d) end} return true end)
+  net.names().register(name, 80, function() end)
+  net.run()
+  end)
+end
+serve(4, "zap")
+local long = ("n"):rep(32)
+serve(6, long)
+local b = computer(2)
+W.run(500)
+b.browser("zap.local")
+local lf = b.env.loadfile
+b.env.GAME = game
+b.env.loadfile = function(p, m, e)
+  if p == "/nexus/players.lua" then return load(PLAYERS, "=players", "t", b.env) end
+  return lf(p, m, e)
+end
+
+local function find(word)
+  local y = 0
+  for row in (b.screen() .. "\n"):gmatch("([^\n]*)\n") do
+    y = y + 1
+    local x = row:find(word, 1, true)
+    if x then return x, y end
+  end
+end
+local function run(ms) local t = W.now W.run(ms) W.now = math.max(W.now, t + ms) end
+local function see(word)
+  for _ = 1, 100 do if find(word) then return true end run(100) end
+  S.eq(b.screen(), word, "devia mostrar " .. word .. "\n" .. b.text())
+  S.done("DNSWEB")
+  os.exit(1)
+end
+local function click(word)
+  see(word)
+  local x, y = find(word)
+  b.push("mouse_click", 1, x, y) b.push("mouse_up", 1, x, y)
+  run(700)
+end
+local function go(address)
+  for c in address:gmatch(".") do b.push("char", c) end
+  b.push("key", "enter")
+  run(700)
+end
+
+see("pagina do zap")
+S.has(b.screen():match("^[^\n]*"), "zap.local", "a barra mostra o nome")
+see("origem http://zap.local")
+see("fetch zap.local")
+see("ws eco oi")
+click("Entrar")
+see("Entrar em zap.local (pc4) como Ana?")
+run(600)
+click("Sim")
+see("recebeu bilhete")
+S.eq(game.asked[1], "4 abc", "o bilhete e do numero do computador, nao do nome")
+
+-- outra pagina, e de volta so pelo nome na barra
+go("nada.local")
+see("nao existe na rede do jogo")
+go("zap.local")
+see("pagina do zap")
+
+go("local/rede")
+see("pc4, porta 80")
+click("zap.local")
+see("pagina do zap")
+for _, e in pairs(reg) do e.up = false end
+go("local/rede")
+see("Nenhum site .local no ar")
+
+-- nome comprido: o aviso usa duas linhas e nao corta quem vai entrar
+go(long .. ".local")
+see("pagina do zap")
+click("Entrar")
+see("Entrar em pc6 como Ana?")
+S.has(b.screen(), long .. ".local ", "o nome inteiro aparece")
+S.eq(b.text():find("error", 1, true), nil, "sem erro de script: " .. b.text())
+
+-- sem o mod, o nome que passa a ser de outro computador aparece na barra de estado
+W = S.world()
+local function host(id)
+  local C = W.computer(id)
+  C.spawn(function()
+    local net = assert(C.env.loadfile("/nexus/net.lua"))()
+    net.listen(80, function(_, reply) reply(200, {["content-type"] = "text/html"}, "<p>sou o pc" .. id .. "</p>") end)
+    net.names().register("zap", 80, function() end)
+    net.run()
+  end)
+  return C
+end
+local first = host(4)
+b = W.computer(2)
+run(1500)
+b.browser("zap.local")
+see("sou o pc4")
+first.gone = true
+host(9)
+run(12000)
+go("zap.local")
+see("sou o pc9")
+see("zap.local agora \233 pc9 (era pc4)")
+S.done("DNSWEB")
