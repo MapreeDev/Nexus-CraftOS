@@ -64,9 +64,11 @@ local function chosen(n)
 end
 local function span(n) return num(n, "min", 0), num(n, "max", 100), num(n, "step", 1) end
 
-function F.page(r)
-  if r == root then return end
-  root, list, ids, focus, open = r, {}, {}, nil, nil
+-- again: o script mexeu na arvore; relê os campos sem perder o foco
+function F.page(r, again)
+  if r == root and not again then return end
+  if r ~= root then focus, open = nil, nil end
+  root, list, ids = r, {}, {}
   local function walk(n, form, off)
     for _, c in ipairs(n.children) do
       if c.tag then
@@ -292,7 +294,9 @@ local function reveal(n)
     end
   end
 end
+local function emit(n, type, init) return not env.emit or env.emit(n, type, init) end
 local function setFocus(n)
+  if focus and focus ~= n and focus.dirty then focus.dirty = nil emit(focus, "change") end
   if warned then warned = false env.status("") end
   if focus == n and not open then return end
   focus, open = n, nil
@@ -364,7 +368,8 @@ local function missing(form)
 end
 local function submit(n)
   local form = n.ff
-  if not form then return warn("Este campo precisa de JavaScript") end
+  if form and not emit(form, "submit") then return end
+  if not form then if env.scripted and env.scripted() then return end return warn("Este campo precisa de JavaScript") end
   local button = SEND[kind(n)] and n
   if not button then
     for _, q in ipairs(list) do if q.ff == form and SEND[kind(q)] then button = q break end end
@@ -398,6 +403,7 @@ local function check(n)
   else n.on = not checked(n) end
   update(n)
   if kind(n) == "radio" then redraw() end
+  emit(n, "input") emit(n, "change")
 end
 local function openSelect(n)
   local opts, i = chosen(n)
@@ -481,6 +487,7 @@ local function insert(n, s)
   local c = min(n.cur or #v, #v)
   n.val, n.cur = v:sub(1, c) .. s .. v:sub(c + 1), c + #s
   update(n)
+  if n ~= bar then n.dirty = true emit(n, "input") end
 end
 local function edit(n, key)
   local v = value(n)
@@ -506,6 +513,7 @@ local function edit(n, key)
   elseif key ~= keys.up and key ~= keys.down then return false end
   n.cur = c
   update(n)
+  if n ~= bar and value(n) ~= v then n.dirty = true emit(n, "input") end
   return true
 end
 -- barra: ao abrir com o endereco, ele vem selecionado (digitar substitui, seta mantem)
@@ -555,6 +563,7 @@ local function press(key)
   if key == keys.tab then move(shift and -1 or 1) return true end
   if keys.escape and key == keys.escape then setFocus(nil) return true end
   local enter = key == keys.enter or key == keys.numPadEnter
+  if not emit(n, "keydown", {key = enter and "Enter" or key == keys.backspace and "Backspace" or "", keyCode = enter and 13 or 0}) then return true end
   local d = (key == keys.up or key == keys.left) and -1 or (key == keys.down or key == keys.right) and 1
   if open then
     local last = #options(open)
@@ -624,4 +633,7 @@ function F.event(e)
   end
   return true
 end
+F.focus = setFocus
+F.send = submit
+function F.active() return focus end
 return F

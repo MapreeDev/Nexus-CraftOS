@@ -83,10 +83,40 @@ local function typed(d)
   if bg == "current" then bg = s.color end
   if bg and bg[4] > 0 then s.bg = bg end
   local bi = d["background-image"]
-  if bi and bi ~= "none" then s.grad = V.gradient(bi) end
+  if bi and bi ~= "none" then
+    s.grad = V.gradient(bi)
+    local u = bi:match('url%(%s*"(.-)"%s*%)') or bi:match("url%(%s*'(.-)'%s*%)") or bi:match("url%(%s*(.-)%s*%)")
+    if u and u ~= "" then
+      -- caixa falsa que o carregador de imagens entende como uma foto
+      local im = {src = u, n = {attrs = {width = "1"}}, alt = "", s = {color = s.color, fit = "contain"}}
+      if u:sub(1, 5) == "data:" then im.src, im.svg = nil, V.dataSvg(u) end
+      local size = split(trim(d["background-size"] or "auto"), " ")
+      if size[1] == "cover" then im.s.fit = "cover"
+      elseif size[1] ~= "contain" and size[1] ~= "auto" then
+        im.bw = V.len(size[1], fs)
+        im.bh = size[2] and size[2] ~= "auto" and V.len(size[2], fs) or nil
+      elseif size[1] == "auto" then im.natural = true end
+      -- posicao em fracao do espaco que sobra, mais um deslocamento em px
+      im.pos = {0, 0, 0, 0}
+      local axis = 1
+      for _, t in ipairs(split(trim(d["background-position"] or "0% 0%"), " ")) do
+        local k = ({left = 0, top = 0, right = 1, bottom = 1, center = 0.5})[t]
+        if k then
+          local at = (t == "top" or t == "bottom") and 2 or (t == "left" or t == "right") and 1 or axis
+          im.pos[at], axis = k, at == 1 and 2 or at + 1
+          if t == "center" and at == 1 then im.pos[2] = 0.5 end
+        elseif axis <= 2 then
+          local pc = t:match("^(-?[%d%.]+)%%$")
+          if pc then im.pos[axis] = tonumber(pc) / 100 else im.pos[axis + 2] = tonumber((t:match("^-?[%d%.]+"))) or 0 im.pos[axis] = 0 end
+          axis = axis + 1
+        end
+      end
+      if im.src or im.svg then s.bgimg = im end
+    end
+  end
   -- nao sabemos recortar pela mascara: melhor nada do que um bloco cheio
   local mk = d["mask-image"]
-  if mk and mk:find("url(", 1, true) then s.masked, s.bg, s.grad = true, nil, nil end
+  if mk and mk:find("url(", 1, true) then s.masked, s.bg, s.grad, s.bgimg = true, nil, nil, nil end
   local rad = d["border-radius"]
   if rad then s.radius = rad:find("infinity") and 999 or V.len(split(rad, " ")[1] or "0", fs) end
   local fill = d["-webkit-text-fill-color"]

@@ -1,0 +1,12 @@
+10 5 A5 B>A2 2 true 2 13 true false
+50 2 11 3 10 A(50) A(50)
+true true true B true 2
+x,computed,n,y,z {"x":10,"computed":2,"n":2,"y":11,"z":3} constructor,dbl,hello
+TypeError
+3 6 true true true
+2 1
+mixed A2
+2 true function
+call
+1 20 {"5":4,"own":10,"g":20,"quoted key":3} 5|own|g|quoted key
+hi!

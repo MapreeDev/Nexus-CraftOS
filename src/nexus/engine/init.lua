@@ -17,7 +17,7 @@ function M.parse(o)
   local st = o.status or function() end
   st("lendo HTML")
   local p = {}
-  p.root, p.sheets, p.title, p.classes, p.ids = D.parse(o.html, o.entities, o.tick)
+  p.root, p.sheets, p.title, p.classes, p.ids = D.parse(o.html, o.entities, o.tick, o.js)
   p.tags = {html = true, body = true}
   local function walk(n) for _, c in ipairs(n.children) do if c.tag then p.tags[c.tag] = true walk(c) end end end
   walk(p.root)
@@ -29,6 +29,24 @@ function M.parse(o)
     for _, s in ipairs(p.sheets) do if s.href then s.css = got[s.href] or "" end end
   end
   return p
+end
+-- HTML solto (innerHTML), com os atributos on*
+function M.fragment(html, ent) return (D.parse(html, ent, nil, true)) end
+-- o que as regras de CSS podem usar, refeito depois que o script mexe na pagina
+function M.rescan(p)
+  local classes, ids, tags = {}, {}, {html = true, body = true}
+  local function walk(n)
+    for _, c in ipairs(n.children) do
+      if c.tag then
+        tags[c.tag] = true
+        if c.attrs.id then ids[c.attrs.id] = true end
+        for w in pairs(c.cls or {}) do classes[w] = true end
+        walk(c)
+      end
+    end
+  end
+  walk(p.root)
+  p.classes, p.ids, p.tags = classes, ids, tags
 end
 function M.render(p, o)
   local st = o.status or function() end

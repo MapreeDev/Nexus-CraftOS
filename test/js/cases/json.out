@@ -1,0 +1,19 @@
+{"a":1,"b":[true,null,"s\n\"é\u0001"],"c":{},"f":0,"g":null,"h":1e+100}
+[
+  1,
+  {
+    "a": []
+  },
+  {}
+]
+{
+	"a": {
+		"b": 1
+	}
+}
+1|2.5|-300|aA
+ null true x,y,t
+10,20 {"b":2} {"a":2}
+{"j":1} "1970-01-01T00:00:00.000Z" undefined "a" null
+SyntaxError
+TypeError

@@ -25,24 +25,25 @@ Depois digite `nexus`, ou `nexus neotrip.ai`. Quando sai versão nova, a página
 
 Com monitor avançado, o site aparece nele e no computador, cada um com o seu desenho. Monitores podem ser ligados ou retirados com o navegador aberto.
 
-Não roda JavaScript: sites que dependem dele aparecem incompletos.
+JavaScript básico: scripts simples funcionam; sites que dependem de módulos ou de frameworks grandes ainda aparecem incompletos.
 Formulários são enviados por GET ou POST; cookies ficam só na memória, até fechar o navegador. Não envia arquivos.
 
 ## Vídeo com som
 
-O CraftOS não decodifica vídeo, então um serviço (`video/server.py`) converte antes. Ele precisa de Python 3.12, `yt-dlp[default]`, `numpy`, `pillow`, `ffmpeg` e um runtime JavaScript (Node ou Deno).
+O CraftOS não decodifica vídeo, então o `nexus-relay.jar` converte antes. Sem ele o Nexus continua funcionando: um vídeo do YouTube mostra a capa e o título.
 
-```
-python3 video/server.py                           # porta 8791
-set nexus.tv http://endereco-do-servico:8791      # no computador do jogo
-```
+Baixe o jar na [página de releases](https://github.com/MapreeDev/Nexus-CraftOS/releases/latest) e use de um dos dois jeitos:
 
-O serviço não tem senha: deixe-o numa rede interna e libere só ele no `computercraft-server.toml`, antes da regra `$private`. Para ter som, encoste um speaker no computador. O YouTube pode recusar vídeos; os filmes livres da página inicial não dependem dele.
+- **No servidor** (NeoForge 1.21.1 com CC: Tweaked): coloque o jar na pasta `mods` e reinicie. Nada de `set` nem de regra HTTP; quem joga não precisa do mod.
+- **Fora do jogo** (Java 21): `java -Xmx320m -jar nexus-relay.jar [porta] [endereço]` (padrão: 8791 em 127.0.0.1) e, no computador, `set nexus.tv http://endereco-do-servico:8791`. O serviço não tem senha: deixe-o numa rede interna e libere só ele no `computercraft-server.toml`, antes da regra `$private`.
+
+Para ter som, encoste um speaker no computador. O YouTube pode recusar vídeos; os filmes livres da página inicial não dependem dele. Detalhes, medições e licenças em [`relay/README.md`](relay/README.md).
 
 ## Desenvolver
 
 - `src/`: cópia exata do que vai para o computador. `nexus.lua` abre `nexus/web.lua`; o motor fica em `nexus/engine/`.
 - `test/run.sh`: testes no PC com LuaJIT, usando um simulador do CraftOS.
+- `relay/`: o `nexus-relay.jar` em Java 21. `relay/test.sh` compila e testa. Uma tag `v*` faz o CI publicar a release com o jar.
 - `luajit test/shots.lua neotrip.ai 79 38 20`: fotografa a página em `test/out/`.
 - Arquivo novo em `src/` precisa entrar em `src/files.txt`, de onde o `install.lua` tira a lista (o teste avisa).
 

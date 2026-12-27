@@ -2,8 +2,7 @@
 local DIR = "/nexus"
 local W = dofile(DIR .. "/webnet.lua")
 local E = assert(loadfile(DIR .. "/engine/init.lua", nil, _ENV))(DIR .. "/engine")
-local tocar = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()
-local TV = settings.get("nexus.tv", "http://craft-tv:8791") -- servico de video (pasta video/)
+local tv = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()
 local native = term.current()
 local floor, max, min = math.floor, math.max, math.min
 
@@ -30,7 +29,7 @@ local function errorHtml(url, msg)
 end
 
 -- ===== YouTube =====
--- devolve "video", id  ou  "pagina", endereco no servico  ou  nada
+-- devolve "video", id  ou  "pagina", caminho no relay  ou  nada
 local function youtube(u)
   local host, path = u:match("^https?://([^/?]+)(.*)$")
   if not host then return end
@@ -41,9 +40,9 @@ local function youtube(u)
   elseif path:match("^/watch%?") then id = path:match("[?&]v=([%w_%-]+)")
   else id = path:match("^/shorts/([%w_%-]+)") or path:match("^/embed/([%w_%-]+)") end
   if id and #id == 11 then return "video", id end
-  if path == "" or path == "/" then return "pagina", TV .. "/home" end
+  if path == "" or path == "/" then return "pagina", "/home" end
   local q = path:match("^/results%?.-search_query=([^&]*)")
-  if q then return "pagina", TV .. "/search?q=" .. q end
+  if q then return "pagina", "/search?q=" .. q end
 end
 local function address(s)
   local q = s:match("^%s*[yY][tT] +(.-)%s*$")
@@ -59,7 +58,7 @@ local parsed                           -- pagina lida (serve para redesenhar em 
 local back, fwd = {}, {}
 local gen, job, alive = 0, nil, true
 local running                          -- job que o worker esta fazendo (para cancelar)
-local video                            -- id do video no player: enquanto isso, a pagina nao e desenhada
+local video, relay                     -- id do video no player: enquanto isso, a pagina nao e desenhada
 local F                                -- formularios (engine/forms.lua), criado junto dos controles
 local cssCache, cssOrder = {}, {}
 
@@ -203,6 +202,11 @@ local function loadCss(base, hrefs)
     if wait[u] and (e == "http_success" or e == "http_failure") then
       local s = ""
       if e == "http_success" then s = W.decode(r.readAll() or "") r.close() end
+      -- url() e relativo a folha de estilo, nao a pagina
+      s = s:gsub("url%(%s*([\"']?)([^\"'%)]+)%1%s*%)", function(q, p)
+        local full = p:sub(1, 5) ~= "data:" and W.resolve(u, p)
+        return full and "url(" .. q .. full .. q .. ")"
+      end)
       if s ~= "" then
         cssCache[u] = s
         cssOrder[#cssOrder + 1] = u
@@ -344,11 +348,11 @@ local function imager()
     while e[1] ~= "web_img" and not (e[1] == "http_success" or e[1] == "http_failure") do e = {os.pullEvent()} take(e) end
   end
 end
-local function render(p, ready_)
+local function render(p, ready_, quiet)
   -- cada largura diferente tem o seu desenho; o computador usa o do monitor quando cabe
   -- o monitor vem primeiro: ready_() avisa que a pagina esta pronta antes de fazer a do computador
-  local made, told = {}, false
-  F.page(p.root)
+  local made, told = {}, quiet or false
+  F.page(p.root, quiet)
   for i, v in ipairs(views) do
     local key = v.w
     if not v.touch and views[1].touch and views[1].w <= v.w then key = views[1].w end
@@ -359,7 +363,7 @@ local function render(p, ready_)
         ready_()
         told = true
       end
-      local o = {cols = key, rows = max(3, v.h - 2), tick = tick, status = told and function() end or setStatus}
+      local o = {cols = key, rows = max(3, v.h - 2), tick = not quiet and tick or nil, status = told and function() end or setStatus}
       local ok, r = pcall(E.render, p, o)
       if not ok then
         if r == CANCEL then error(CANCEL, 0) end
@@ -384,9 +388,251 @@ local function render(p, ready_)
   end
 end
 local function parse(html, u)
-  return E.parse({html = html, entities = W.entities, tick = tick, status = setStatus, load = function(h) return loadCss(u, h) end})
+  return E.parse({js = settings.get("nexus.js", true), html = html, entities = W.entities, tick = tick, status = setStatus, load = function(h) return loadCss(u, h) end})
 end
 local saved, savedOrder = {}, {}
+
+-- ===== JavaScript =====
+-- o motor so e carregado quando a pagina tem script; qualquer falha deixa o navegador como antes
+local js          -- pagina com script ativa: {p, R, D, wait, tasks, dirty}
+local go          -- definido mais abaixo
+local storage, cookies = {}, {}
+local LIMIT = 4000
+local scripting    -- corrotina dos scripts: so ela pode ceder no meio do JS
+local reply
+local JSTYPE = {[""] = true, ["text/javascript"] = true, ["application/javascript"] = true, module = true}
+local function jslog(level, text)
+  note("js " .. level .. ": " .. tostring(text))
+  pcall(function() local file = fs.open("/nexus/js.log", "w") file.write(level .. ": " .. tostring(text)) file.close() end)
+end
+-- erro nunca sai daqui; o teto de tempo e o R.budget do motor
+local function guard(fn, ...)
+  local ok, a = pcall(fn, ...)
+  if not ok then jslog("error", a) end
+  return ok, a
+end
+local function emit(n, type_, init)
+  if not (js and js.D) then return true end
+  local ok, r = guard(js.D.fire, n, type_, init)
+  return not ok or r ~= false
+end
+local function hasScript(n)
+  for _, c in ipairs(n.children) do
+    if c.tag then
+      if c.tag == "script" then if JSTYPE[(c.attrs.type or ""):lower()] then return true end end
+      for k in pairs(c.attrs) do if k:sub(1, 2) == "on" then return true end end
+      if hasScript(c) then return true end
+    end
+  end
+  return false
+end
+-- caixa do no na ultima montagem (pixels)
+local function rect(n)
+  local pg = views[1] and views[1].page
+  local function find(fr, x, y)
+    for _, k in ipairs(fr.kids) do
+      if k.f.b.n == n then return x + k.x, y + k.y, k.f.w or 0, k.f.h or 0 end
+      local a, b, c, d = find(k.f, x + k.x, y + k.y)
+      if a then return a, b, c, d end
+    end
+  end
+  if pg then local x, y, w, h = find(pg.fr, 0, 0) if x then return x, y, w, h end end
+  return 0, 0, 0, 0
+end
+-- elemento desenhado no ponto (px, py) em letras da pagina
+local function nodeAt(pg, px, py)
+  for _, c in ipairs(pg.strip and pg.strip.ctls or {}) do
+    if px >= c.a and px <= c.c and py >= c.b and py <= c.d then return c.n end
+  end
+  -- texto corrido nao tem caixa propria: o link desenhado aponta o <a> pelo endereco
+  local href
+  for _, l in ipairs(pg.strip and pg.strip.links[py] or {}) do if px >= l[1] and px <= l[2] then href = l[3] end end
+  if type(href) == "table" then return href end
+  if href and js then
+    local function find(n)
+      for _, c in ipairs(n.children) do
+        if c.tag == "a" and c.attrs.href == href then return c end
+        local r = c.tag and find(c)
+        if r then return r end
+      end
+    end
+    local n = find(js.p.root)
+    if n then return n end
+  end
+  local X, Y, hit = (px - 1) * 8 + 4, (py - 1) * 12 + 6, nil
+  local function inside(x, y, w, h) return X >= x and X < x + w and Y >= y and Y < y + h end
+  local function walk(fr, x, y, n)
+    for _, q in ipairs(fr.runs or {}) do
+      if inside(x + q.x, y + q.y - 2, #q.t * 8, 14) then hit = q.b and q.b.n or n end
+    end
+    for _, k in ipairs(fr.kids or {}) do
+      local own = k.f.b.n or n
+      if own and inside(x + k.x, y + k.y, k.f.w or 0, k.f.h or 0) then hit = own end
+      walk(k.f, x + k.x, y + k.y, own)
+    end
+  end
+  walk(pg.fr, 0, 0)
+  while hit and not (hit.tag and hit.parent) do hit = hit.parent end
+  return hit
+end
+local function request(u, method, body, headers, cb)
+  local s = js
+  local h = {}
+  for k, x in pairs(HEAD) do h[k] = x end
+  for k, x in pairs(headers or {}) do h[k] = x end
+  local post = method == "POST"
+  local ok = (method == "GET" or post) and u:match("^https?://")
+    and pcall(http.request, {url = u, headers = h, body = post and (body or "") or nil, method = method, binary = true, timeout = 8})
+  if not ok then s.tasks[#s.tasks + 1] = function() cb(0, "", "", u) end os.queueEvent("web_js") return end
+  s.wait[u] = s.wait[u] or {}
+  table.insert(s.wait[u], cb)
+end
+function reply(e)
+  local s = js
+  local list = s and s.wait[e[2]]
+  if not list or (e[1] ~= "http_success" and e[1] ~= "http_failure") then return end
+  s.wait[e[2]] = nil
+  local r = e[1] == "http_success" and e[3] or e[4]
+  local code, text, kind = 0, "", ""
+  if r then
+    pcall(function()
+      code = r.getResponseCode()
+      text = W.decode(r.readAll() or "")
+      local hs = r.getResponseHeaders()
+      kind = hs["Content-Type"] or hs["content-type"] or ""
+      r.close()
+    end)
+  end
+  for _, cb in ipairs(list) do s.tasks[#s.tasks + 1] = function() cb(code, text, kind, e[2]) end end
+end
+local function boot(s)
+  local ok, R = pcall(function() return assert(loadfile(DIR .. "/js/init.lua", nil, _ENV))(DIR .. "/js") end)
+  if not ok then return jslog("error", R) end
+  s.R, R.log, R.budget = R, jslog, LIMIT
+  local ceded = os.epoch("utc")
+  R.tick = function()
+    if coroutine.running() ~= scripting or os.epoch("utc") - ceded < 100 then return end
+    os.queueEvent("js_tick")
+    repeat local e = {os.pullEvent()} reply(e) until e[1] == "js_tick"
+    ceded = os.epoch("utc")
+    if s ~= js then error(setmetatable({m = "pagina trocada"}, R.FATAL), 0) end
+  end
+  local origin = s.url:match("^https?://[^/]+") or s.url
+  storage[origin], cookies[origin] = storage[origin] or {}, cookies[origin] or {}
+  local ok2, D = guard(function()
+    return assert(loadfile(DIR .. "/js/dom.lua", nil, _ENV))()(R, {
+      root = s.p.root, title = s.p.title, url = s.url, css = E.C, storage = storage[origin], cookies = cookies[origin],
+      parse = function(h) return E.fragment(h, W.entities) end,
+      changed = function() if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
+      resolve = function(u) local t = W.resolve(s.url, u) return t and t:match("^https?://") and t end,
+      navigate = function(u) s.tasks[#s.tasks + 1] = function() go(u) end os.queueEvent("web_js") end,
+      address = function(u) if u:sub(1, #origin) == origin then url, key, s.url = u, u, u drawBars() end end,
+      http = request, status = setStatus, rect = rect,
+      size = function() return views[1].w * 8, max(3, views[1].h - 2) * 12 end,
+      focus = function(n) F.focus(n) end, active = F.active,
+      submit = function(form) s.tasks[#s.tasks + 1] = function() F.page(s.p.root, true) F.send({tag = "input", attrs = {type = "hidden"}, ff = form}) end os.queueEvent("web_js") end,
+    })
+  end)
+  if not ok2 then return end
+  s.D = D
+  -- scripts na ordem; defer, async e module no fim
+  local now, late = {}, {}
+  local function walk(n)
+    for _, c in ipairs(n.children) do
+      local type_ = c.tag == "script" and (c.attrs.type or ""):lower()
+      if type_ and JSTYPE[type_] then
+        local a = c.attrs
+        local l = (a.defer or a.async or type_ == "module") and late or now
+        local u = a.src and W.resolve(s.url, a.src)
+        l[#l + 1] = {n = c, url = u, code = not a.src and c.code or nil}
+      elseif c.tag then walk(c) end
+    end
+  end
+  walk(s.p.root)
+  for _, q in ipairs(late) do now[#now + 1] = q end
+  local total = 0
+  for _, q in ipairs(now) do
+    if q.url then
+      request(q.url, "GET", nil, nil, function(code, text) q.code = code >= 200 and code < 300 and text or "" end)
+    end
+  end
+  local i = 1
+  local function nextScript()
+    local q = now[i]
+    if not q then
+      guard(D.loaded)
+      s.loaded = true
+      return
+    end
+    if q.url and not q.code then
+      -- ainda baixando: tenta de novo quando chegar a resposta
+      if s.wait[q.url] or #s.tasks > 0 then s.tasks[#s.tasks + 1] = nextScript return true end
+      q.code = ""
+    end
+    i = i + 1
+    local code = q.code or ""
+    if #code > 400000 or total + #code > 1000000 then jslog("warn", "script grande demais: " .. tostring(q.url))
+    elseif code ~= "" then
+      total = total + #code
+      guard(function()
+        local good, err = R.run(code, q.url or "script")
+        if not good then jslog("error", err) end
+        R.jobs()
+      end)
+    end
+    s.tasks[#s.tasks + 1] = nextScript
+  end
+  s.tasks[#s.tasks + 1] = nextScript
+  os.queueEvent("web_js")
+end
+local function scripter()
+  scripting = coroutine.running()
+  local drawn, timer = 0, nil
+  while true do
+    local e = {os.pullEvent()}
+    reply(e)
+    local s = js
+    if s and not s.R and not s.booted then s.booted = true boot(s) end
+    if s and s == js and s.R then
+      -- uma tarefa por vez, cedendo entre elas
+      local n, waiting = #s.tasks, false
+      for _ = 1, n do
+        if s ~= js then break end
+        local t = table.remove(s.tasks, 1)
+        local ok, w = guard(t)
+        waiting = ok and w == true
+        if waiting then break end
+      end
+      if s == js and s.D then
+        local nt = s.R.nextTimer()
+        if nt and nt <= 0 then guard(function() s.R.runTimers() s.R.jobs() end) end
+        if s == js and s.dirty and os.epoch("utc") - drawn >= 200 and not video then
+          s.dirty = false
+          drawn = os.epoch("utc")
+          local ok, err = pcall(function()
+            E.rescan(s.p)
+            for _, v in ipairs(views) do v.strip = nil end
+            render(s.p, nil, true)
+            drawBars()
+          end)
+          if not ok then jslog("error", err) end
+        end
+      end
+      if s == js then
+        if #s.tasks > 0 and not waiting then os.queueEvent("web_js")
+        else
+          local nt = s.D and s.R.nextTimer()
+          local wait = nt and max(0.05, nt / 1000)
+          if s.dirty then wait = min(wait or 0.2, 0.2) end
+          if wait and not (e[1] ~= "timer" and timer and timer[2] <= os.epoch("utc") + wait * 1000) then
+            timer = {os.startTimer(wait), os.epoch("utc") + wait * 1000}
+          elseif e[1] == "timer" and timer and e[2] == timer[1] then timer = nil end
+        end
+      end
+    end
+  end
+end
+
 local function work(j)
   local told = false
   local function done()
@@ -399,6 +645,7 @@ local function work(j)
   end
   if j.redraw then
     if parsed then render(parsed) end
+    if js then js.dirty = true os.queueEvent("web_js") end
   else
     local old = j.cached and saved[j.key .. "|" .. views[1].w]
     if old and (j.url ~= "local/home" or old.newer == newer) then
@@ -411,19 +658,29 @@ local function work(j)
       os.queueEvent("web_done", url)
       return
     end
+    local yt, id = youtube(j.url)
+    local via = yt and tv.find()
+    if yt == "video" and via then -- o player roda na aba ui
+      if j.gen ~= gen then error(CANCEL, 0) end
+      queue, video, relay, status = {}, id, via, ""
+      os.queueEvent("web_tv")
+      return
+    end
     pics, queue, ready, notes, born = {}, {}, {}, {}, os.epoch("utc")
     local html
     if j.url == "local/home" then html = home() else
       setStatus("abrindo...")
-      local _, real = youtube(j.url)
-      local b, kind, code, final = W.get(real or j.url, j.post)
+      local b, kind, code, final
+      if not yt then b, kind, code, final = W.get(j.url, j.post)
+      elseif via then code, b = tv.get(via, id)
+      else b, kind, code = tv.missing(yt == "video" and id, W.get), "text/html", 200 end
       if j.gen ~= gen then error(CANCEL, 0) end
-      if b and not real and final ~= j.url then -- redirecionou
+      if b and not yt and final ~= j.url then -- redirecionou
         url, j.url = final, final
         if not j.post then key, j.key = final, final end
       end
-      if real and not b then html = errorHtml(j.url, "O servi\231o de v\237deo est\225 fora do ar: " .. tostring(kind))
-      elseif real and code >= 400 then html = errorHtml(j.url, b)
+      if via and not code then html = errorHtml(j.url, "O servi\231o de v\237deo est\225 fora do ar: " .. tostring(b))
+      elseif via then html = code < 400 and b or errorHtml(j.url, b)
       elseif not b then html = errorHtml(j.url, kind)
       elseif not b:find("%S") then html = errorHtml(j.url, "p\225gina vazia (HTTP " .. code .. ")")
       elseif kind:find("plain") or kind:find("json") then html = "<pre>" .. b:gsub("&", "&amp;"):gsub("<", "&lt;") .. "</pre>"
@@ -435,6 +692,14 @@ local function work(j)
     parsed = p
     for _, v in ipairs(views) do v.scroll = 0 end
     render(p, done)
+    if settings.get("nexus.js", true) and not p.home and hasScript(p.root) then
+      -- pagina com script nao e guardada: voltar roda tudo de novo
+      js = {p = p, url = j.url, wait = {}, tasks = {}}
+      os.queueEvent("web_js")
+      saved[j.key .. "|" .. views[1].w] = nil
+      if told then drawBars() else done() end
+      return
+    end
     local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
     local k = j.key .. "|" .. views[1].w
@@ -451,21 +716,13 @@ function start(j)
   os.queueEvent("web_job")
 end
 -- post: corpo de um formulario; k: chave da pagina guardada (voltar e avancar)
-local function go(u, keep, cached, post, k)
+function go(u, keep, cached, post, k)
   if not keep and (u ~= url or post) then back[#back + 1] = {url, key} fwd = {} end
   local old = saved[key .. "|" .. views[1].w]
   if old then for i, v in ipairs(views) do old.s[i] = v.scroll end end
   -- o resultado de um POST tem chave propria: voltar e recarregar nunca reenviam
   url, key = u, k or post and u .. "\1" .. gen or u
-  local kind, id = youtube(u)
-  if kind == "video" then
-    -- cancela o que estava carregando; o player roda na aba ui
-    gen = gen + 1
-    job = {gen = gen, done = true}
-    queue, video = {}, id
-    os.queueEvent("web_tv")
-    return
-  end
+  js = nil -- scripts, timers e pedidos da pagina anterior morrem aqui
   start({url = u, key = key, cached = cached, post = post})
   if u == "local/home" then pcall(http.request, {url = VERSION_URL, timeout = 5}) end
 end
@@ -512,7 +769,7 @@ local function goBack() step(back, fwd) end
 local function goFwd() step(fwd, back) end
 F = assert(loadfile(DIR .. "/engine/forms.lua", nil, _ENV))(W, {
   views = function() return views end, redraw = function(v) body(v) chrome(v) end, status = setStatus,
-  url = function() return url end, go = function(u, post) go(u, false, false, post) end,
+  url = function() return url end, go = function(u, post) go(u, false, false, post) end, emit = emit, scripted = function() return js and js.D end,
   bars = drawBars, enter = function(t) go(address(t)) end})
 -- resposta da consulta de versao; sem rede ou com lixo, nada acontece
 local function versionReply(e)
@@ -543,8 +800,16 @@ local function click(v, x, y)
     return
   end
   local pg = v.page
-  if not pg or F.click(v, x, y) then return end
+  if not pg then return end
   local px, py = x - max(0, floor((v.w - pg.w) / 2)), y - 1 + v.scroll
+  if js and js.D and not v.pop then
+    local n = nodeAt(pg, px, py)
+    if n then
+      local ok, go_on = guard(js.D.click, n)
+      if ok and go_on == false then return end
+    end
+  end
+  if F.click(v, x, y) then return end
   local hit
   for _, l in ipairs(pg.strip and pg.strip.links[py] or {}) do if px >= l[1] and px <= l[2] then hit = l[3] end end
   -- so a pagina inicial desenhada na tela pode pedir a atualizacao
@@ -571,7 +836,7 @@ local function ui()
       elseif c == keys.home then scroll(views[1], -1e6) elseif c == keys["end"] then scroll(views[1], 1e6)
       elseif c == keys.f5 then go(url, true) elseif c == keys.backspace or c == keys.left then goBack() elseif c == keys.right then goFwd() end
     elseif k == "web_tv" and video then
-      tocar({tv = TV, id = video, t = 0, views = function() return views end, detect = detect, decode = W.decode})
+      tv.play({relay = relay, id = video, t = 0, views = function() return views end, detect = detect, decode = W.decode})
       video = nil
       if #back > 0 then goBack() else go("local/home", true) end
     elseif k == "mouse_click" then click(main, e[3], e[4])
@@ -597,7 +862,7 @@ drawAll()
 local arg1 = table.concat({...}, " ")
 url = arg1 ~= "" and address(arg1) or "local/home"
 go(url, true)
-local ok, err = pcall(parallel.waitForAny, ui, worker, imager)
+local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter)
 for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end

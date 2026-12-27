@@ -1,0 +1,10 @@
+const m = new Map([[1, "a"], ["1", "b"]]); const k = {}; m.set(k, "c").set(NaN, "n");
+console.log(m.size, m.get(1), m.get("1"), m.get(k), m.get(NaN), m.has({}), m.delete(1), m.size, m.delete("zz"));
+for (const [key, v] of m) console.log(typeof key, v);
+console.log([...m.keys()].length, [...m.values()].join()); m.forEach((v, key) => console.log("fe", v));
+const s = new Set([1, 2, 2, 3]); s.add(1).add(4); console.log(s.size, s.has(4), [...s].join(), s.delete(2), [...s].join());
+const it = new Set([1,2,3]); let n = 0; for (const x of it) { if (x < 6) it.add(x + 3); n++; } console.log(n, it.size);
+m.clear(); console.log(m.size, [...m].length);
+const w = new WeakMap(); w.set(k, 1); console.log(w.get(k), w.has({}), new WeakSet([k]).has(k));
+console.log(Object.prototype.toString.call(m), m instanceof Map);
+const big = new Set(); for (let i = 0; i < 500; i++) big.add(i); for (let i = 0; i < 499; i++) big.delete(i); console.log(big.size, [...big].join());

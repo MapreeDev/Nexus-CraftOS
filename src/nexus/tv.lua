@@ -1,9 +1,77 @@
--- tv: player de video do Nexus; o servico craft-tv converte o YouTube em quadros e DFPWM
--- uso: tocar{tv=url, id=video, t=segundo, views=fn, detect=fn, decode=fn}; volta quando o jogador sai
+-- tv: player de video do Nexus; o relay (nexus-relay.jar) converte o YouTube em quadros e DFPWM
 local floor, max, min = math.floor, math.max, math.min
 local HALF = 48000 -- amostras por parte de som (1 s)
+local PADRAO = "http://craft-tv:8791"
+local RELEASE = "https://github.com/MapreeDev/Nexus-CraftOS/releases/latest"
 
-return function(o)
+-- um relay tem request(caminho) e read(evento) -> caminho, status, corpo (sem status: falhou)
+local function web(base)
+  return {
+    request = function(path) http.request({url = base .. path, binary = true, timeout = 60}) end,
+    read = function(e)
+      if (e[1] ~= "http_success" and e[1] ~= "http_failure") or e[2]:find(base, 1, true) ~= 1 then return end
+      local path, r = e[2]:sub(#base + 1), e[1] == "http_success" and e[3] or e[4]
+      if not r then return path, nil, tostring(e[3]) end
+      local status, body = r.getResponseCode(), r.readAll() or ""
+      r.close()
+      return path, status, body
+    end,
+  }
+end
+-- o mod no servidor: global nexus_relay, sem rede
+local function mod(api)
+  local asked, refused = {}, 0
+  return {
+    request = function(path)
+      local ok, id = pcall(api.request, path)
+      if not ok then
+        refused = refused - 1
+        os.queueEvent("nexus_relay_response", refused, 503, tostring(id))
+        id = refused
+      end
+      asked[id] = path
+    end,
+    read = function(e)
+      local path = e[1] == "nexus_relay_response" and asked[e[2]]
+      if not path then return end
+      asked[e[2]] = nil
+      return path, e[3], e[4]
+    end,
+  }
+end
+-- o mod; senao nexus.tv, se configurado; senao o endereco padrao, se responder; senao nada
+local function find()
+  if nexus_relay then return mod(nexus_relay) end
+  local url = settings.get("nexus.tv")
+  if url then return web(url) end
+  local r = http.get({url = PADRAO .. "/ok", timeout = 3})
+  if r then r.close() return web(PADRAO) end
+end
+-- pedido que espera a resposta: status, corpo
+local function get(relay, path)
+  relay.request(path)
+  while true do
+    local p, status, body = relay.read({os.pullEvent()})
+    if p == path then return status, body end
+  end
+end
+-- pagina para quando nao ha relay; com id, mostra a capa e o titulo do video
+local function missing(id, fetch)
+  local notice = '<p>Sem v\237deo: falta o nexus-relay.jar. <a href="' .. RELEASE .. '">Baixar</a></p>'
+  local video = ""
+  if id then
+    local body = fetch("https://www.youtube.com/oembed?format=json&url=https://youtu.be/" .. id)
+    local ok, info = pcall(textutils.unserialiseJSON, body or "")
+    local title = ok and type(info) == "table" and info.title or "V\237deo do YouTube"
+    video = "<h3>" .. title:gsub("&", "&amp;"):gsub("<", "&lt;") .. "</h3>" ..
+      '<img src="https://i.ytimg.com/vi/' .. id .. '/hqdefault.jpg" alt="">'
+  end
+  return '<title>YouTube</title><style>body{margin:0;background:#0f0f0f;color:#f1f1f1}img{width:100%}h3,p{margin:8px 16px}a{color:#ff9233}</style>' ..
+    notice .. video
+end
+
+-- tocar{relay=, id=video, t=segundo, views=fn, detect=fn, decode=fn}; volta quando o jogador sai
+local function play(o)
   local views, spk = o.views(), {}
   for _, n in ipairs(peripheral.getNames()) do
     if peripheral.hasType(n, "speaker") then spk[#spk + 1] = {p = peripheral.wrap(n), at = 0} end
@@ -19,16 +87,16 @@ return function(o)
       sizeOf[v] = seen[k]
     end
   end
-  local sid, openUrl, title, dur, secs = nil, nil, "", 0, 2
+  local sid, openPath, title, dur, secs = nil, nil, "", 0, 2
   local base, pos, t0 = o.t or 0, 0, nil -- inicio da sessao no video, posicao nela, ancora do relogio
   local paused, ended, err = false, false, nil
   local chunks, fly, nfly, nxt, ndec, dec, lastk = {}, {}, 0, 0, 0, nil, nil
 
-  local function ask(u) http.request({url = u, binary = true, timeout = 60}) end
+  local ask = o.relay.request
   local function hush() for _, s in ipairs(spk) do s.p.stop() end end
   local function now() return t0 and (os.epoch("utc") - t0) / 1000 or pos end
   local function stop() pos = now() t0 = nil hush() end
-  local function close() if sid then ask(o.tv .. "/close/" .. sid) sid = nil end end
+  local function close() if sid then ask("/close/" .. sid) sid = nil end end
 
   local function msg(text)
     for _, v in ipairs(views) do
@@ -51,9 +119,9 @@ return function(o)
     chunks, fly, nfly, nxt, ndec, lastk = {}, {}, 0, 0, 0, nil
     ended, err = false, nil
     dec = #spk > 0 and require("cc.audio.dfpwm").make_decoder()
-    openUrl = o.tv .. "/open?v=" .. o.id .. "&s=" .. table.concat(list, ",") .. "&t=" .. base
+    openPath = "/open?v=" .. o.id .. "&s=" .. table.concat(list, ",") .. "&t=" .. base
     msg("carregando...")
-    ask(openUrl)
+    ask(openPath)
   end
   local function seek(d)
     open(min(base + now() + d, max(0, dur - 2)))
@@ -165,7 +233,7 @@ return function(o)
       for i in pairs(chunks) do if i < k - 1 then chunks[i] = nil end end
       nxt = max(nxt, k)
       while nfly < 2 and nxt <= k + 3 and not (lastk and nxt >= lastk) do
-        local u = o.tv .. "/c/" .. sid .. "/" .. nxt
+        local u = "/c/" .. sid .. "/" .. nxt
         fly[u] = {k = nxt, tries = 1}
         ask(u)
         nxt, nfly = nxt + 1, nfly + 1
@@ -175,30 +243,28 @@ return function(o)
     chrome()
   end
 
-  local function answer(u, r)
-    local body = r.readAll() or ""
-    r.close()
-    if u == openUrl then
+  local function answer(u, body)
+    if u == openPath then
       local id, d, s, name = body:match("^(%x+) (%d+) (%d+)\n(.*)$")
-      openUrl = nil
+      openPath = nil
       if not id then err = "resposta inesperada do servi\231o" msg(err) return end
       sid, dur, secs, title = id, tonumber(d), tonumber(s), o.decode(name)
     elseif fly[u] then
       chunks[fly[u].k] = parse(body)
       fly[u], nfly = nil, nfly - 1
       decode()
-    elseif u:find(o.tv .. "/open?", 1, true) == 1 then -- resposta de um avanco antigo
+    elseif u:find("/open?", 1, true) == 1 then -- resposta de um avanco antigo
       local id = body:match("^%x+")
-      if id then ask(o.tv .. "/close/" .. id) end
+      if id then ask("/close/" .. id) end
     end
   end
-  local function failure(u, why, r)
-    local code, body = nil, ""
-    if r then code, body = r.getResponseCode(), o.decode(r.readAll() or "") r.close() end
+  -- code nil: o pedido nem chegou, e body diz por que
+  local function failure(u, code, body)
+    local said = code and o.decode(body) or ""
     local f = fly[u]
-    if u == openUrl then
-      openUrl = nil
-      err = body ~= "" and body or "O servi\231o de v\237deo est\225 fora do ar (" .. tostring(why) .. ")"
+    if u == openPath then
+      openPath = nil
+      err = said ~= "" and said or "O servi\231o de v\237deo est\225 fora do ar (" .. tostring(code or body) .. ")"
       msg(err)
     elseif f and code == 410 then
       fly[u], nfly = nil, nfly - 1
@@ -210,7 +276,7 @@ return function(o)
       ask(u)
     elseif f then
       stop()
-      err = body ~= "" and body or "Perdi a conex\227o com o servi\231o de v\237deo"
+      err = said ~= "" and said or "Perdi a conex\227o com o servi\231o de v\237deo"
       msg(err)
     end
   end
@@ -235,9 +301,10 @@ return function(o)
     while true do
       local e = {os.pullEvent()}
       local k = e[1]
-      -- respostas de outros programas passam por aqui tambem: so as do servico sao nossas
-      if k == "http_success" and e[2]:find(o.tv, 1, true) == 1 then answer(e[2], e[3])
-      elseif k == "http_failure" and e[2]:find(o.tv, 1, true) == 1 then failure(e[2], e[3], e[4])
+      -- respostas de outros programas passam por aqui tambem: read so devolve as do relay
+      local path, status, body = o.relay.read(e)
+      if path then
+        if status and status < 400 then answer(path, body) else failure(path, status, body) end
       elseif k == "key" and not e[3] then
         local c = e[2]
         if c == keys.space then toggle() elseif c == keys.left then seek(-10) elseif c == keys.right then seek(10)
@@ -258,3 +325,5 @@ return function(o)
   close()
   if not ok then error(why, 0) end
 end
+
+return {find = find, get = get, missing = missing, play = play}

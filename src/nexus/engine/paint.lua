@@ -354,6 +354,29 @@ function M.paint(root, cols, T0, T1, getimg)
       if rad >= 6 and (s.bg or s.grad) and x2 - x1 >= 2 and y2 > y1 then
         roundBox(x1, y1, x2, y2, clip, rad >= 14 and y2 - y1 >= 2 and 2 or 1, back)
       else back() end
+      local bi = s.bgimg
+      if bi and getimg and f.w >= 6 and f.h >= 6 and x2 > x1 and y2 > y1 then
+        local function size(v, all) if type(v) == "function" then return v(all) end return v end
+        local w, h = size(bi.bw, f.w) or f.w, size(bi.bh, f.h)
+        if not h then h = bi.bw and w < f.w and min(f.h, w) or f.h end
+        local im, X, Y, X9, Y9
+        local function ask()
+          -- 1px de folga: 100% da caixa ocupa as mesmas celulas que ela
+          X = w >= f.w - 1 and x1 or floor((x + (f.w - w) * bi.pos[1] + bi.pos[3]) / CW + 0.5)
+          Y = h >= f.h - 1 and y1 or floor((y + (f.h - h) * bi.pos[2] + bi.pos[4]) / CH + 0.5)
+          X9 = w >= f.w - 1 and x2 or X + max(1, floor(w / CW + 0.5))
+          Y9 = h >= f.h - 1 and y2 or Y + max(1, floor(h / CH + 0.5))
+          im = getimg(bi, w, h, (X9 - X) * 2, (Y9 - Y) * 3)
+        end
+        ask()
+        -- sem background-size vale o tamanho da imagem; bem maior que a caixa: folha de icones, ou capa se a caixa e grande
+        if im and bi.natural and im.nw then
+          if im.nw > f.w * 1.2 or im.nh > f.h * 1.2 then
+            if f.w >= 200 and f.h >= 100 then bi.s.fit, bi.natural = "cover", nil ask() else im = nil end
+          elseif im.nw < f.w * 0.9 or im.nh < f.h * 0.9 then w, h = min(f.w, im.nw), min(f.h, im.nh) ask() end
+        end
+        if im then picture(im, X, Y, X9, Y9, {max(clip[1], x1), max(clip[2], y1), min(clip[3], x2), min(clip[4], y2)}, op, false, f.h <= 64) end
+      end
       if f.b.repl then
         local rp, small = f.b.repl, f.w <= 40 or f.h <= 24
         local bx2, by2 = max(x2, x1 + 1), max(y2, y1 + 1)

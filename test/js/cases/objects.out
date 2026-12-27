@@ -1,0 +1,19 @@
+2,10,b,a two,ten,1,2 [["2","two"],["10","ten"],["b",1],["a",2]]
+2,10,a,z,b
+true false true true true
+2 own true true
+own,2,10,a,z,b
+1 undefined true 1
+TypeError
+5 0 {"value":5,"writable":false,"enumerable":false,"configurable":false}
+1 2 lazy
+2 2 mark undefined
+40
+{"0":"x","1":"y","a":1,"b":2} {"k":1} 1
+1 1 1 Symbol(sd) sd true {"k":2}
+[object Object] [object Object]  [object Array] [object Null] [object Number] [object Date]
+43 84 T true T true
+99 99 undefined k0
+1,2,1.5,true,null a b
+true u true {}
+0,a;1,b 0,1 0,length true undefined

@@ -1,0 +1,29 @@
+start
+f in
+end
+micro
+then 1
+catch no
+a 1
+then 2
+e bad
+thenable
+m 5
+fin
+ret
+timeout 0
+iv 1
+iv 2
+iv 3
+timeout 10
+f in
+a 1
+e bad
+1,2,ret
+fast
+[{"status":"fulfilled","value":1},{"status":"rejected","reason":2}]
+3
+x
+y
+ag 1
+ag 2

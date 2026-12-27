@@ -1,0 +1,12 @@
+1,234,567.5 1,234,567
+[ 1, 2, 3 ]
+{ a: 1, b: 'x', c: [ 1, { d: 2 } ], e: null, f: undefined }
+[] {} [ undefined, null ] -0 [ -0 ] s [ 's' ]
+true Symbol(Symbol.iterator) true
+a and 5 extra
+100% 2
+string0,string1
+1 true
+2 true true 0.000001234 1.23e-18 -1.5e+300 100000000000000000000
+-4 -3 2 0.5 3.1416 true 0.785
+-1235 1 1.00 0.00 1.23e+3 1010 -73 11.1

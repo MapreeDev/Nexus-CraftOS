@@ -22,7 +22,7 @@ local function tagEnd(s, i)
     i = b + 1
   end
 end
-local function attributes(s, ent)
+local function attributes(s, ent, js)
   local t, i = {}, 1
   while true do
     local a, b, name = s:find("([^%s=/\"'<>]+)", i)
@@ -43,7 +43,7 @@ local function attributes(s, ent)
         b = z
       end
     end
-    if t[name] == nil and name:sub(1, 2) ~= "on" and name ~= "srcset" then
+    if t[name] == nil and (js or name:sub(1, 2) ~= "on") and name ~= "srcset" then
       t[name] = v:find("&", 1, true) and ent(v) or v
     end
     -- do srcset so a primeira opcao: a lista inteira pesa muito na memoria
@@ -59,7 +59,8 @@ end
 
 M.attributes = attributes
 -- devolve raiz, lista de folhas de estilo {css=..}|{href=..}, titulo, classes usadas, ids usados
-function M.parse(html, ent, tick)
+-- js: guarda os scripts e os atributos on*
+function M.parse(html, ent, tick, js)
   local root = {tag = "#root", attrs = {}, children = {}}
   local cur, sheets, title = root, {}, nil
   local classes, ids, count = {}, {}, 0
@@ -95,7 +96,7 @@ function M.parse(html, ent, tick)
           elseif name == "p" or name == "br" then add({tag = name, attrs = {}, children = {}}) end
         else
           local raw = html:sub(p, e - 1)
-          local at = attributes(raw, ent)
+          local at = attributes(raw, ent, js)
           while CLOSED_BY[cur.tag] or cur.tag == "span" do
             -- fecha <p>, <li>, <td>... que ficaram abertos
             local n, hit = cur, nil
@@ -130,9 +131,10 @@ function M.parse(html, ent, tick)
               if name == "style" then
                 if not at.media or at.media ~= "print" then sheets[#sheets + 1] = {css = body, media = at.media} end
               elseif name == "title" and not title then title = ent(body):gsub("%s+", " ")
-              elseif name == "textarea" then node.children[1] = {text = ent(body), parent = node} end
+              elseif name == "textarea" then node.children[1] = {text = ent(body), parent = node}
+              elseif name == "script" and js then node.code = body end
             end
-            if name == "svg" or name == "textarea" then add(node) end
+            if name == "svg" or name == "textarea" or name == "script" and js then add(node) end
           elseif name == "link" then
             if at.rel and at.rel:lower():find("stylesheet") and at.href and not at.rel:find("alternate") and at.media ~= "print" then
               sheets[#sheets + 1] = {href = at.href, media = at.media}

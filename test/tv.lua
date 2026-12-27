@@ -1,4 +1,5 @@
--- teste do player contra o server.py real em 127.0.0.1:8791 ; uso: luajit t_tv.lua play|mudo|paginas|fora
+-- teste do player contra o relay real em 127.0.0.1:8791 (java -jar relay/build/nexus-relay.jar)
+-- uso: luajit test/tv.lua play|mudo|mod|paginas|quedas|fim|fora|semrelay
 dofile("test/sim_tv.lua")
 fs={open=function() return {write=function() end,close=function() end} end}
 local TVU="http://127.0.0.1:8791"
@@ -7,9 +8,9 @@ local function secs(t) local m,s=row(t,t.h):match("(%d+):(%d%d)/") return m and 
 local function say(...) print(("t=%.1f"):format(VT-1000),...) end
 local function count(p) local n=0 for _,u in ipairs(REQ) do if u:find(p,1,true) then n=n+1 end end return n end
 local function img() local r={} for y=2,MON.h-1 do r[#r+1]=table.concat(MON.rows[y] or {}) end return table.concat(r) end
-local VID="https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+local VID=arg[2] or "https://www.youtube.com/watch?v=R6MlUcmOul8" -- filme livre (Tears of Steel); arg[2] troca
 local a
-if mode=="play" or mode=="mudo" then
+if mode=="play" or mode=="mudo" or mode=="mod" then
   NOSPK=mode=="mudo"
   step(5,function() say(row(MON,1),"|",row(MON,24)) assert(secs(MON)>=4 and secs(MON)<=6,"tempo") assert(secs(PC)==secs(MON)) a=img() end)
   step(1,function() assert(img()~=a,"imagem parada") shot(MON,"tv_mon") shot(PC,"tv_pc")
@@ -27,10 +28,15 @@ if mode=="play" or mode=="mudo" then
     Q[#Q+1]={"monitor_touch","right",2,1} end)
   step(2,function() say(row(PC,1)) assert(row(MON,1):find("< > R"),"nao voltou") assert(SPK.fin<=VT) assert(count("/close/")==3,"close "..count("/close/")) shot(MON,"tv_volta")
     say("opens",count("/open?"),"pedacos",count("/c/"),"plays",SPK.plays) print("TV OK "..mode) end)
-  open_app(TVU,VID)
+  if mode=="mod" then mock_mod(TVU) open_app(nil,VID) else open_app(TVU,VID) end
+elseif mode=="semrelay" then
+  step(8,function() local all="" for y=1,PC.h do all=all..row(PC,y).."\n" end print(all) shot(MON,"tv_capa") shot(PC,"tv_capapc")
+    assert(all:find("nexus-relay.jar",1,true),"sem aviso") assert(#REQ==0) Q[#Q+1]={"mouse_click",1,2,1} end)
+  step(1,function() print("SEM RELAY OK") end)
+  open_app(nil,arg[2] or VID)
 elseif mode=="paginas" then
-  step(3,function() say(row(PC,1)) say(row(PC,19)) shot(MON,"tv_home") shot(PC,"tv_homepc") Q[#Q+1]={"mouse_click",1,25,3} end)
-  step(1,function() say(row(PC,1)) assert(row(PC,1):find("yt _"),"barra de busca: "..row(PC,1).." | "..row(PC,2).." | "..row(PC,3))
+  step(3,function() say(row(PC,19)) shot(MON,"tv_home") shot(PC,"tv_homepc") Q[#Q+1]={"mouse_click",1,25,2} end)
+  step(1,function() say(row(PC,1)) assert(row(PC,1):find("^yt "),"barra de busca: "..row(PC,1).." | "..row(PC,2).." | "..row(PC,3))
     for c in ("big buck bunny"):gmatch(".") do Q[#Q+1]={"char",c} end Q[#Q+1]={"key","enter"} end)
   step(3,function() say(row(PC,1)) say(row(PC,19)) shot(MON,"tv_busca") print("PAGINAS OK") end)
   open_app(TVU,"youtube.com")
@@ -46,7 +52,7 @@ elseif mode=="fim" then
   step(5,function() say(row(MON,24)) assert(row(MON,24):find("fim"),"sem fim") Q[#Q+1]={"key","space",false} end)
   step(3,function() say(row(MON,24)) assert(secs(MON)<=4,"nao recomecou") Q[#Q+1]={"key","backspace",false} end)
   step(1,function() end)
-  local co=coroutine.create(function() assert(loadfile("src/nexus/tv.lua"))()({tv=TVU,id="aqz-KE-bpKQ",t=632,views=function() return {t} end,detect=function() end,decode=function(x) return x end}) print("FIM OK, saiu") end)
+  local co=coroutine.create(function() local tv=assert(loadfile("src/nexus/tv.lua"))() settings.get=function() return TVU end tv.play({relay=tv.find(),id="eRsGyueVLvQ",t=50,views=function() return {t} end,detect=function() end,decode=function(x) return x end}) print("FIM OK, saiu") end)
   local e={}
   while coroutine.status(co)~="dead" do assert(coroutine.resume(co,unpack(e))) if coroutine.status(co)=="dead" then break end e=table.remove(Q,1) or IDLE() if not e then break end end
 else

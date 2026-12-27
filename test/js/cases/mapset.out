@@ -1,0 +1,14 @@
+4 a b c n false true 3 false
+string b
+object c
+number n
+3 b,c,n
+fe b
+fe c
+fe n
+4 true 1,2,3,4 true 1,3,4
+8 8
+0 0
+1 false true
+[object Map] true
+1 499

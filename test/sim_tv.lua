@@ -21,7 +21,7 @@ parallel={waitForAny=function(...) local cs={} for i,f in ipairs{...} do cs[i]=c
   while true do local e=table.remove(Q,1) if not e then e=IDLE() if not e then return end end if step(e) then return end end end}
 http={checkURL=function() return true end,get=function(o)
   local u=o.url local c="test/cache/g_"..u:gsub("[^%w]","_"):sub(-100) local f=real(c,"rb")
-  if not f then os.execute("mkdir -p test/cache; curl -sSL -m 20 -A '"..o.headers["User-Agent"].."' -H 'Accept-Language: pt-BR' -D '"..c..".h' -o '"..c.."' -- '"..u:gsub("'","%%27").."' 2>/dev/null") f=real(c,"rb") end
+  if not f then os.execute("mkdir -p test/cache; curl -sSL -m 20 -A '"..((o.headers or {})["User-Agent"] or "teste").."' -H 'Accept-Language: pt-BR' -D '"..c..".h' -o '"..c.."' -- '"..u:gsub("'","%%27").."' 2>/dev/null") f=real(c,"rb") end
   if not f then return nil,"Unknown host" end local b=f:read("*a") f:close()
   local hf=real(c..".h") local h=hf and hf:read("*a") or "" if hf then hf:close() end local ct,code="text/html",200
   for l in h:gmatch("[^\r\n]+") do code=l:match("^HTTP/%S+ (%d+)") or code ct=l:match("^[cC]ontent%-[tT]ype: (.*)") or ct end
@@ -51,18 +51,21 @@ peripheral={getNames=function() local r={} for k in pairs(MONS) do r[#r+1]=k end
   wrap=function(n) if n=="spk" then return spk end return MONS[n] end}
 package.preload["cc.audio.dfpwm"]=function() return {make_decoder=function() return function(s) assert(#s<=6000) local t={} for i=1,#s*8 do t[i]=0 end return t end end} end
 REQ,HELD={},{}
-local function fetch(u)
+local function fetch(u,mod)
   local p=io.popen("curl -s -m 60 -o sv.tmp -w '%{http_code}' '"..u.."'") local code=tonumber(p:read("*a")) p:close()
   if not code or code==0 then return q("http_failure",u,"Could not connect") end
   local f=io.open("sv.tmp","rb") local b=f and f:read("*a") or "" if f then f:close() end os.remove("sv.tmp")
   local r={readAll=function() return b end,close=function() end,getResponseCode=function() return code end,getResponseHeaders=function() return {["Content-Type"]=b:sub(1,9)=="<!doctype" and "text/html" or "text/plain"} end}
-  if code<400 then q("http_success",u,r) else q("http_failure",u,"HTTP "..code,r) end
+  if mod then q("nexus_relay_response",mod,code,b) elseif code<400 then q("http_success",u,r) else q("http_failure",u,"HTTP "..code,r) end
 end
 local webget,webreq=http.get,http.request
 local function local_(u) return u:find("http://127.0.0.1",1,true)==1 end
 http.request=function(o) if not local_(o.url) then return webreq(o) end
-  REQ[#REQ+1]=o.url if HOLD and o.url:find("/c/") then HELD[#HELD+1]=o.url else fetch(o.url) end return true end
-function release() HOLD=false for _,u in ipairs(HELD) do fetch(u) end HELD={} end
+  REQ[#REQ+1]=o.url if HOLD and o.url:find("/c/") then HELD[#HELD+1]=o else fetch(o.url,o.mod) end return true end
+function release() HOLD=false for _,o in ipairs(HELD) do fetch(o.url,o.mod) end HELD={} end
+-- o global do mod, atendido pelo servico HTTP do teste
+function mock_mod(base) local n=0 nexus_relay={request=function(path) n=n+1 http.request({url=base..path,mod=n}) return n end} end
+textutils={unserialiseJSON=function(s) return {title=s:match('"title":"(.-)"')} end}
 http.get=function(o) if not local_(o.url) then return webget(o) end
   fetch(o.url) local e=table.remove(Q) if e[1]=="http_success" then return e[3] end if e[4] then return nil,e[3],e[4] end return nil,e[3] end
 STEPS={}

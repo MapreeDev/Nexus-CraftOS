@@ -389,4 +389,24 @@ function M.bigWidth(s, lv)
   end
   return n
 end
+-- data:image/svg+xml,... -> texto do SVG (outros formatos embutidos ficam de fora)
+function M.dataSvg(u)
+  local head, body = u:match("^data:image/svg%+xml([^,]*),(.*)$")
+  if not head then return nil end
+  if head:find("base64", 1, true) then
+    local abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local out, acc, n = {}, 0, 0
+    for c in body:gmatch("[%w%+/]") do
+      acc, n = acc * 64 + abc:find(c, 1, true) - 1, n + 6
+      if n >= 8 then
+        n = n - 8
+        local p = 2 ^ n
+        out[#out + 1] = string.char(math.floor(acc / p))
+        acc = acc % p
+      end
+    end
+    return table.concat(out)
+  end
+  return (body:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
 return M

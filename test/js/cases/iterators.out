@@ -1,0 +1,18 @@
+got hello
+{"value":1,"done":false} {"value":2,"done":false}
+3
+s
+subret
+cleanup
+end {"done":true}
+{"value":9,"done":true} {"done":true}
+0
+1
+2
+3
+0 1
+1,2,3,4 10,20,30,40 4
+1,2
+threw in x
+2
+1 2

@@ -1,0 +1,18 @@
+const a = [5, 1, 4, 2, 3];
+console.log(a.slice().sort().join(), a.slice().sort((x, y) => y - x).join(), [10, 9, 1].sort().join(), a.join("-"), String(a), a.length);
+console.log(a.map(x => x * 2).join(), a.filter(x => x % 2).join(), a.reduce((s, x) => s + x), a.reduceRight((s, x) => s + x, ""), a.find(x => x > 3), a.findIndex(x => x > 3), a.findLast(x => x > 3), a.findLastIndex(x => x > 9), a.some(x => x > 4), a.every(x => x > 0));
+console.log(a.indexOf(4), a.lastIndexOf(9), a.includes(2), [NaN].includes(NaN), [NaN].indexOf(NaN), a.at(-1), a.at(9));
+let b = [1,2,3]; b.push(4, 5); console.log(b.pop(), b.shift(), b.unshift(0, 0), b.join(), b.reverse().join());
+let c = [1,2,3,4,5]; console.log(c.splice(1, 2, "a", "b", "c").join(), c.join(), c.splice(-1).join(), c.join(), c.splice(2).join(), c.join());
+console.log([1,[2,[3,[4]]]].flat().length, [1,[2,[3,[4]]]].flat(Infinity).join(), [1,2].flatMap(x => [x, x]).join(), [1,2].concat([3], 4, [[5]]).length);
+console.log(Array.from("abc").join(), Array.from({length: 3}, (_, i) => i).join(), Array.of(7, 8).join(), new Array(3).length, new Array(1,2).join(), Array(3).fill(0).join(), Array.isArray([]), Array.isArray({length:0}));
+c = [1,2,3]; c.length = 1; console.log(c.join(), c.length, c[2]); c[5] = 6; console.log(c.length, c.join(), Object.keys(c).join());
+c.length = 0; console.log(c.length, JSON.stringify(c));
+const h = [1, , 3]; let seen = []; h.forEach((v, i) => seen.push(i)); console.log(seen.join(), h.map(x => x * 2).length);
+let u = [undefined, 1]; seen = []; u.forEach((v, i) => seen.push(i)); console.log(seen.join(), u.length, JSON.stringify(u));
+console.log([...[1,2,3].keys()].join(), [...[5,6].entries()].join("|"), [..."ab"].entries().next().value.join());
+console.log([3,1,2].toSorted().join(), [1,2,3].toReversed().join(), [1,2,3].with(1, 9).join(), [1,2,3,4].copyWithin(0, 2).join());
+const stable = [{k:1,v:"a"},{k:0,v:"b"},{k:1,v:"c"},{k:0,v:"d"}].sort((x,y) => x.k - y.k); console.log(stable.map(e => e.v).join(""));
+console.log(Array.prototype.slice.call({0:"a",1:"b",length:2}).join(), Array.prototype.map.call("xy", c => c + c).join());
+const like = {length: 0}; Array.prototype.push.call(like, 7, 8); console.log(like.length, like[1]);
+console.log([1,2,3].toString(), [null, undefined, 1].join(), a["0"], a["length"]);

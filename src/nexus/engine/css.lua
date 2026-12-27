@@ -10,7 +10,7 @@ padding-block-start padding-block-end border border-top border-right border-bott
 border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style
 border-left-style border-top-color border-right-color border-bottom-color border-left-color border-inline border-block
 border-inline-width border-block-width border-inline-color border-block-color border-inline-style border-block-style
-border-inline-start border-inline-end border-block-start border-block-end background background-color background-image background-clip
+border-inline-start border-inline-end border-block-start border-block-end background background-color background-image background-size background-position background-clip
 -webkit-background-clip -webkit-text-fill-color color font font-size white-space text-align text-transform list-style list-style-type
 flex flex-direction flex-wrap flex-flow flex-grow flex-shrink flex-basis justify-content align-items align-self align-content
 justify-items justify-self place-items place-content place-self order gap row-gap column-gap grid-gap grid-template-columns grid-template
@@ -581,6 +581,23 @@ local EXP = {
     d["background-image"], d["background-color"] = v, "transparent"
     for _, lay in ipairs(split(v, ",")) do
       for _, t in ipairs(split(trim(lay), " ")) do if V.color(t) then d["background-color"] = t end end
+    end
+    -- posicao / tamanho da camada que tem a imagem
+    d["background-size"], d["background-position"] = nil, nil
+    for _, lay in ipairs(split(v, ",")) do
+      if lay:find("url(", 1, true) then
+        local pos, size = {}, nil
+        for _, t in ipairs(split(trim(lay:gsub("url%b()", " "):gsub("/", " / ")), " ")) do
+          if t == "/" then size = {}
+          elseif t:find("^[%-%.%d]") or t == "center" or t == "left" or t == "right" or t == "top" or t == "bottom" or t == "cover" or t == "contain" or t == "auto" then
+            local l = size and #size < 2 and size or pos
+            l[#l + 1] = t
+          end
+        end
+        d["background-position"] = pos[1] and table.concat(pos, " ")
+        d["background-size"] = size and size[1] and table.concat(size, " ")
+        break
+      end
     end
   end,
   flex = function(d, v)
