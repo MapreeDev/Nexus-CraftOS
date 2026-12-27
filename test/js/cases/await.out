@@ -1,0 +1,18 @@
+a in
+b in
+c in
+d in
+e in
+a 1
+b p
+c null
+e text
+then1
+a undefined
+b undefined
+c undefined
+d thenable
+e undefined
+then2
+d undefined
+then3

@@ -202,7 +202,10 @@ function R.async(f, ...)
     end
     if co.status(th) == "dead" then return res(r[2]) end
     if r[2] == AWAIT then
-      subscribe(resolved(r[3]), function(state, v) step(state == 1, v) end)
+      local v = r[3]
+      -- a primitive needs no wrapper promise: the same single microtask resumes the body
+      if type(v) ~= "table" or v == NULL then enqueue(function() step(true, v) end)
+      else subscribe(resolved(v), function(state, x) step(state == 1, x) end) end
     else step(co.yield(unpack(r, 2))) end -- yield alheio (os.pullEvent etc.)
   end
   step(...)
