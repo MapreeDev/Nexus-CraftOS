@@ -2,6 +2,7 @@
 return function(R)
 local type, getmetatable, setmetatable, rawget, rawset, pairs, select, tostring, tonumber = type, getmetatable, setmetatable, rawget, rawset, pairs, select, tostring, tonumber
 local floor, ceil, abs, huge, fmod, sqrt, mlog, exp, format = math.floor, math.ceil, math.abs, math.huge, math.fmod, math.sqrt, math.log, math.exp, string.format
+local MAXSTR = 8 * 1024 * 1024
 local sub, byte, char, find, rep = string.sub, string.byte, string.char, string.find, string.rep
 local concat, unpack = table.concat, table.unpack or unpack
 local NULL, NAN, INF = R.NULL, R.NAN, R.INF
@@ -37,7 +38,6 @@ local wk = {}
 for _, n in ipairs{"iterator", "asyncIterator", "hasInstance", "toPrimitive", "toStringTag", "match", "matchAll", "replace", "search", "split", "species"} do
   wk[n] = newsym("Symbol." .. n)
 end
-R.symbols = wk
 local symIterator, symTag = wk.iterator, wk.toStringTag
 R.symIterator, R.symAsyncIterator, R.symHasInstance, R.symToPrimitive, R.symToStringTag = symIterator, wk.asyncIterator, wk.hasInstance, wk.toPrimitive, symTag
 
@@ -111,7 +111,6 @@ R.IteratorProto = IteratorProto
 def(IteratorProto, symIterator, 0, function(this) return this end)
 local VD = R.SHAPE{"value", "done"}
 local function result(v, done) return R.LIT(VD, {value = v, done = done}) end
-R.iterResult = result
 local STEP = {}
 local function iterProto(tag)
   local p = newobj(IteratorProto)
@@ -592,6 +591,7 @@ end)
 local joining = {}
 local function join(o, n, a, sep)
   if joining[o] then return "" end
+  if (n - 1) * math.max(1, #sep) > MAXSTR then throw("RangeError", "Invalid string length") end
   joining[o] = true
   local t = {}
   local ok, err = pcall(function()
@@ -1056,7 +1056,6 @@ end
 smethod("trim", 0, function(s) return trimStart(trimEnd(s)) end)
 smethod("trimStart", 0, trimStart) smethod("trimLeft", 0, trimStart)
 smethod("trimEnd", 0, trimEnd) smethod("trimRight", 0, trimEnd)
-local MAXSTR = 8 * 1024 * 1024
 local function pad(s, len, fill, start)
   len = toInt(len, 0)
   fill = fill == nil and " " or TOS(fill)
@@ -1470,6 +1469,7 @@ local function stringify(value, replacer, space)
     elseif t == "number" then w((v - v == 0) and numstr(v) or "null")
     elseif t == "boolean" then w(v and "true" or "false")
     elseif v == NULL then w("null")
+    elseif getmetatable(v).big then typeError("Do not know how to serialize a BigInt")
     else
       if stack[v] then typeError("Converting circular structure to JSON") end
       stack[v] = true

@@ -36,7 +36,6 @@ local function escape(src, i, fail)
   end
   return ESC[c] or c, i + 1
 end
-local VALUE_KW = {["this"] = true, ["super"] = true, ["true"] = true, ["false"] = true, ["null"] = true}
 local REGEX_KW = {["return"] = true, ["typeof"] = true, ["instanceof"] = true, ["in"] = true, ["of"] = true, ["new"] = true, ["delete"] = true, ["void"] = true,
   ["throw"] = true, ["case"] = true, ["do"] = true, ["else"] = true, ["yield"] = true, ["await"] = true}
 local SOLO = {}

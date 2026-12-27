@@ -14,3 +14,6 @@ for (const fn of [() => 1n + 1, () => 1n / 0n, () => BigInt(1.5), () => BigInt("
   try { fn(); bad.push("passou") } catch (e) { bad.push(e.constructor.name) }
 }
 console.log(bad.join());
+try { JSON.stringify({ a: 1n }) } catch (e) { console.log(e.constructor.name, /BigInt/.test(e.message)) }
+const big = 10n ** 20000n - 7n;
+console.log(big.toString(2).length, big.toString(16).slice(-8), (-big).toString(36).slice(0, 8), (123456789012345678n).toString(3), (0n).toString(2));

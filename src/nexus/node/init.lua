@@ -195,7 +195,6 @@ local function into(p, syscall)
 end
 
 ---------------------------------------------------------------- texto <-> bytes
-local ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local function encoding(enc)
   enc = enc and R.TOS(enc):lower() or "utf8"
   if enc == "utf-8" then return "utf8" end
@@ -208,16 +207,9 @@ local function encode(s, enc)
   if enc == "utf8" then return R.bytes.utf8(s) end
   if enc == "latin1" then return s end
   if enc == "hex" then return (s:match("^%x*"):gsub("%x%x?", function(h) return #h == 2 and string.char(tonumber(h, 16)) or "" end)) end
-  s = s:gsub("-", "+"):gsub("_", "/"):gsub("[^%w%+/]", "")
-  local parts, acc, bits = {}, 0, 0
-  for c in s:gmatch(".") do
-    acc, bits = (acc * 64 + ABC:find(c, 1, true) - 1) % 16777216, bits + 6
-    if bits >= 8 then
-      bits = bits - 8
-      parts[#parts + 1] = string.char(math.floor(acc / 2 ^ bits) % 256)
-    end
-  end
-  return table.concat(parts)
+  s = s:gsub("-", "+"):gsub("_", "/"):gsub("[^A-Za-z0-9+/]", "")
+  if #s % 4 == 1 then s = s:sub(1, -2) end -- como o Node: o que sobra nao vira erro
+  return R.call(R.G(GO, "atob"), nil, s)
 end
 local function decode(s, enc)
   enc = encoding(enc)
@@ -503,6 +495,10 @@ native = obj{
     need(a, syscall)
     into(b, syscall)
     if a == b then return end
+    if fs.isDir(b) then -- nunca apagar uma arvore por engano, como no Node
+      if not fs.isDir(a) then fail("EISDIR", syscall, b) end
+      if #fs.list(b) > 0 then fail("ENOTEMPTY", syscall, b) end
+    end
     if fs.exists(b) then fs.delete(b) end
     fs[R.T(copy) and "copy" or "move"](a, b)
   end),

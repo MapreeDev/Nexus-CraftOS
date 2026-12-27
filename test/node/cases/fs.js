@@ -24,6 +24,15 @@ fs.readFile(f, 'utf8', (err, s) => {
 })
 console.log('antes do callback')
 async function main() {
+  // renomear ou copiar por cima de uma pasta nao pode apagar o que ela tem
+  const full = path.join(dir, 'cheia'), loose = path.join(dir, 'solto'), other = path.join(dir, 'outra')
+  fs.mkdirSync(path.join(full, 'sub'), { recursive: true })
+  fs.writeFileSync(loose, 'x')
+  fs.mkdirSync(other)
+  for (const [op, from] of [['renameSync', loose], ['copyFileSync', loose], ['renameSync', other]]) {
+    try { fs[op](from, full); console.log(op, 'passou') } catch (e) { console.log(op, e.code, fs.existsSync(path.join(full, 'sub'))) }
+  }
+  for (const p of [full, loose, other]) fs.rmSync(p, { recursive: true })
   const p = require('fs/promises')
   await p.writeFile(f, 'promessa')
   console.log(await fs.promises.readFile(f, 'utf-8'), (await p.stat(f)).size, await p.readdir(dir))

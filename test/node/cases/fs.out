@@ -10,5 +10,8 @@ ENOTDIR scandir
 antes do callback
 callback null 7
 callback ENOENT
+renameSync EISDIR true
+copyFileSync EISDIR true
+renameSync ENOTEMPTY true
 promessa 8 [ 'a', 'bin' ]
 false

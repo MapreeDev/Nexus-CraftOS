@@ -112,6 +112,16 @@ run()
 answer("next", 410, "fechado")
 check(run(), "410 nao encerrou")
 
+-- cabecalho sem nome vindo de fora nao derruba o tunel
+sent = {}
+local asked
+run = start(function() assert(load().open{port = 1, onRequest = function(req) asked = req end}).run() end)
+answer("open", 200, "ab https://u")
+run()
+answer("next", 200, "1\nGET\n/\n: x\nhost: h\n\n")
+run()
+check(asked and asked.headers.host == "h", "o pedido nao chegou")
+
 -- close de outra rotina, sem resposta pendente
 sent = {}
 run = start(function() t = assert(load().open{port = 1, onRequest = function() end}) t.run() end)

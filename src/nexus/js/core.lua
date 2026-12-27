@@ -6,7 +6,7 @@ return function(R)
 function R.latin(n) if n < 256 then return string.char(n) end return R.cp and R.cp(n) or "?" end
 local type, getmetatable, setmetatable, rawget, rawset, error = type, getmetatable, setmetatable, rawget, rawset, error
 local floor, huge, fmod, format = math.floor, math.huge, math.fmod, string.format
-local tostring, tonumber, pairs, select, sub, co = tostring, tonumber, pairs, select, string.sub, coroutine
+local tostring, tonumber, pairs, select, sub = tostring, tonumber, pairs, select, string.sub
 local unpack = table.unpack or unpack
 local INF, NZ = huge, -1 / huge
 local NAN = -(0 / 0) NAN = 0 / 0
@@ -305,9 +305,8 @@ function R.slow(o)
     setmetatable(o, c)
     m = c
   end
-  m.slow = true
-  m.__index = slowindex
-  if m.kids then for k in pairs(m.kids) do mslow(k) end end
+  m.slow = nil -- marca de novo, e os herdeiros junto
+  mslow(m)
 end
 
 ---------------------------------------------------------------- funcoes

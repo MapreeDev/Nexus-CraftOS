@@ -5,7 +5,7 @@ const { Buffer } = require('buffer');
 const http = require('http');
 const Standard = globalThis.WebSocket;
 
-const payload = data => typeof data === 'string' ? Buffer.from(data) : Buffer.from(data);
+const payload = data => Buffer.from(data);
 
 // cliente: mesma conexao, eventos no formato do Node
 class WebSocket extends EventEmitter {
@@ -23,8 +23,9 @@ class WebSocket extends EventEmitter {
   send(data, options, cb) {
     if (typeof options === 'function') { cb = options; options = {}; }
     const binary = options && options.binary !== undefined ? options.binary : typeof data !== 'string';
-    this._deliver(() => this._ws.send(binary ? payload(data) : String(data)), cb);
+    this._deliver(() => this._push(binary ? payload(data) : String(data), binary), cb);
   }
+  _push(data) { this._ws.send(data); }
   // como no ws: so lanca se ainda conectando; fechando ou fechado, o erro vai para o callback
   _deliver(push, cb) {
     const state = this.readyState;
@@ -47,12 +48,8 @@ class Peer extends WebSocket {
     this.protocol = '';
   }
   get readyState() { return this._state; }
-  send(data, options, cb) {
-    if (typeof options === 'function') { cb = options; options = {}; }
-    const binary = options && options.binary !== undefined ? options.binary : typeof data !== 'string';
-    this._deliver(() => {
-      if (!this._conn.send(binary ? payload(data) : String(data), binary)) throw new Error('mensagem grande demais ou fila de envio cheia');
-    }, cb);
+  _push(data, binary) {
+    if (!this._conn.send(data, binary)) throw new Error('mensagem grande demais ou fila de envio cheia');
   }
   terminate() {
     this._state = 2;
@@ -92,8 +89,14 @@ class WebSocketServer extends EventEmitter {
     if (this.options.path && path.split('?')[0] !== this.options.path) return false;
     const ws = new Peer();
     ws._conn = conn;
+    const max = this.options.maxPayload;
     conn.on({
-      message: (data, binary) => { if (ws._state === 1) ws.emit('message', payload(binary ? data.buffer : data), binary); },
+      message: (data, binary) => {
+        if (ws._state !== 1) return;
+        const bytes = payload(binary ? data.buffer : data);
+        if (max && bytes.length > max) return ws.close(1009);
+        ws.emit('message', bytes, binary);
+      },
       error: message => { if (ws.listenerCount('error')) ws.emit('error', new Error(message)); },
       close: (code, reason) => {
         ws._state = 3;

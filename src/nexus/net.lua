@@ -45,13 +45,21 @@ local function online()
   return any
 end
 
+local function emit(to, msg)
+  if to == os.getComputerID() then os.queueEvent("nexus_net", to, msg) return true end
+  return rednet and rednet.send(to, msg, PROTO)
+end
+local function newId()
+  serial = serial + 1
+  return os.getComputerID() .. "-" .. os.epoch("utc") .. "-" .. serial .. "-" .. math.random(1000000000)
+end
+
 local function send(to, kind, id, meta, body)
   local n = math.max(1, math.ceil(#body / M.CHUNK))
   for seq = 1, n do
     local msg = {v = 1, kind = kind, id = id, seq = seq, n = n, data = body:sub((seq - 1) * M.CHUNK + 1, seq * M.CHUNK)}
     if seq == 1 then for k, v in pairs(meta) do msg[k] = v end end
-    if to == os.getComputerID() then os.queueEvent("nexus_net", to, msg)
-    elseif not rednet.send(to, msg, PROTO) then return false end
+    if not emit(to, msg) then return false end
   end
   return true
 end
@@ -84,7 +92,7 @@ local CHECK = {
 }
 
 ---------------------------------------------------------------- websocket
-M.WS = {WINDOW = 16, RTO = 1, RETRIES = 8, PING = 5, DEAD = 20, MAXQUEUE = 1048576, MAXCONN = 64}
+M.WS = {WINDOW = 16, RTO = 1, RETRIES = 8, PING = 5, DEAD = 20, MAXQUEUE = 1048576, MAXCONN = 64, PERPEER = 16}
 local W_ = M.WS
 G.__nexus_conns = G.__nexus_conns or {} -- conexoes deste computador: outra aba cuida das dela
 local taken = G.__nexus_conns
@@ -92,10 +100,6 @@ local conns, nconns, clock = {}, 0, nil
 local web = {} -- url -> conexao pela internet
 
 local function now() return os.epoch("utc") end
-local function emit(to, msg)
-  if to == os.getComputerID() then os.queueEvent("nexus_net", to, msg)
-  elseif rednet then rednet.send(to, msg, PROTO) end
-end
 local function control(to, t, id, side, more)
   local msg = {v = 1, kind = "w", t = t, id = id, s = side}
   for k, v in pairs(more or {}) do msg[k] = v end
@@ -217,7 +221,9 @@ local function opening(from, m)
     return
   end
   if not server.ws then return control(from, "r", m.id, "s", {code = "ENOWEBSOCKET"}) end
-  if nconns >= W_.MAXCONN then return control(from, "r", m.id, "s", {code = "EAGAIN"}) end
+  local mine = 0
+  for _, c in pairs(conns) do if c.peer == from and c.side == "s" then mine = mine + 1 end end
+  if nconns >= W_.MAXCONN or mine >= W_.PERPEER then return control(from, "r", m.id, "s", {code = "EAGAIN"}) end
   local c = newConn(from, m.id, "s", {})
   c.got, c.state = 1, "open"
   local ok, protocol = server.ws(c, {path = m.path, headers = h, from = from})
@@ -300,8 +306,8 @@ local function internet(url, protocols, on)
   end
   function c:close(code, reason)
     if self.done then return end
-    web[key] = nil
-    if self.ws then pcall(self.ws.close) end
+    -- conectando: a chave fica, para fechar o socket que ainda vier
+    if self.ws then web[key] = nil pcall(self.ws.close) end
     closed(self, code or 1005, reason or "", self.ws ~= nil)
   end
   web[key] = c
@@ -315,10 +321,9 @@ end
 function M.connect(url, protocols, on)
   local to, port, path = M.parse(url)
   if not to then return internet(url, protocols, on) end
-  serial = serial + 1
   local me = os.getComputerID()
-  local c = newConn(to, me .. "-" .. now() .. "-" .. serial .. "-" .. math.random(1000000000), "c", on)
-  if to ~= me and not online() or to == me and not ports[port] then
+  local c = newConn(to, newId(), "c", on)
+  if to ~= me and not online() then
     os.queueEvent("nexus_net", to, {v = 1, kind = "w", t = "r", id = c.id, s = "s", code = "ECONNREFUSED"})
   else
     push(c, {t = "o", port = port, path = path, headers = {["sec-websocket-protocol"] = protocols[1] and table.concat(protocols, ", ") or nil}})
@@ -329,7 +334,10 @@ end
 local function webEvent(e)
   local c = web[e[2]]
   if not c then return false end
-  if e[1] == "websocket_success" then
+  if c.done then
+    web[e[2]] = nil
+    if e[1] == "websocket_success" then pcall(e[3].close) end
+  elseif e[1] == "websocket_success" then
     c.ws, c.state = e[3], "open"
     if c.on.open then c.on.open("") end
   elseif e[1] == "websocket_message" then
@@ -362,7 +370,8 @@ local function serve(from, id, req)
   server.http(req, function(status, h, body)
     if answered then return false end
     answered = true
-    if #body > M.MAXBODY then status, h, body = 500, {}, "" end
+    -- o que o outro lado recusaria vira 500, nao tempo esgotado
+    if #body > M.MAXBODY or not CHECK.s{status = status, headers = h} then status, h, body = 500, {}, "" end
     return send(from, "s", id, {status = status, headers = h}, body)
   end)
 end
@@ -380,15 +389,17 @@ local function receive(from, m)
     if not meta then return end
     -- porta de outra aba deste computador: ela mesma junta os pedacos
     if m.kind == "q" and not servers[meta.port] and ports[meta.port] then return end
-    local now = os.epoch("utc")
-    for k, old in pairs(partial) do
-      if now - old.at > M.TIMEOUT * 1000 then partial[k], count = nil, count - 1 end
-    end
+    -- cheio, sai o mais antigo: quem so manda o primeiro pedaco nao trava os outros
     if not partial[key] then
-      if count >= MAXPARTIAL then return end
-      count = count + 1
+      if count < MAXPARTIAL then count = count + 1
+      else
+        local oldest
+        for k, old in pairs(partial) do if not oldest or old.at < partial[oldest].at then oldest = k end end
+        partial[oldest] = nil
+      end
     end
-    p = {meta = meta, parts = {}, n = m.n, at = now}
+    serial = serial + 1
+    p = {meta = meta, parts = {}, n = m.n, at = serial}
     partial[key] = p
   end
   if not p or m.seq ~= #p.parts + 1 or m.n ~= p.n then return end
@@ -432,9 +443,7 @@ function M.listen(port, handler)
 end
 -- ws(conn, req) devolve true e o subprotocolo para aceitar; a porta ja precisa estar aberta
 function M.upgrade(port, ws)
-  if not servers[port] then return false end
-  servers[port].ws = ws
-  return true
+  if servers[port] then servers[port].ws = ws end
 end
 function M.close(port)
   if not servers[port] then return false end
@@ -456,23 +465,20 @@ end
 -- o = {url, method, headers, body, timeout (s)}; cb(erro) ou cb(nil, status, headers, body), sempre depois
 function M.request(o, cb)
   local to, port, path = M.parse(o.url)
-  serial = serial + 1
-  local me = os.getComputerID()
-  local id = me .. "-" .. os.epoch("utc") .. "-" .. serial .. "-" .. math.random(1000000000)
+  local me, id = os.getComputerID(), newId()
   pending[id] = {to = to, cb = cb, timer = os.startTimer(o.timeout or M.TIMEOUT)}
   local function refuse(code) os.queueEvent("nexus_net", to, {v = 1, kind = "e", id = id, seq = 1, n = 1, data = "", code = code}) end
   local body = o.body or ""
-  if to == me and not ports[port] then refuse("ECONNREFUSED") return id end
   if to ~= me and not online() then refuse("ENETUNREACH") return id end
   if #body > M.MAXBODY then refuse("EMSGSIZE") return id end
   local meta = {port = port, method = (o.method or (o.body and "POST" or "GET")):upper(), path = (path:gsub(" ", "%%20")), headers = o.headers or {}}
-  if not send(to, "q", id, meta, body) then refuse("ENETUNREACH") end
+  if not CHECK.q(meta) then refuse("EINVAL")
+  elseif not send(to, "q", id, meta, body) then refuse("ENETUNREACH") end
   return id
 end
 function M.cancel(id)
   local p = pending[id]
   if p then pending[id] = nil os.cancelTimer(p.timer) end
-  return p ~= nil
 end
 
 ---------------------------------------------------------------- no lugar do http do CraftOS (navegador)
@@ -508,13 +514,11 @@ function M.wrap(real)
       if url == o.url and e == "http_failure" then return nil, a, b end
     end
   end
-  function W.get(a, ...)
-    if type(a) == "table" and M.parse(a.url) then return sync("GET", a) end
-    return real.get(a, ...)
-  end
-  function W.post(a, ...)
-    if type(a) == "table" and M.parse(a.url) then return sync("POST", a) end
-    return real.post(a, ...)
+  for _, name in ipairs{"get", "post"} do
+    W[name] = function(a, ...)
+      if type(a) == "table" and M.parse(a.url) then return sync(name:upper(), a) end
+      return real[name](a, ...)
+    end
   end
   return W
 end

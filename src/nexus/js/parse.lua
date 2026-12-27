@@ -249,6 +249,17 @@ function R.parser(K, tick)
     return {t = "Arr", els = els, n = n}
   end
 
+  local function arguments() -- depois do "("
+    local args, saved = {}, noIn
+    noIn = false
+    while not eat(")") do
+      if eat("...") then args[#args + 1] = {t = "Spread", arg = assign()} else args[#args + 1] = assign() end
+      if not eat(",") then need(")") break end
+    end
+    noIn = saved
+    return args
+  end
+
   local function objectLit()
     need("{")
     local props = {}
@@ -339,14 +350,7 @@ function R.parser(K, tick)
         elseif eat("[") then callee = {t = "Member", o = callee, e = expression()} need("]")
         else break end
       end
-      local args = {}
-      if eat("(") then
-        while not eat(")") do
-          if eat("...") then args[#args + 1] = {t = "Spread", arg = assign()} else args[#args + 1] = assign() end
-          if not eat(",") then need(")") break end
-        end
-      end
-      return {t = "New", f = callee, args = args, line = line}
+      return {t = "New", f = callee, args = eat("(") and arguments() or {}, line = line}
     elseif v == "super" then p = p + 1 return {t = "Super"}
     elseif v == "import" then
       p = p + 1
@@ -405,15 +409,7 @@ function R.parser(K, tick)
         need("]")
       elseif v == "(" then
         p = p + 1
-        local args = {}
-        local saved = noIn
-        noIn = false
-        while not eat(")") do
-          if eat("...") then args[#args + 1] = {t = "Spread", arg = assign()} else args[#args + 1] = assign() end
-          if not eat(",") then need(")") break end
-        end
-        noIn = saved
-        e = {t = "Call", f = e, args = args, line = line}
+        e = {t = "Call", f = e, args = arguments(), line = line}
       elseif v == "?." then
         p = p + 1
         chain = true
@@ -423,12 +419,7 @@ function R.parser(K, tick)
           if eat("[") then e = {t = "Member", o = save, e = expression(), opt = true, line = line} need("]")
           else
             p = p + 1
-            local args = {}
-            while not eat(")") do
-              if eat("...") then args[#args + 1] = {t = "Spread", arg = assign()} else args[#args + 1] = assign() end
-              if not eat(",") then need(")") break end
-            end
-            e = {t = "Call", f = save, args = args, opt = true, line = line}
+            e = {t = "Call", f = save, args = arguments(), opt = true, line = line}
           end
         elseif T[p] == "priv" then e = {t = "Member", o = e, priv = V[p], opt = true, line = line} p = p + 1
         else e = {t = "Member", o = e, name = ident(), opt = true, line = line} end

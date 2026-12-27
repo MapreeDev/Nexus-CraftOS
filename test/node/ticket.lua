@@ -8,7 +8,7 @@ local PLAYERS = [[
 local M = {}
 local function wait() local t = os.startTimer(0.05) repeat local _, id = os.pullEvent("timer") until id == t end
 function M.using() wait() if not GAME.mod then return nil, "sem o mod" end return GAME.here end
-function M.ticket(server, challenge) wait() GAME.asked[#GAME.asked + 1] = server .. " " .. challenge return "bilhete" .. #GAME.asked end
+function M.ticket(server, challenge) wait() if GAME.swap then GAME.here, GAME.swap = GAME.swap end GAME.asked[#GAME.asked + 1] = server .. " " .. challenge return "bilhete" .. #GAME.asked end
 return M
 ]]
 local PAGE = [==[<title>Entrar</title><p id=out>-</p><button id=b>Pedir</button> <a href=/outra>sair</a> <button id=f>Fugir</button><script>
@@ -118,6 +118,13 @@ click("Pedir") see("2 erro deixe so uma pessoa")
 game.here, game.mod = {ANA}, false
 click("Pedir") see("3 erro sem o mod")
 game.mod = true
+
+-- a pessoa da tela muda enquanto o bilhete e emitido: ele nao chega a pagina
+b.push("key", "f5") run(3000)
+game.swap = {ANA}
+game.here = {{uuid = "u-davi", name = "Davi"}}
+click("Pedir") see("Entrar em pc1 como Davi?") run(600) click("Sim")
+see("1 erro a pessoa na tela mudou")
 
 -- a pagina troca com o aviso aberto: o aviso some e nada e emitido
 game.here = {{uuid = "u-caio", name = "Caio"}}

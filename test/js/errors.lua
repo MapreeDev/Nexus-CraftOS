@@ -24,4 +24,12 @@ check("var d; d.y = 1", "TypeError: Cannot set properties of undefined (setting 
 check("var o = {}; try { o.z.w } catch (e) { console.log(e.message, e.stack) }", "Cannot read properties of undefined (reading 'w') TypeError")
 check("Promise.resolve().then(() => { var u; u.tarde })", "(reading 'tarde')")
 check("setTimeout(0); var m; m.n", "(reading 'n')")
+-- uma pagina nao trava o computador convertendo um BigInt grande para outra base
+local t = os.clock()
+check("console.log((10n ** 20000n).toString(2).length)", "66439")
+assert(os.clock() - t < 1, "toString(2) de BigInt lento demais: " .. (os.clock() - t))
+t = os.clock()
+check("new Array(1e8).join()", "RangeError: Invalid string length")
+check("console.log([1,,3].join('-') + new Array(4).join('ab'))", "1--3ababab")
+assert(os.clock() - t < 0.5, "join de lista enorme lento demais: " .. (os.clock() - t))
 print("ERRORS OK")

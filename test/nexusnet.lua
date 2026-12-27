@@ -73,6 +73,10 @@ eq(cli(b,"get","porta"),"aberta agora","get")
 eq(cli(b,"get","nada"),"(nao existe)","get vazio")
 eq(select(2,cli(bad,"get","porta")),"senha errada","senha")
 eq(cli(a,"keys"),"porta","keys")
+-- nome e operacao enormes (mesmo sem a senha) nao enchem a tela nem o log do LAB
+cli(pc(9,cfg(string.rep("n",5000),"errada")),string.rep("k",1),"x")
+start(pcs[9],SRC,nil,"set",string.rep("k",5000),"v") run(6)
+assert(#srv.out[#srv.out]<200,"linha de "..#srv.out[#srv.out].." bytes") n=n+1 pcs[9]=nil
 start(b,SRC,nil,"listen") run(200)
 eq(cli(a,"send","b","oi"),"Enviado para 1","send")
 eq(b.out[2],"<a> oi","listen depois de 200s")

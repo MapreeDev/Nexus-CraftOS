@@ -580,7 +580,7 @@ local function serve(cfg, opts)
             local ok, data
             if m.pass ~= cfg.pass then
                 ok, data = false, "senha errada"
-            elseif type(m.name) ~= "string" or type(m.op) ~= "string" or not ops[m.op] then
+            elseif type(m.name) ~= "string" or #m.name > 64 or type(m.op) ~= "string" or not ops[m.op] then
                 ok, data = false, "pedido invalido"
             else
                 local d = devices[id] or {}
@@ -595,8 +595,9 @@ local function serve(cfg, opts)
             if ok then res.data = data else res.err = tostring(data) end
             rednet.send(id, res, PROTO)
             if not quiet[m.op] or not ok then
-                say(("#%d %s %s %s"):format(id, tostring(m.name), tostring(m.op),
-                    ok and tostring(m.path or m.key or m.to or "") or "ERRO: " .. tostring(data)))
+                -- cortada: nome e chave vem de fora e encheriam o disco do LAB pelo log
+                say((("#%d %s %s %s"):format(id, tostring(m.name), tostring(m.op),
+                    ok and tostring(m.path or m.key or m.to or "") or "ERRO: " .. tostring(data))):sub(1, 160))
             end
         end
     end
