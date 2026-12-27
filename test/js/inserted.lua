@@ -1,8 +1,9 @@
--- a script the page inserts that does not fit: the user hears about the site's own, not about another host's
+-- a script the page inserts that does not fit: no "error" for it (frameworks would give up on the whole page),
+-- and the user hears about the site's own, not about another host's
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
-local function page(src) return "<title>t</title><p id=r>wait</p><script>var s=document.createElement('script');s.src='" .. src ..
+local function page(src) return "<title>t</title><p id=r>waiting</p><script>var s=document.createElement('script');s.src='" .. src ..
   "';s.onerror=function(){document.getElementById('r').textContent='refused'};document.body.appendChild(s)</script>" end
 local function run(src)
   http.get = function(o)
@@ -19,7 +20,7 @@ local function run(src)
     seen = seen or table.concat(t, "\n")
   end
   assert(loadfile("/nexus/web.lua"))("https://t.test/")
-  assert(seen:find("refused", 1, true), "failed: not refused: " .. seen)
+  assert(seen:find("waiting", 1, true), "failed: the page was told of an error: " .. seen)
   return seen:find("grande demais", 1, true) ~= nil
 end
 assert(run("/big.js"), "failed: nothing said about the site's own script")

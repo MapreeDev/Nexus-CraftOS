@@ -891,8 +891,9 @@ local function insertedResource(s, D, n)
       table.insert(s.p.sheets, {css = text, href = u, media = a.media})
       D.restyle()
     elseif ok then
-      ok = fits(s, text, u, data.host(u) ~= data.host(s.url))
-      if ok then run(s, D, n, text, u, (a.type or ""):lower() == "module") end
+      -- too big to run: the load stays pending, since "error" makes frameworks give up on the page
+      if not fits(s, text, u, data.host(u) ~= data.host(s.url)) then return end
+      run(s, D, n, text, u, (a.type or ""):lower() == "module")
     end
     guard(D.fire, n, ok and "load" or "error", {bubbles = false})
   end)
