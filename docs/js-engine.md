@@ -59,6 +59,11 @@ Retained memory with and without dropping function bodies: 7.5 vs 16.4 MB (461 K
 | RegExp: skip start positions ruled out by `^` or a mandatory byte | JavaScriptCore Yarr | up to 2x |
 | no wrapper promise when awaiting a primitive | JavaScriptCore | 60 to 40 ms (20k awaits) |
 | number siblings once per parent in selector queries | our own profile | 339 to 13 ms |
+| lexer: no call per name or punctuator, one lookup for a lone punctuator | Bun lexer | 420 to 320 ms (1.26 MB) |
+| infer numeric variables only where a `let` or `const` is declared | our own profile | compile 860 to 740 ms |
+| typed arrays: unsigned bytes read directly, bytes moved in blocks | JavaScriptCore typed arrays | 228 to 38 ms; HTTP server 560 to 340 ms (60 requests) |
+| `push` and `pop` on a plain array without helper calls | JavaScriptCore array modes | 1.25 to 1.08 s (stack benchmark) |
+| one walk per MutationObserver delivery, unchanged snapshots kept | our own profile | 440 to 200 ms (40 deliveries, 1500 nodes) |
 
 ## Rejected, and why
 
@@ -70,7 +75,7 @@ Retained memory with and without dropping function bodies: 7.5 vs 16.4 MB (461 K
 | longer shape chains | faster constructors, but more memory for objects used as maps |
 | caching the compiled Lua on disk | any program can replace the file, with no safe place for a digest; and it does not fit on the disk |
 | compiling in the relay | `load` is only about 3% of compile time, and it would need a protocol |
-| faster lexer shortcuts | gain within noise |
+| testing punctuation before names and spaces in the lexer | 4%, within noise |
 | raising the script limits | tried on three large sites: more time and memory, nothing better on screen |
 | JIT tiers, own bytecode | an interpreter in Lua on top of Lua is slower than the Lua we emit |
 
