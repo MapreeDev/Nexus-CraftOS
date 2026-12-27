@@ -2,8 +2,10 @@
 local _, t = ...
 local P = {}
 -- types with a name on screen; any other (from other mods) shows its own type
-local KNOWN = {computer = true, drive = true, energy_storage = true, fluid_storage = true, inventory = true, modem = true,
-  monitor = true, printer = true, redstone_relay = true, speaker = true, turtle = true}
+local KNOWN = {computer = "peripherals.computer", drive = "peripherals.drive", energy_storage = "peripherals.energy_storage",
+  fluid_storage = "peripherals.fluid_storage", inventory = "peripherals.inventory", modem = "peripherals.modem",
+  monitor = "peripherals.monitor", printer = "peripherals.printer", redstone_relay = "peripherals.redstone_relay",
+  speaker = "peripherals.speaker", turtle = "peripherals.turtle"}
 
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;")) end
 
@@ -14,7 +16,7 @@ function P.page()
     "p{margin:0 16px}small{color:#a8a29e}</style><h3>" .. t("peripherals.title") .. " (" .. #names .. ")</h3>"}
   for _, name in ipairs(names) do
     local kinds = {peripheral.getType(name)}
-    for i, kind in ipairs(kinds) do kinds[i] = esc(KNOWN[kind] and t("peripherals." .. kind) or kind) end
+    for i, kind in ipairs(kinds) do kinds[i] = esc(KNOWN[kind] and t(KNOWN[kind]) or kind) end
     out[#out + 1] = "<p>" .. esc(name) .. " <small>" .. table.concat(kinds, ", ") .. "</small></p>"
   end
   if #names == 0 then out[#out + 1] = "<p>" .. t("peripherals.none") .. "</p>" end
