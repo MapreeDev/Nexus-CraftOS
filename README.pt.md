@@ -17,6 +17,7 @@ O Nexus é um navegador de internet para os computadores do [CC: Tweaked](https:
 - Compartilhar uma pasta entre computadores ([NexusNet](nexusnet/README.md)).
 - Rodar programas em JavaScript, parecido com o Node ([guia em inglês](docs/node.md)).
 - Com o relay: ver vídeos com som, jogar Doom, conversar pelo [Zap](apps/zap/README.md).
+- Rodar [serviços](docs/node.md#services) (um servidor de chat, seus scripts) em segundo plano com o Nexus aberto.
 
 ## Instalar
 

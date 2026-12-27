@@ -13,6 +13,7 @@ fs = {
     return {write = function(s) out[#out + 1] = s end, close = function() disk[p] = table.concat(out) end}
   end,
   delete = function(p) disk[p] = nil end,
+  exists = function(p) return disk[p] ~= nil end,
   move = function(a, b) disk[b], disk[a] = disk[a], nil end,
 }
 dofile("test/sim.lua")

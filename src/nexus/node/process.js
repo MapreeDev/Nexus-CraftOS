@@ -23,7 +23,7 @@ stdin.on = stdin.addListener = function (name, f) {
 Object.assign(process, {
   argv: native.argv,
   execArgv: [],
-  env: {},
+  env: native.env,
   platform: 'craftos',
   arch: 'lua',
   pid: native.id(),

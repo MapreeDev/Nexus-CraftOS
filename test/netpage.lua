@@ -15,7 +15,7 @@ http.get = function(o)
     readAll = function() return '<title>Mal</title><p><a href="browser:net:lab">CLIQUE</a><p><a href="browser:nexusnet">ABRE</a>' end}
 end
 local files = {}
-fs = {open = function(p, m)
+fs = {exists = function() return false end, open = function(p, m)
     if m == "r" then return files[p] and {readAll = function() return files[p] end, close = function() end} end
     return {write = function() end, close = function() end}
   end,

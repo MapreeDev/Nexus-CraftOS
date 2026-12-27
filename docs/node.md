@@ -22,6 +22,42 @@ server.listen(3000, { public: true }, () => console.log(server.publicUrl))
 
 Without `public: true` the server only exists in the game network. A tunnel failure is an `error` event with `code` `ETUNNEL`. WebSocket is not available through the public address (426).
 
+## Services
+
+Programs that run in the background **while Nexus is open**, on the same computer. Starting the computer does not change: it goes to the shell, and the services start when `nexus` does (they stop when it closes). They are listed in `config.json`, in the Nexus folder (`/nexus/config.json`); updates and reinstalls keep it.
+
+```json
+{"services": {
+  "zap": {"run": "zap/server.js", "args": ["80", "/zap/dados"], "env": {}, "restart": "on-failure", "enabled": true}
+}}
+```
+
+| field | meaning |
+|---|---|
+| name | letters, digits, `-` and `_`, up to 32 |
+| `run` | the script; a path without a leading `/` starts at the Nexus folder |
+| `args`, `env` | strings for `process.argv` and `process.env` |
+| `restart` | `on-failure` (default: the exit code was not 0), `always` or `no` |
+| `enabled` | `false`: does not start with Nexus |
+
+An invalid file or entry gives one message on the status bar; the browser opens and the other entries start. A restart waits 1, 2, 4, 8 and 16 s; after 5 quick ones (under 30 s of life) the service is given up.
+
+A service has its own JavaScript globals. It gets no keyboard, mouse or touch, and what it prints goes to `nexus/logs/NAME.log` (the last 4 to 8 KB), never to the screen; problems of the file go to `nexus/logs/services.log`. It yields every 50 ms, and a callback that takes more than 5 s of CPU is stopped. Its working directory is the script's folder.
+
+```js
+const { services } = require('craftos')
+await services.list()                      // {name, run, args, env, restart, enabled, state}
+await services.add('web', { run: '/srv/web.js', args: ['8080'] })  // writes config.json
+await services.start('web')                // also stop and restart
+await services.remove('web')               // writes config.json and stops it
+```
+
+`state` is `running`, `waiting` (to restart), `failed` or `stopped`. `list`, `add` and `remove` work from any program; `start`, `stop` and `restart` need Nexus open (in another tab, for a `node` program).
+
+### Zap as a service
+
+`zap` adds the entry above, so that computer, and only that one, is the server: with Nexus open it starts Zap in the background, otherwise it runs it on screen, and next time Nexus starts it. `zap off` removes the entry. Computers that never ran `zap` are only clients. A second server on the same port says so and exits.
+
 ## Hardware
 
 `require('craftos')` bridges to the computer's Lua APIs (`peripheral`, `redstone`, `term`, `turtle`, `rednet`, `gps`, `os`, `settings`, `textutils`, `window`, `http`, `shell` and the others). What the computer lacks is `undefined`.

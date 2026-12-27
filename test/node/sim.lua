@@ -90,7 +90,7 @@ local function makefs(files)
       return {readAll = function() return s end, close = function() end}
     end
     if dirs[p] then return nil, p .. ": Cannot write to directory" end
-    if not dirs[p:match("^(.*)/") == "" and "/" or p:match("^(.*)/")] then return nil, p .. ": No such directory" end
+    if not fs.isDir(p:match("^(.*)/") == "" and "/" or p:match("^(.*)/")) then return nil, p .. ": No such directory" end
     local buf = {mode:find("a") and files[p] or ""}
     files[p] = buf[1]
     return {write = function(s) buf[#buf + 1] = s files[p] = table.concat(buf) end, close = function() end}
@@ -229,7 +229,7 @@ function M.world()
       env.http, env.MONS.right, env.MON = real_http, nil, nil
       env.peripheral = {getNames = function() return C.modem and {"back"} or {} end, hasType = function(_, t) return t == "modem" end}
       env.fs = setmetatable({open = function(p, m)
-        if m == "w" or m == "a" then return {write = function(s) if p:find("js.log", 1, true) then C.out[#C.out + 1] = s end end, close = function() end} end
+        if (m == "w" or m == "a") and not p:find("^/nexus/") then return {write = function(s) if p:find("js.log", 1, true) then C.out[#C.out + 1] = s end end, close = function() end} end
         return fs.open(p, m)
       end}, {__index = fs})
       env.parallel = {waitForAny = function(...)

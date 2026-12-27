@@ -51,6 +51,7 @@ nexus/node/init.lua
 nexus/node/path.js
 nexus/node/process.js
 nexus/node/querystring.js
+nexus/node/services.lua
 nexus/node/url.js
 nexus/node/util.js
 nexus/node/ws.js

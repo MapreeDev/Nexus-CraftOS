@@ -30,5 +30,17 @@ craftos.dns = {
   list: () => dns('list'),
 };
 
+// programs of config.json that run in the background while Nexus is open
+const services = (op, name, options) => new Promise((resolve, reject) => {
+  native.services(op, name, options, (why, value) => why ? reject(new Error(why)) : resolve(value));
+});
+craftos.services = {
+  list: () => services('list'),
+  add: async (name, options) => { await services('add', String(name), options); },
+};
+for (const op of ['remove', 'start', 'stop', 'restart']) {
+  craftos.services[op] = async name => { await services(op, String(name)); };
+}
+
 native.craftos(craftos);
 module.exports = craftos;

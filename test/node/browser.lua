@@ -20,7 +20,7 @@ rednet = {isOpen = function() return true end, open = function() end,
 local timers, tid = {}, 0
 os.startTimer = function(s) tid = tid + 1 timers[#timers + 1] = {id = tid, at = W.now + s * 1000} return tid end
 os.cancelTimer = function(id) for i, t in ipairs(timers) do if t.id == id then table.remove(timers, i) return end end end
-fs = {open = function(p) return {write = function(s) if p:find("js.log", 1, true) then io.write("JSLOG " .. s) end end, close = function() end} end}
+fs = {exists = function() return false end, open = function(p) return {write = function(s) if p:find("js.log", 1, true) then io.write("JSLOG " .. s) end end, close = function() end} end}
 MON = nil MONS.right = nil
 peripheral = {getNames = function() return {"back"} end, hasType = function(_, t) return t == "modem" end}
 

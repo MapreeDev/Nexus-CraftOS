@@ -1,5 +1,5 @@
 -- minimal Node.js host for the JS engine: modules, event loop, console and access to CraftOS
-local DIR = ...
+local DIR, service = ... -- service (node/services.lua): {env, slice, budget} of a background one
 local env = _ENV or getfenv()
 local t = assert(loadfile(DIR .. "/i18n.lua", nil, env))(DIR).t
 local co, unpack = coroutine, table.unpack or unpack
@@ -8,7 +8,7 @@ local function event(...) return {n = select("#", ...), ...} end
 local R = assert(loadfile(DIR .. "/js/init.lua", nil, env))(DIR .. "/js")
 local net = assert(loadfile(DIR .. "/net.lua", nil, env))()
 local GO, NULL = R.global, R.NULL
-R.budget = math.huge
+R.budget = service and service.budget or math.huge
 
 local function fn(f, name, len) return R.FN(function(_, ...) return f(...) end, name or "", len or 0) end
 local function obj(t) local o = R.OBJ() for k, v in pairs(t or {}) do R.S(o, k, v) end return o end
@@ -89,7 +89,7 @@ local function hold(n) handles = handles + n end
 -- a long synchronous loop must also yield, or CraftOS kills the program
 local inbox, ceded, intask = {}, os.epoch("utc"), 0
 R.tick = function()
-  if os.epoch("utc") - ceded < 1000 then return end
+  if os.epoch("utc") - ceded < (service and service.slice or 1000) then return end
   local stopped
   pcall(function()
     os.queueEvent("node_yield")
@@ -132,6 +132,7 @@ end
 local bridge -- craftos module, when loaded
 local tunnels = {} -- open ones, to close on exit
 local players -- players.lua
+local services -- node/services.lua
 local names -- node/dns.lua
 local function listeners(o)
   local names = R.call(R.G(o, "eventNames"), o)
@@ -543,6 +544,12 @@ native = obj{
       later(function() R.call(cb, nil, value == nil and tostring(why) or NULL, bridge.value(value)) end)
     end)
   end),
+  -- services of config.json
+  services = fn(function(op, name, options, cb)
+    services = services or assert(loadfile(DIR .. "/node/services.lua", nil, env))(DIR, R)
+    local ok, value = pcall(services[op], name, options)
+    later(function() R.call(cb, nil, ok and NULL or tostring(value), ok and value or nil) end)
+  end),
   isClass = fn(function(f) return rawget(f, R.ISCLASS) == true end),
   -- bytes
   encode = fn(function(s, enc) return R.bytes.pour(encode(R.TOS(s), enc)) end),
@@ -769,6 +776,7 @@ return function(args)
     end
   end
   R.S(native, "argv", arr(argv))
+  R.S(native, "env", obj(service and service.env))
   local ok, e = pcall(function()
     guard(start)
     loop()

@@ -17,6 +17,7 @@ It is portable: you install it on a computer and use it. There is also a server 
 - Share a folder between computers ([NexusNet](nexusnet/README.md)).
 - Run JavaScript programs, much like Node ([guide](docs/node.md)).
 - With the relay: watch videos with sound, play Doom, chat with [Zap](apps/zap/README.md).
+- Run [services](docs/node.md#services) (a chat server, your own scripts) in the background while Nexus is open.
 
 ## Install
 

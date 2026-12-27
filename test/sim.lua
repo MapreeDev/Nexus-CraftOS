@@ -40,7 +40,7 @@ http={checkURL=function() return true end,get=function(o)
   for l in h:gmatch("[^\r\n]+") do code=l:match("^HTTP/%S+ (%d+)") or code ct=l:match("^[cC]ontent%-[tT]ype: (.*)") or ct end
   return {getResponseHeaders=function() return {["Content-Type"]=ct} end,readAll=function() return b end,getResponseCode=function() return tonumber(code) end,close=function() end} end}
 local lf,df=loadfile,dofile
-loadfile=function(p) return lf((p:gsub("^/nexus","src/nexus"))) end
+loadfile=function(p,...) return lf((p:gsub("^/nexus","src/nexus")),...) end
 dofile=function(p) return assert(loadfile(p))() end
 function shot(t,name) name="test/out/"..name local f=real(name..".bin","wb") f:write(t.w," ",t.h," ") for i=1,16 do f:write(("%06x "):format(t.pal[i] or 0)) end f:write("\n")
   for y=1,t.h do local r=t.rows[y] or {(" "):rep(t.w),("0"):rep(t.w),("0"):rep(t.w)} f:write(r[1],r[2],r[3]) end f:close()
@@ -52,4 +52,4 @@ local prefs={["nexus.lang"]="pt"}
 settings={get=function(k,d) if prefs[k]==nil then return d end return prefs[k] end,
   set=function(k,v) prefs[k]=v end,save=function() return true end}
 PLAT=1
-fs=fs or {open=function() return {write=function(s) NOTES=s end,close=function() end} end}
+fs=fs or {exists=function() return false end,open=function() return {write=function(s) NOTES=s end,close=function() end} end}

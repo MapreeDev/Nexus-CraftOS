@@ -9,6 +9,7 @@ const PAGES = { '/': ['client.html', 'text/html'], '/client.js': ['client.js', '
 // texts the player reads in the server's terminal; the client gets codes instead
 const TEXT = {
   en: {
+    busy: 'Zap: port {port} is already in use on this computer. Is Zap already running?',
     one_person: 'Zap: leave only one person with the screen open to see a code.',
     login_code: 'Zap: code for {name}: {code} (valid 2 min, do not pass it on)',
     at: 'Zap at http://localhost:{port} (from another computer: http://pc{id}:{port})',
@@ -17,6 +18,7 @@ const TEXT = {
     login_hint: 'Zap: to sign in, open the screen of this computer and type the code in your Zap.',
   },
   pt: {
+    busy: 'Zap: a porta {port} já está em uso neste computador. O Zap já está aberto?',
     one_person: 'Zap: deixe só uma pessoa com a tela aberta para ver um código.',
     login_code: 'Zap: código de {name}: {code} (vale 2 min, não passe a ninguém)',
     at: 'Zap em http://localhost:{port} (de outro computador: http://pc{id}:{port})',
@@ -406,6 +408,11 @@ if (require.main === module) {
     lang,
   });
   const port = Number(process.argv[2]) || 80;
+  server.on('error', e => {
+    if (e.code !== 'EADDRINUSE') throw e;
+    console.log(fill(TEXT[lang].busy, { port }));
+    process.exit(1);
+  });
   server.listen(port, () => {
     const { os, rednet, dns } = require('craftos');
     const say = (key, args) => console.log(fill(TEXT[lang][key], { port, id: os.getComputerID(), ...args }));

@@ -1601,7 +1601,25 @@ local function scout()
   end
 end
 local function asker() identity.run(function() return js end, body) end
-local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker, scout)
+-- services of config.json run beside the browser (node/services.lua); without the file, nothing is loaded
+local G = (_ENV or _G)._G or _G
+G.__nexus_services = {queue = {}, states = {}} -- there while Nexus is open: commands wait in the queue
+function nav.serve()
+  while not fs.exists(DIR .. "/config.json") do os.pullEvent("nexus_services") end
+  local why = nav.part("node")
+  if not why then
+    -- a fault here costs the services, never the browser
+    why = select(2, pcall(function()
+      nav.services = assert(loadfile(DIR .. "/node/services.lua", nil, _ENV))(DIR)
+      nav.services.run(setStatus)
+    end))
+  end
+  setStatus(tostring(why))
+  os.pullEvent("nexus_never")
+end
+local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run, asker, scout, nav.serve)
+if nav.services then pcall(nav.services.halt) end
+G.__nexus_services = nil
 if js and js.gpu then pcall(js.gpu.stop) end
 pcall(data.save) -- what changed since the last write
 for _, v in ipairs(views) do

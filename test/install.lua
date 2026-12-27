@@ -133,9 +133,11 @@ end
 disk["/nexus/node/init.lua"] = "velho"
 disk["/nexus/engine/webp.lua"] = "velho"
 disk["/nexus/velho.lua"] = "era do Nexus"
+disk["/nexus/config.json"] = "services of the player"
 disk["/nexus/meu.lua"], disk["/startup.lua"] = "do jogador", "do jogador"
 disk["/nexus/manifest"] = disk["/nexus/manifest"] .. "nexus/velho.lua\n../startup.lua\nstartup.lua\n"
 install()
+assert(disk["/nexus/config.json"] == "services of the player", "failed: the update lost config.json")
 assert(not disk["/nexus/velho.lua"], "falhou: nao apagou o que saiu do projeto")
 assert(disk["/nexus/meu.lua"] == "do jogador" and disk["/startup.lua"] == "do jogador", "falhou: apagou arquivo do jogador")
 for _, name in ipairs{"nexus/node/init.lua", "nexus/node/util.js", "nexus/tunnel.lua", "nexus/engine/webp.lua", "nexus/engine/webpl.lua"} do
@@ -174,7 +176,7 @@ ok, why = get().need("node", say)
 assert(not ok and why:find("space") and node_files() == 0, "falhou: disco cheio no meio deixou pedacos: " .. tostring(why) .. node_files())
 for k in pairs(disk) do assert(not k:find("%.new$"), "falhou: sobrou " .. k) end
 full = nil
-assert(get().need("node", say) == true and node_files() == 29, "falhou: Node sob demanda: " .. node_files())
+assert(get().need("node", say) == true and node_files() == 30, "falhou: Node sob demanda: " .. node_files())
 assert(disk["/nexus/node/init.lua"] == get().slim(real("src/nexus/node/init.lua")), "falhou: veio sem enxugar")
 said, order = {}, {}
 assert(get().need("node", say) == true and #order == 0 and #said == 0, "falhou: baixou de novo")
