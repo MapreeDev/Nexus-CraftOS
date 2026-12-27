@@ -720,7 +720,6 @@ local function subst(v, vars, depth)
   end
   return table.concat(out)
 end
-M.subst = subst
 
 local SIDES = {"top", "right", "bottom", "left"}
 local STYLES = words("none hidden solid dashed dotted double groove ridge inset outset")

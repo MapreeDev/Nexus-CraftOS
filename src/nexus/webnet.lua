@@ -5,7 +5,7 @@ local t = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))((N
 local http = type(given) == "table" and given or setmetatable({}, {__index = function(_, k) return http[k] end})
 local M = {}
 local UA = "Mozilla/5.0 (compatible; CCTextBrowser/1.0)"
-local MAX_BYTES, MAX_WORDS = 1500000, 12000
+local MAX_BYTES = 1500000
 
 -- ===== text =====
 local ENT = {amp="&",lt="<",gt=">",quot='"',apos="'",nbsp="\160",copy="\169",reg="\174",laquo="\171",raquo="\187",
@@ -98,7 +98,6 @@ function M.normalize(s)
 end
 
 -- ===== network =====
-local function yield() os.queueEvent("webnet_tick") os.pullEvent("webnet_tick") end
 -- one trip to the server, without following redirects; returns the reply and headers, or nil and the error
 local function fetch(url, post, referer, origin)
   local method = post and "POST" or "GET"
