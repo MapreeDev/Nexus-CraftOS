@@ -8,6 +8,28 @@ local root = o.root
 local D = {}
 local wrap, dispatch
 
+-- prototipos por tipo de no, para instanceof, Element.prototype e customElements
+local protos = {}
+do
+  local function make(name, parent) protos[name] = R.newobj(protos[parent] or R.ObjectProto) end
+  make("EventTarget") make("Node", "EventTarget") make("Element", "Node") make("HTMLElement", "Element")
+  make("SVGElement", "Element") make("CharacterData", "Node") make("Text", "CharacterData") make("Comment", "CharacterData")
+  make("Document", "Node") make("DocumentFragment", "Node") make("Event") make("CustomEvent", "Event") make("MouseEvent", "Event")
+  make("KeyboardEvent", "Event") make("InputEvent", "Event") make("FocusEvent", "Event")
+  for name, tag in pairs{Input = "input", TextArea = "textarea", Select = "select", Anchor = "a", Form = "form", Button = "button",
+    Option = "option", Div = "div", IFrame = "iframe", Image = "img", Label = "label", Template = "template", Script = "script"} do
+    make("HTML" .. name .. "Element", "HTMLElement")
+    protos[tag] = protos["HTML" .. name .. "Element"]
+  end
+end
+local custom = setmetatable({}, {__mode = "k"}) -- no -> prototipo da classe registrada
+local function protoFor(n, doc)
+  if doc then return protos.Document end
+  if n.text then return protos.Text end
+  if n.tag == "#fragment" then return protos.DocumentFragment end
+  return custom[n] or n.svg and protos.SVGElement or protos[n.tag] or protos.HTMLElement
+end
+
 local function str(v) if v == nil then return "undefined" elseif v == NULL then return "null" end return R.TOS and R.TOS(v) or tostring(v) end
 local function truthy(v) return v ~= nil and v ~= false and v ~= 0 and v ~= "" and v ~= NULL and v == v end
 local function fn(name, n, impl) return R.fn(name, n, impl) end
@@ -108,7 +130,8 @@ local function insert(p, list, before)
   changed()
 end
 local function fromHtml(s)
-  local r = o.parse(s)
+  -- aspa sobrando depois de um valor (class="x"") faz o leitor de HTML engolir o resto
+  local r = o.parse((s:gsub('(="[^"<>]*")"+([%s/>])', "%1%2")))
   local out = {}
   local function body(n)
     for _, c in ipairs(n.children) do
@@ -131,7 +154,7 @@ local function html(n, out)
   for _, c in ipairs(n.children) do html(c, out) end
   out[#out + 1] = "</" .. n.tag .. ">"
 end
-local function inner(n) local out = {} for _, c in ipairs(n.children) do html(c, out) end return table.concat(out) end
+local function inner(n) if n.code then return n.code end local out = {} for _, c in ipairs(n.children) do html(c, out) end return table.concat(out) end -- script e style: o texto fica em code
 
 -- ===== seletores (o casador do css.lua) =====
 local compiled = {}
@@ -193,7 +216,7 @@ local function unlisten(t, type_, f, opt)
   local l = listeners[t] and listeners[t][type_]
   for i, e in ipairs(l or {}) do if e.f == f and e.cap == cap then e.gone = true table.remove(l, i) return end end
 end
-local function report(e) R.log("error", tostring(e)) end
+local function report(e) if type(e) == "table" and type(e.v) == "table" then e = tostring(e.v.name) .. ": " .. tostring(e.v.message) .. "\n" .. tostring(e.v.stack) end R.log("error", tostring(e)) end
 local function invoke(f, this, ev)
   local i = type(f) == "table" and rawget(f, true)
   local h
@@ -222,7 +245,8 @@ local function handler(t, type_)
   end
 end
 local function makeEvent(type_, init)
-  local ev = obj(init)
+  local ev = R.newobj(protos.Event)
+  for k, v in pairs(init or {}) do R.S(ev, k, v) end
   R.S(ev, "type", type_)
   if R.G(ev, "bubbles") == nil then R.S(ev, "bubbles", false) end
   R.S(ev, "defaultPrevented", false)
@@ -306,6 +330,27 @@ local function setStyle(n, k, v)
   changed()
 end
 
+-- display efetivo (folhas da pagina + atributo style): show/hide de bibliotecas dependem dele
+local BLOCK = {}
+for w in ("html body div p section article header footer main nav aside ul ol form h1 h2 h3 h4 h5 h6 table pre blockquote figure fieldset"):gmatch("%w+") do BLOCK[w] = "block" end
+BLOCK.li = "list-item"
+local book
+local BASE = {display = "block", fs = 16} -- pai de quem esta no topo
+local function display(n)
+  if not book then
+    book = C.book({classes = ANY, ids = ANY, tags = ANY}, nil, {})
+    for _, s in ipairs(o.sheets or {}) do if C.media(s.media) then C.add(book, s.css) end end
+  end
+  siblings(n)
+  local function style(x)
+    local pd, vars = BASE, nil
+    if x.parent and x.parent ~= root then pd, vars = style(x.parent) end
+    return C.compute(book, x, pd, vars)
+  end
+  local ok, d = pcall(style, n)
+  return ok and d and d.display or BLOCK[n.tag] or "inline"
+end
+
 -- objeto "hospedeiro": get(k)/set(k, v) em Lua
 local function host(get, set, ownkeys)
   local expando = {}
@@ -317,11 +362,11 @@ local function host(get, set, ownkeys)
       if v ~= nil then return v end
       v = expando[k]
       if v ~= nil then return v end
-      return R.ObjectProto[k]
+      return mt.proto[k]
     end,
     __newindex = function(_, k, v) if not set(k, v) then expando[k] = v end end,
     getown = function(x, k) local v = get(k) if v == nil then v = expando[k] end return v ~= nil, v, nil, true end,
-    has = function(x, k) return get(k) ~= nil or expando[k] ~= nil or R.ObjectProto[k] ~= nil end,
+    has = function(x, k) return get(k) ~= nil or expando[k] ~= nil or mt.proto[k] ~= nil end,
     keys = function() local out = ownkeys and ownkeys() or {} for k in pairs(expando) do out[#out + 1] = k end return out end,
     del = function(_, k) expando[k] = nil return true end,
     define = function(_, k, d) expando[k] = d.value return true end}
@@ -424,7 +469,11 @@ method("getElementsByTagName", 1, function(n, s) return list(query(n, str(s), tr
 method("getElementsByClassName", 1, function(n, s) return list(query(n, (" " .. str(s)):gsub("%s+(%S+)", ".%1"), true)) end)
 method("getElementsByName", 1, function(n, s) return list(query(n, '[name="' .. str(s) .. '"]', true)) end)
 method("createElement", 1, function(_, t) return wrap(element(str(t):lower())) end)
-method("createElementNS", 2, function(_, _, t) return wrap(element(str(t):lower())) end)
+method("createElementNS", 2, function(_, ns, t)
+  local n = element(str(t):lower())
+  if str(ns):find("svg", 1, true) then custom[n] = protos.SVGElement end
+  return wrap(n)
+end)
 method("createTextNode", 1, function(_, s) return wrap({text = str(s)}) end)
 method("createComment", 1, function() return wrap({text = ""}) end)
 method("createDocumentFragment", 0, function() return wrap(element("#fragment")) end)
@@ -563,6 +612,7 @@ local function setter(n, k, v)
     else n.val, n.cur = s, #s end
     changed()
   elseif k == "checked" then n.on = truthy(v) changed()
+  elseif k == "type" then setAttr(n, "type", str(v)) changed()
   elseif k == "selectedIndex" then n.sel = v + 1 changed()
   elseif k == "style" then setAttr(n, "style", str(v))
   else return end
@@ -600,6 +650,7 @@ function wrap(n)
     end
     return setter(n, k, v)
   end)
+  getmetatable(x).proto = protoFor(n, doc)
   -- "onclick" lido sem valor devolve null, mas a atribuicao precisa vencer
   if not doc and not n.text then
     local mt = getmetatable(x)
@@ -621,8 +672,20 @@ end
 function D.click(n)
   D.fire(n, "mousedown")
   D.fire(n, "mouseup")
-  local box = n.tag == "input" and (n.attrs.type == "checkbox" or n.attrs.type == "radio")
-  return D.fire(n, "click", box and {} or nil)
+  local t = n.tag == "input" and n.attrs.type
+  if t ~= "checkbox" and t ~= "radio" then return D.fire(n, "click") end
+  -- como no navegador, "click" ja ve a caixa marcada; quem marca de fato e o formulario
+  local old = n.on
+  if old == nil then old = n.attrs.checked ~= nil end
+  n.on = t == "radio" or not old
+  local go_on = D.fire(n, "click", {})
+  n.on = old
+  return go_on
+end
+function D.hash(u)
+  D.url = u
+  dispatch(WIN, makeEvent("popstate", {}))
+  dispatch(WIN, makeEvent("hashchange", {}))
 end
 function D.loaded()
   D.ready = "interactive"
@@ -634,12 +697,26 @@ end
 -- ===== globais =====
 local G = R.global
 local function global(k, v) R.S(G, k, v) end
+for name, p in pairs(M) do R.hidden(protos.Node, name, p) end
+do
+  local t = obj{}
+  for name, p in pairs(protos) do if name:find("^%u") then R.S(t, name, p) end end
+  global("__protos", t)
+end
+global("__upgrade", fn("upgrade", 2, function(_, el, proto)
+  local n = node(el)
+  if n then custom[n] = proto getmetatable(el).proto = proto end
+  return el
+end))
+global("__tagged", fn("tagged", 1, function(_, tag) return list(query(root, str(tag), true)) end))
+global("__random", fn("random", 1, function() return math.random(0, 255) end))
 global("document", wrap(root))
 for _, k in ipairs{"window", "self", "globalThis", "top", "parent"} do global(k, G) end
 for _, k in ipairs{"addEventListener", "removeEventListener", "dispatchEvent"} do global(k, M[k]) end
 local W, H = o.size()
 global("innerWidth", W) global("innerHeight", H) global("devicePixelRatio", 1)
 global("scrollX", 0) global("scrollY", 0)
+global("onhashchange", NULL) global("onpopstate", NULL) -- bibliotecas testam se existem
 global("navigator", obj{userAgent = "Mozilla/5.0 (compatible; Nexus; CC: Tweaked)", language = "pt-BR", languages = array{"pt-BR", "pt", "en"}, onLine = true})
 global("alert", fn("alert", 1, function(_, s) o.status(s == nil and "" or str(s)) end))
 global("confirm", fn("confirm", 1, function(_, s) o.status(str(s)) return false end))
@@ -647,7 +724,13 @@ global("prompt", fn("prompt", 1, function(_, s) o.status(str(s)) return NULL end
 global("scrollTo", fn("scrollTo", 2, function() end))
 global("getComputedStyle", fn("getComputedStyle", 1, function(_, el)
   local n = node(el)
-  return n and styleObj(n) or obj{}
+  if not n then return obj{} end
+  local st = styleObj(n)
+  return host(function(k)
+    if k == "display" then return display(n) end
+    if k == "getPropertyValue" then return fn("getPropertyValue", 1, function(_, p) p = str(p) if p == "display" then return display(n) end local _, m = styles(n) return m[p] or "" end) end
+    return R.G(st, k)
+  end, function() return true end)
 end))
 global("matchMedia", fn("matchMedia", 1, function(_, q)
   q = str(q)
@@ -693,21 +776,25 @@ function parts(u){ var m = /^(\w+:)\/\/([^\/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/.exec
   return {href: u, protocol: m[1] || "", host: host, hostname: p[0] || "", port: p[1] || "", pathname: m[3] || "/", search: m[4] || "", hash: m[5] || "", origin: (m[1] || "") + "//" + host} }
 var location = {assign: function(u){ go(u) }, replace: function(u){ go(u) }, reload: function(){ go(url()) }, toString: function(){ return url() }};
 ["href","protocol","host","hostname","port","pathname","search","hash","origin"].forEach(function(k){
-  Object.defineProperty(location, k, {get: function(){ return parts(url())[k] }, set: function(v){ if (k === "href") go(v) }, enumerable: true}) });
+  Object.defineProperty(location, k, {get: function(){ return parts(url())[k] }, set: function(v){
+    if (k === "href") return go(v);
+    if (k !== "hash") return;
+    var h = String(v); if (h[0] !== "#") h = "#" + h;
+    if (h === parts(url()).hash) return;
+    url(url().replace(/#.*/, "") + h);
+    setTimeout(function(){ g.dispatchEvent(new g.Event("hashchange")) }, 0) }, enumerable: true}) });
 Object.defineProperty(g, "location", {get: function(){ return location }, set: function(v){ go(v) }});
 var history = {state: null, length: 1,
   pushState: function(s, t, u){ this.state = s; if (u != null) url(u) },
   replaceState: function(s, t, u){ this.state = s; if (u != null) url(u) },
   back: function(){}, forward: function(){}, go: function(){}};
 g.history = history;
-function Headers(h){ var m = {}; for (var k in h) m[k.toLowerCase()] = h[k]; this.map = m }
-Headers.prototype.get = function(k){ var v = this.map[String(k).toLowerCase()]; return v === undefined ? null : v };
-Headers.prototype.has = function(k){ return this.get(k) !== null };
 g.fetch = function(input, init){
   var opt = init || {};
   return new Promise(function(ok, fail){
     var u = typeof input === "string" ? input : (input.url || String(input));
     http(u, opt.method || "GET", opt.body, opt.headers || {}, function(status, text, type, final){
+      if (opt.signal && opt.signal.aborted) return fail(opt.signal.reason);
       if (!status) return fail(new TypeError("Failed to fetch"));
       var r = {status: status, ok: status >= 200 && status < 300, url: final, statusText: "", headers: new Headers({"content-type": type}),
         text: function(){ return Promise.resolve(text) },
@@ -731,13 +818,242 @@ g.XMLHttpRequest = XHR;
 function Observer(){}
 Observer.prototype.observe = function(){}; Observer.prototype.unobserve = function(){}; Observer.prototype.disconnect = function(){}; Observer.prototype.takeRecords = function(){ return [] };
 g.MutationObserver = g.IntersectionObserver = g.ResizeObserver = g.PerformanceObserver = Observer;
-function Event(t, i){ i = i || {}; this.type = t; this.bubbles = !!i.bubbles; this.cancelable = !!i.cancelable; this.detail = i.detail; this.defaultPrevented = false;
-  var self = this; this.preventDefault = function(){ self.defaultPrevented = true }; this.stopPropagation = function(){ self.__stop = true } }
-g.Event = g.CustomEvent = g.MouseEvent = g.KeyboardEvent = Event;
 if (!g.requestAnimationFrame) { g.requestAnimationFrame = function(f){ return setTimeout(function(){ f(Date.now()) }, 50) }; g.cancelAnimationFrame = function(i){ clearTimeout(i) } }
 } }).run(window);
 ]==]
-local ok, err = R.run(PRELUDE, "dom")
-if not ok then report(err) end
+
+-- APIs web que os frameworks esperam encontrar
+local WEBAPI = [==[
+(class { static run(g){
+var P = g.__protos, upgrade = g.__upgrade, tagged = g.__tagged, random = g.__random, doc = g.document;
+function illegal(name){ var f = function(){ throw new TypeError("Illegal constructor") }; f.prototype = P[name]; P[name].constructor = f; g[name] = f; return f }
+for (var name in P) if (name !== "HTMLElement" && !/Event$/.test(name)) illegal(name);
+illegal("EventTarget");
+g.NodeList = function(){}; g.HTMLCollection = function(){}; g.NodeList.prototype = g.HTMLCollection.prototype = Array.prototype;
+var constants = {ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_FRAGMENT_NODE: 11};
+for (var c in constants) g.Node[c] = constants[c];
+
+// eventos
+function Event(t, i){ i = i || {}; for (var k in i) this[k] = i[k]; this.type = String(t); this.bubbles = !!i.bubbles; this.cancelable = !!i.cancelable; this.defaultPrevented = false;
+  var self = this; this.preventDefault = function(){ self.defaultPrevented = true }; this.stopPropagation = function(){ self.__stop = true };
+  this.stopImmediatePropagation = function(){ self.__stop = self.__now = true }; this.timeStamp = Date.now() }
+Event.prototype = P.Event; P.Event.constructor = Event; g.Event = Event;
+["CustomEvent","MouseEvent","KeyboardEvent","InputEvent","FocusEvent"].forEach(function(n){
+  var f = function(t, i){ Event.call(this, t, i); if (n === "CustomEvent" && this.detail === undefined) this.detail = null };
+  f.prototype = P[n]; P[n].constructor = f; g[n] = f });
+
+// customElements e new HTMLElement
+var registry = new Map(), names = new Map(), waiting = new Map(), upgrading = [];
+function HTMLElement(){
+  var el = upgrading.pop();
+  if (!el) { var tag = new.target && names.get(new.target); if (!tag) throw new TypeError("Illegal constructor"); el = doc.createElement(tag) }
+  return upgrade(el, new.target.prototype);
+}
+HTMLElement.prototype = P.HTMLElement; P.HTMLElement.constructor = HTMLElement; g.HTMLElement = HTMLElement;
+g.customElements = {
+  define: function(tag, cls){
+    registry.set(tag, cls); names.set(cls, tag);
+    tagged(tag).forEach(function(el){
+      upgrading.push(el);
+      try { new cls(); if (el.connectedCallback) el.connectedCallback() } catch (e) { console.error(e) }
+      upgrading.length = 0 });
+    var w = waiting.get(tag); if (w) { w.ok(cls); waiting.delete(tag) }
+  },
+  get: function(tag){ return registry.get(tag) },
+  whenDefined: function(tag){
+    if (registry.has(tag)) return Promise.resolve(registry.get(tag));
+    var w = waiting.get(tag);
+    if (!w) { w = {}; w.p = new Promise(function(ok){ w.ok = ok }); waiting.set(tag, w) }
+    return w.p }
+};
+
+// URL e URLSearchParams
+function enc(s){ return encodeURIComponent(s).replace(/%20/g, "+") }
+function dec(s){ try { return decodeURIComponent(s.replace(/\+/g, " ")) } catch (e) { return s } }
+class URLSearchParams {
+  constructor(init){
+    var l = this.l = [];
+    if (typeof init === "string") init.replace(/^\?/, "").split("&").forEach(function(p){
+      if (!p) return; var i = p.indexOf("="); l.push(i < 0 ? [dec(p), ""] : [dec(p.slice(0, i)), dec(p.slice(i + 1))]) });
+    else if (Array.isArray(init)) init.forEach(function(p){ l.push([String(p[0]), String(p[1])]) });
+    else if (init instanceof URLSearchParams) init.l.forEach(function(p){ l.push([p[0], p[1]]) });
+    else for (var k in init) l.push([k, String(init[k])]);
+  }
+  append(k, v){ this.l.push([String(k), String(v)]); this.up() }
+  delete(k){ this.l = this.l.filter(function(p){ return p[0] !== k }); this.up() }
+  get(k){ var p = this.l.find(function(p){ return p[0] === k }); return p ? p[1] : null }
+  getAll(k){ return this.l.filter(function(p){ return p[0] === k }).map(function(p){ return p[1] }) }
+  has(k){ return this.get(k) !== null }
+  set(k, v){ var done = false; this.l = this.l.filter(function(p){ if (p[0] !== k) return true; if (done) return false; done = true; p[1] = String(v); return true });
+    if (!done) this.l.push([String(k), String(v)]); this.up() }
+  sort(){ this.l.sort(function(a, b){ return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0 }); this.up() }
+  forEach(f, t){ this.l.forEach(function(p){ f.call(t, p[1], p[0], this) }, this) }
+  entries(){ return this.l.map(function(p){ return [p[0], p[1]] })[Symbol.iterator]() }
+  keys(){ return this.l.map(function(p){ return p[0] })[Symbol.iterator]() }
+  values(){ return this.l.map(function(p){ return p[1] })[Symbol.iterator]() }
+  get size(){ return this.l.length }
+  toString(){ return this.l.map(function(p){ return enc(p[0]) + "=" + enc(p[1]) }).join("&") }
+  up(){ if (this.url) { var s = this.toString(); this.url.s = s ? "?" + s : "" } }
+}
+URLSearchParams.prototype[Symbol.iterator] = URLSearchParams.prototype.entries;
+function dots(path){ var out = []; path.split("/").forEach(function(p, i, all){
+  if (p === "..") { if (out.length > 1) out.pop() } else if (p !== ".") { out.push(p); return }
+  if (i === all.length - 1) out.push("") }); return out.join("/") || "/" }
+class URL {
+  constructor(u, base){
+    u = String(u).trim();
+    if (!/^[a-zA-Z][\w+.-]*:/.test(u)) {
+      if (base === undefined) throw new TypeError("Failed to construct 'URL': Invalid URL");
+      var b = new URL(base);
+      if (u.startsWith("//")) u = b.protocol + u;
+      else if (u.startsWith("/")) u = b.protocol + "//" + b.host + u;
+      else if (u.startsWith("?")) u = b.protocol + "//" + b.host + b.pathname + u;
+      else if (u.startsWith("#") || u === "") u = b.protocol + "//" + b.host + b.pathname + b.search + u;
+      else u = b.protocol + "//" + b.host + b.pathname.replace(/[^\/]*$/, "") + u;
+    }
+    var m = /^([\w+.-]+:)(\/\/(?:([^\/?#@]*)@)?([^\/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/.exec(u);
+    if (!m || (/^https?:/i.test(m[1]) && !m[4])) throw new TypeError("Failed to construct 'URL': Invalid URL");
+    this.protocol = m[1].toLowerCase(); var auth = (m[3] || "").split(":"); this.username = auth[0] || ""; this.password = auth[1] || "";
+    var h = (m[4] || "").toLowerCase().split(":"); this.hostname = h[0]; this.port = h[1] || ""; this.hasHost = !!m[2];
+    this.pathname = m[2] ? dots(m[5] || "/") : m[5]; this.s = m[6] === "?" ? "" : m[6] || ""; this.hash = m[7] === "#" ? "" : m[7] || "";
+  }
+  get host(){ return this.hostname + (this.port ? ":" + this.port : "") }
+  get origin(){ return /^https?:/.test(this.protocol) ? this.protocol + "//" + this.host : "null" }
+  get search(){ return this.s }
+  set search(v){ v = String(v).replace(/^\?/, ""); this.s = v ? "?" + v : ""; this.p = undefined }
+  get searchParams(){ if (!this.p) { this.p = new URLSearchParams(this.s); this.p.url = this } return this.p }
+  get href(){ return this.protocol + (this.hasHost ? "//" + this.host : "") + this.pathname + this.s + this.hash }
+  set href(v){ var u = new URL(v); for (var k in u) this[k] = u[k] }
+  toString(){ return this.href }
+  toJSON(){ return this.href }
+}
+URL.createObjectURL = function(){ return "blob:" + crypto.randomUUID() };
+URL.revokeObjectURL = function(){};
+URL.canParse = function(u, b){ try { new URL(u, b); return true } catch (e) { return false } };
+g.URL = URL; g.URLSearchParams = URLSearchParams;
+
+class Headers {
+  constructor(h){ var m = this.map = {};
+    if (h instanceof Headers) h = h.map;
+    if (Array.isArray(h)) h.forEach(function(p){ m[String(p[0]).toLowerCase()] = String(p[1]) });
+    else for (var k in h) m[k.toLowerCase()] = String(h[k]) }
+  get(k){ var v = this.map[String(k).toLowerCase()]; return v === undefined ? null : v }
+  has(k){ return this.get(k) !== null }
+  set(k, v){ this.map[String(k).toLowerCase()] = String(v) }
+  append(k, v){ var o = this.get(k); this.set(k, o === null ? v : o + ", " + v) }
+  delete(k){ delete this.map[String(k).toLowerCase()] }
+  forEach(f, t){ for (var k in this.map) f.call(t, this.map[k], k, this) }
+  entries(){ return Object.entries(this.map)[Symbol.iterator]() }
+}
+Headers.prototype[Symbol.iterator] = Headers.prototype.entries;
+g.Headers = Headers;
+g.Request = class Request { constructor(u, i){ i = i || {}; var from = typeof u === "object" && u.url ? u : {url: new URL(u, g.location.href).href};
+  this.url = from.url; this.method = (i.method || from.method || "GET").toUpperCase(); this.headers = new Headers(i.headers || from.headers);
+  this.body = i.body !== undefined ? i.body : from.body; this.signal = i.signal || from.signal; this.credentials = i.credentials || "same-origin" }
+  clone(){ return new Request(this) } };
+class AbortSignal {
+  constructor(){ this.aborted = false; this.reason = undefined; this.l = [] }
+  addEventListener(t, f){ if (t === "abort") this.l.push(f) }
+  removeEventListener(t, f){ this.l = this.l.filter(function(x){ return x !== f }) }
+  throwIfAborted(){ if (this.aborted) throw this.reason }
+  static timeout(ms){ var c = new AbortController(); setTimeout(function(){ c.abort() }, ms); return c.signal }
+}
+class AbortController {
+  constructor(){ this.signal = new AbortSignal() }
+  abort(reason){ var s = this.signal; if (s.aborted) return; s.aborted = true;
+    s.reason = reason !== undefined ? reason : Object.assign(new Error("This operation was aborted"), {name: "AbortError"});
+    var e = new Event("abort"); e.target = s; if (s.onabort) s.onabort(e); s.l.forEach(function(f){ f.call(s, e) }) }
+}
+g.AbortController = AbortController; g.AbortSignal = AbortSignal;
+
+g.structuredClone = function(value){
+  var seen = new Map();
+  function copy(v){
+    if (typeof v === "function" || typeof v === "symbol") throw new Error("DataCloneError");
+    if (v === null || typeof v !== "object") return v;
+    if (seen.has(v)) return seen.get(v);
+    var r = Array.isArray(v) ? [] : v instanceof Date ? new Date(v.getTime()) : v instanceof Map ? new Map() : v instanceof Set ? new Set() : {};
+    seen.set(v, r);
+    if (v instanceof Map) v.forEach(function(x, k){ r.set(copy(k), copy(x)) });
+    else if (v instanceof Set) v.forEach(function(x){ r.add(copy(x)) });
+    else Object.keys(v).forEach(function(k){ r[k] = copy(v[k]) });
+    return r }
+  return copy(value) };
+var crypto = {
+  getRandomValues: function(a){ var size = a.BYTES_PER_ELEMENT || 1; for (var i = 0; i < a.length; i++) { var n = 0; for (var j = 0; j < size; j++) n = n * 256 + random(); a[i] = n } return a },
+  randomUUID: function(){ return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c){ var r = random() % 16; return (c === "x" ? r : r % 4 + 8).toString(16) }) }
+};
+g.crypto = crypto;
+g.MessageChannel = function(){
+  function port(){ return {onmessage: null, postMessage: function(data){ var to = this.other; setTimeout(function(){ if (to.onmessage) to.onmessage({data: data, target: to}) }, 0) },
+    addEventListener: function(t, f){ if (t === "message") this.onmessage = f }, start: function(){}, close: function(){} } }
+  this.port1 = port(); this.port2 = port(); this.port1.other = this.port2; this.port2.other = this.port1 };
+g.requestIdleCallback = function(f){ var t = Date.now(); return setTimeout(function(){ f({didTimeout: false, timeRemaining: function(){ return Math.max(0, 50 - (Date.now() - t)) }}) }, 1) };
+g.cancelIdleCallback = function(i){ clearTimeout(i) };
+doc.implementation = {createHTMLDocument: function(){ return new g.DOMParser().parseFromString("") }};
+g.DOMParser = function(){ this.parseFromString = function(s){
+  var root = doc.createElement("html"), body = doc.createElement("body"); body.innerHTML = String(s); root.appendChild(body);
+  return {documentElement: root, body: body, head: doc.createElement("head"), querySelector: function(q){ return root.querySelector(q) },
+    querySelectorAll: function(q){ return root.querySelectorAll(q) }, getElementById: function(i){ return root.getElementById(i) },
+    createElement: function(t){ return doc.createElement(t) }} } };
+g.CSS = {supports: function(a, b){ return b !== undefined || /:/.test(a) }, escape: function(s){ return String(s).replace(/[^\w-]/g, "\\$&") }};
+
+// Intl minimo: pt-BR e en-US
+var MONTHS = {pt: ["janeiro","fevereiro","mar\xe7o","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"],
+  en: ["January","February","March","April","May","June","July","August","September","October","November","December"]};
+var DAYS = {pt: ["domingo","segunda-feira","ter\xe7a-feira","quarta-feira","quinta-feira","sexta-feira","s\xe1bado"],
+  en: ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]};
+function lang(l){ return String(Array.isArray(l) ? l[0] : l || "pt").startsWith("en") ? "en" : "pt" }
+function pad(n){ return (n < 10 ? "0" : "") + n }
+function NumberFormat(locale, o){
+  if (!(this instanceof NumberFormat)) return new NumberFormat(locale, o);
+  o = o || {}; var en = lang(locale) === "en", money = o.style === "currency", percent = o.style === "percent";
+  var min = o.minimumFractionDigits !== undefined ? o.minimumFractionDigits : money ? 2 : 0;
+  var max = Math.max(min, o.maximumFractionDigits !== undefined ? o.maximumFractionDigits : money ? 2 : percent ? 0 : 3);
+  this.format = function(n){
+    n = Number(n); if (percent) n *= 100;
+    var p = Math.abs(n).toFixed(max).split("."), f = p[1] || "";
+    while (f.length > min && f.endsWith("0")) f = f.slice(0, -1);
+    var i = o.useGrouping === false ? p[0] : p[0].replace(/\B(?=(\d{3})+$)/g, en ? "," : ".");
+    var s = i + (f ? (en ? "." : ",") + f : "");
+    if (money) { var sym = {BRL: "R$", USD: en ? "$" : "US$", EUR: "\x80", GBP: "\xa3"}[o.currency] || o.currency; s = sym + (en ? "" : "\xa0") + s }
+    return (n < 0 && /[1-9]/.test(s) ? "-" : "") + s + (percent ? "%" : "") };
+  this.resolvedOptions = function(){ return {locale: en ? "en-US" : "pt-BR"} };
+}
+function DateTimeFormat(locale, o){
+  if (!(this instanceof DateTimeFormat)) return new DateTimeFormat(locale, o);
+  o = o || {}; var l = lang(locale), en = l === "en";
+  var st = o.dateStyle, time = o.hour || o.minute || o.timeStyle;
+  var day = o.day, month = o.month || (st === "long" || st === "full" ? "long" : st === "medium" ? "short" : undefined), year = o.year, week = o.weekday || (st === "full" ? "long" : undefined);
+  if (st) { day = "numeric"; year = "numeric"; month = month || "2-digit" }
+  if (!day && !month && !year && !week && !time) { day = month = year = "numeric" }
+  this.format = function(d){
+    d = d === undefined ? new Date() : new Date(d);
+    var utc = o.timeZone === "UTC", get = function(k){ return d[(utc ? "getUTC" : "get") + k]() };
+    var out = [];
+    if (day || month || year) {
+      var m = get("Month"), dd = get("Date"), y = get("FullYear");
+      if (month === "long" || month === "short") {
+        var name = MONTHS[l][m]; if (month === "short") name = name.slice(0, 3) + (en ? "" : ".");
+        out.push(en ? name + (day ? " " + dd : "") + (year ? (day ? ", " : " ") + y : "") : (day ? dd + " de " : "") + name + (year ? " de " + y : ""));
+      } else {
+        var dm = [day && pad(dd), month && pad(m + 1)]; if (en) dm.reverse();
+        out.push(dm.concat(year ? [y] : []).filter(Boolean).join("/")) }
+    }
+    if (week) { var w = DAYS[l][get("Day")]; out.unshift(week === "long" ? w : w.slice(0, 3)) }
+    var s = out.join(", ");
+    if (time) { var h = get("Hours"), mi = pad(get("Minutes")), sec = o.second ? ":" + pad(get("Seconds")) : "";
+      var t = en ? ((h + 11) % 12 + 1) + ":" + mi + sec + (h < 12 ? " AM" : " PM") : pad(h) + ":" + mi + sec;
+      s = s ? s + (en ? ", " : " ") + t : t }
+    return s };
+  this.resolvedOptions = function(){ return {locale: en ? "en-US" : "pt-BR", timeZone: o.timeZone || "America/Sao_Paulo"} };
+}
+g.Intl = {NumberFormat: NumberFormat, DateTimeFormat: DateTimeFormat};
+} }).run(window);
+]==]
+for i, src in ipairs{PRELUDE, WEBAPI} do
+  local ok, err = R.run(src, "dom" .. i)
+  if not ok then report(err) end
+end
 return D
 end

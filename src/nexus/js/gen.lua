@@ -119,7 +119,7 @@ local function varNames(s, out)
   elseif t == "If" then varNames(s.a, out) varNames(s.b, out)
   elseif t == "For" then varNames(s.init, out) varNames(s.body, out)
   elseif t == "ForIn" or t == "ForOf" then if s.kind == "var" then patNames(s.left, out) end varNames(s.body, out)
-  elseif t == "While" or t == "DoWhile" or t == "Label" then varNames(s.body, out)
+  elseif t == "While" or t == "DoWhile" or t == "Label" or t == "With" then varNames(s.body, out)
   elseif t == "Block" then for _, x in ipairs(s.body) do varNames(x, out) end
   elseif t == "Try" then
     for _, l in ipairs{s.block, s.handler or {}, s.finalizer or {}} do for _, x in ipairs(l) do varNames(x, out) end end
@@ -146,12 +146,48 @@ local function generator(C)
     if F.tmp > tm then table.insert(F.out, mark + 1, "do") emit("end") F.tmp = tm end
   end
 
-  local function lookup(name)
-    local s = scope
+  -- atravessando um "with" a variavel depende, em execucao, de o objeto ter o nome
+  local function lookup(name, s)
+    s = s or scope
     while s do
       local v = s.vars[name]
       if v then return v end
+      if s.with then return {with = s.with, name = name, outer = s.parent and lookup(name, s.parent)} end
       s = s.parent
+    end
+  end
+  -- leitura de um identificador; soft: global ausente vale undefined (typeof)
+  local function idRead(name, v, soft)
+    if v and v.with then
+      local t = temp()
+      emit("if " .. H("HAS") .. "(" .. v.with .. ", " .. q(name) .. ") then")
+      emit(t .. " = " .. H("G") .. "(" .. v.with .. ", " .. q(name) .. ")")
+      emit("else")
+      local c = idRead(name, v.outer, soft)
+      emit(t .. " = " .. c)
+      emit("end")
+      return t
+    end
+    if v then return v.ref, v.num and "num" end
+    if name == "undefined" then return "nil" elseif name == "NaN" then return H("NAN"), "num" elseif name == "Infinity" then return H("INF"), "num"
+    elseif name == "arguments" then return "nil" end
+    if soft then return H("GL") .. "(" .. q(name) .. ")" end
+    return "(" .. field(H("GO"), name) .. " or " .. H("GG") .. "(" .. q(name) .. "))"
+  end
+  local function idWrite(name, v, c)
+    if v and v.with then
+      emit("if " .. H("HAS") .. "(" .. v.with .. ", " .. q(name) .. ") then")
+      emit(H("S") .. "(" .. v.with .. ", " .. q(name) .. ", " .. c .. ")")
+      emit("else")
+      idWrite(name, v.outer, c)
+      emit("end")
+    elseif not v then
+      local s = field(H("GO"), name) .. " = " .. c
+      emit(s)
+    elseif v.const then emit(H("CONSTERR") .. "()")
+    elseif not v.fnself then
+      emit(v.ref .. " = " .. c)
+      if v.export then emit(v.export .. " = " .. v.ref) end
     end
   end
   local function push() scope = {vars = {}, parent = scope} end
@@ -231,7 +267,7 @@ local function generator(C)
   -- leitura de propriedade estatica de um valor ja em Lua
   local function getName(o, ot, name)
     if name == "__proto__" then return H("GETPROTO") .. "(" .. o .. ")" end
-    if o == "this" or ot == "obj" then return field(o, name) end
+    if ot == "obj" then return field(o, name) end -- "this" pode ser um primitivo
     if ot == "str" then
       if name == "length" then return "#" .. pre(o), "num" end
     elseif simple(o) then
@@ -298,12 +334,9 @@ local function generator(C)
   function lvalue(n, reread)
     if n.t == "Id" then
       local v = lookup(n.name)
-      local ref = v and v.ref or field(H("GO"), n.name)
-      return v and ref or "(" .. ref .. " or " .. H("GG") .. "(" .. q(n.name) .. "))", function(c)
-        if v and v.const then emit(H("CONSTERR") .. "()")
-        elseif v and v.fnself then return
-        else emit(ref .. " = " .. c) if v and v.export then emit(v.export .. " = " .. ref) end end
-      end, v and v.num and "num"
+      local get, t
+      if v and not v.with then get, t = v.ref, v.num and "num" else get = idRead(n.name, v) end
+      return get, function(c) idWrite(n.name, v, c) end, t
     end
     local o = n.o.t == "Super" and "this" or ex(n.o)
     local function hold(c) if reread and not stable(c) then return temp(c) end return c end
@@ -508,14 +541,7 @@ local function generator(C)
     Null = function() return H("NULL") end,
     This = function() return "this" end,
     Paren = function(n, void) return ex(n.e, void) end,
-    Id = function(n)
-      local v = lookup(n.name)
-      if v then return v.ref, v.num and "num" end
-      local nm = n.name
-      if nm == "undefined" then return "nil" elseif nm == "NaN" then return H("NAN"), "num" elseif nm == "Infinity" then return H("INF"), "num"
-      elseif nm == "arguments" then return "nil" end
-      return "(" .. field(H("GO"), nm) .. " or " .. H("GG") .. "(" .. q(nm) .. "))"
-    end,
+    Id = function(n) return idRead(n.name, lookup(n.name)) end,
     Tpl = function(n)
       if #n.ex == 0 then return q(n.q[1]), "str" end
       local c, t = ordered(#n.ex, function(i) return ex(n.ex[i]) end)
@@ -571,8 +597,12 @@ local function generator(C)
       local op = n.op
       if op == "!" then return "(not " .. pre(test(n.arg)) .. ")", "bool" end
       if op == "typeof" then
-        if n.arg.t == "Id" and not lookup(n.arg.name) and n.arg.name ~= "undefined" then
-          return H("TYPEOF") .. "(" .. H("GL") .. "(" .. q(n.arg.name) .. "))", "str"
+        if n.arg.t == "Id" and n.arg.name ~= "undefined" then
+          local v = lookup(n.arg.name)
+          if not v or v.with then
+            local c = idRead(n.arg.name, v, true)
+            return H("TYPEOF") .. "(" .. c .. ")", "str"
+          end
         end
         local c = ex(n.arg)
         return H("TYPEOF") .. "(" .. c .. ")", "str"
@@ -743,7 +773,8 @@ local function generator(C)
     local t = p.t
     if t == "Id" then
       local v = lookup(p.name)
-      if v then
+      if v and v.with then idWrite(p.name, v, code)
+      elseif v then
         if v.num and ct and ct ~= "num" then v.num = false end
         emit(v.ref .. " = " .. code)
         if v.export then emit(v.export .. " = " .. v.ref) end
@@ -1093,6 +1124,17 @@ local function generator(C)
   S.FnDecl = function() end
   S.Expr = function(s) stmts.expr(s.e) end
   S.Block = function(s) emit("do") scoped(s.body) emit("end") end
+  S.With = function(s)
+    emit("do")
+    boxn = boxn + 1
+    local name = "W" .. boxn
+    local o = ex(s.obj)
+    emit("local " .. name .. " = " .. H("toObject") .. "(" .. o .. ")")
+    scope = {vars = {}, parent = scope, with = name}
+    scoped({s.body})
+    pop()
+    emit("end")
+  end
   S.Var = function(s)
     for _, d in ipairs(s.decls) do
       local tm, mark = F.tmp, #F.out

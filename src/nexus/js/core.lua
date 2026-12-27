@@ -21,7 +21,7 @@ local FATAL = {__tostring = function(e) return e.m end}
 local RET = {}
 R.EXC, R.FATAL, R.RET = EXC, FATAL, RET
 -- linha JS do quadro atual (marcadores --L no codigo gerado)
-R.sources = {}
+R.sources, R.strictName = {}, {}
 function R.jsline(chunk, n)
   local src = R.sources[chunk]
   if not src then return nil end
@@ -171,6 +171,12 @@ local function findAcc(o, k)
     o = protoOf(o)
   end
 end
+-- escrita barrada num objeto congelado: erro so quando o codigo que escreve e estrito
+local function refuse(o, k)
+  if rawget(o, NOEXT) ~= "frozen" then return end
+  local c = R.curline()
+  if c and R.strictName[R.chunkNames[c]] then R.typeError("Cannot assign to read only property '" .. tostring(k) .. "' of object") end
+end
 function newkey(o, k, v)
   local tk = type(k)
   if tk == "table" and not getmetatable(k).sym then rawset(o, k, v) return end
@@ -179,14 +185,15 @@ function newkey(o, k, v)
     local a = findAcc(o, k)
     if a then
       -- somente leitura: ignorado, como em codigo nao estrito
-      if a.set then a.set[true](o, v) end
+      if a.set then a.set[true](o, v) else refuse(o, k) end
       return
     end
     if rawget(o, NOEXT) then
       local s = rawget(o, false)
-      if not (s and s.has[k]) then return end
+      if not (s and s.has[k]) then return refuse(o, k) end
     end
   end
+  if v == nil and k == "constructor" then return R.ownUndefined(o) end
   addkey(o, k)
   rawset(o, k, v)
 end
@@ -292,7 +299,7 @@ function call(f, this, ...)
 end
 R.call = call
 function R.setproto(o, p)
-  if p == NULL then p = nil end
+  if p == NULL then p = nil elseif p ~= nil and type(p) ~= "table" then return o end
   local m = getmetatable(o)
   if not m or m.proxy or m.sym then return o end
   local q = p
@@ -707,9 +714,17 @@ function R.SHR(a, b) return signed(B.arshift(int(a), int(b) % 32)) end
 function R.USHR(a, b) return B.rshift(int(a), int(b) % 32) % 4294967296 end
 
 ---------------------------------------------------------------- literais
+-- "{constructor: undefined}" tem de ler undefined, nao o Object herdado (o Preact depende disso)
+function R.ownUndefined(o)
+  local function put(this, v) R.define(this, "constructor", {value = v, hasValue = true, writable = true, enumerable = true, configurable = true}) end
+  R.define(o, "constructor", {get = FN(function() end, "constructor", 0), set = FN(put, "constructor", 1), enumerable = true, configurable = true})
+  return o
+end
 function R.LIT(s, t)
   t[false] = s
-  return setmetatable(t, R.objectMT)
+  local o = setmetatable(t, R.objectMT)
+  if s.has.constructor and rawget(o, "constructor") == nil then return R.ownUndefined(o) end
+  return o
 end
 function R.SHAPE(keys)
   local t = {}

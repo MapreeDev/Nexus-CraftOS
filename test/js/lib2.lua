@@ -104,14 +104,4 @@ eq(S("aBc", "replace", R.regex("b", "i"), fn(function(x, off, str) return x .. "
 eq(S("abc", "search", R.regex("c", "")), 2)
 eq(m(new("RegExp", "a.c", "gi"), "toString"), "/a.c/gi")
 print("lib2 regex ok")
--- ponte com o gerador de codigo
-local got
-local af = R.AFN(function(this, x) return R.AW(x) + 1 end)
-m(af(nil, 1), "then", fn(function(v) got = v end))
-local ag = R.AGF(function() coroutine.yield(R.AW(7)) end)(nil)
-local y1
-m(m(ag, "next"), "then", fn(function(r) y1 = r.value end))
-R.jobs()
-eq(got, 2) eq(y1, 7) eq(R.RX("a", "g").global, true)
-print("lib2 async ok")
 print("LIB2 OK")

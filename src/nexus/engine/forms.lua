@@ -137,6 +137,10 @@ local function cells(c, pal)
   local fg = ink(n.off and GREY or rgb(s.color))
   local edge = w >= 3 and not BOX[k] and k ~= "range" and (ours and ink(ACCENT) or (s.b4 > 0 or s.b1 > 0) and near(pal, rgb(s.bc4 or s.bc1)))
   local inner, left = edge and w - 2 or w, edge and 1 or 0
+  -- recuo do site (padding-left), se sobrar espaco para o texto
+  local gap = isText(n) and type(s.p4) == "number" and max(0, floor(s.p4 / 8) - left) or 0
+  if inner - gap < 10 then gap = 0 end
+  inner, left = inner - gap, left + gap
   local mid = floor((h - 1) / 2)
   local text, caret = {}, nil
   if isText(n) then
@@ -172,7 +176,7 @@ local function cells(c, pal)
   elseif k == "file" then text[mid], fg = "Arquivo...", ink(GREY) end
   local rows = {}
   for r = 0, h - 1 do
-    local t, f, b = pad(text[r] or "", inner), fg:rep(inner), bg:rep(inner)
+    local t, f, b = (" "):rep(gap) .. pad(text[r] or "", inner), fg:rep(inner + gap), bg:rep(inner + gap)
     -- \149 e a metade esquerda da letra: barra fina dos dois lados
     if edge then t, f, b = "\149" .. t .. "\149", edge .. f .. bg, bg .. b .. edge end
     rows[r] = {t, f, b}
@@ -198,6 +202,7 @@ local function pushed(c, st, pal)
 end
 local function sideOf(v) return max(0, floor((v.w - v.page.w) / 2)) end
 local function one(v, st, c)
+  if c.ghost then return end -- opacity:0: o site desenha o dele, o toque continua valendo
   local rows, caret
   if PUSH[kind(c.n)] then rows = pushed(c, st, st.pal) else rows, caret = cells(c, st.pal) end
   local side = sideOf(v)

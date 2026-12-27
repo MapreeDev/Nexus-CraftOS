@@ -111,6 +111,11 @@ local function typed(d)
           axis = axis + 1
         end
       end
+      if #split(trim(d["background-position"] or "0 0"), " ") == 1 and not ({top = 1, bottom = 1})[d["background-position"]] then im.pos[2], im.pos[4] = 0.5, 0 end
+      if im.svg and im.natural then -- o proprio SVG diz o tamanho
+        local tag = im.svg:match("<svg[^>]*>") or ""
+        im.bw, im.bh = tonumber(tag:match("%swidth=[\"']([%d%.]+)")), tonumber(tag:match("%sheight=[\"']([%d%.]+)"))
+      end
       if im.src or im.svg then s.bgimg = im end
     end
   end
@@ -258,7 +263,7 @@ function M.build(root, bk, tk)
             cs.bg = at.bgcolor and V.color(at.bgcolor) or cs.bg
             if c.tag ~= "body" then cs.w = cs.w or at.width and V.len(at.width, cs.fs) end
           end
-          if not (cs.op == 0 or cs.gone) then
+          if not (cs.op == 0 and c.tag ~= "input" or cs.gone) then
             local b = {n = c, s = cs, ord = ord, link = link, kids = {}}
             local before = masks
             if cs.masked then masks = masks + 1 end
@@ -293,7 +298,8 @@ function M.build(root, bk, tk)
               local ty = c.tag == "input" and (at.type or "text"):lower() or c.tag
               local txt, w, hint = "\160", 160, false
               if ty == "checkbox" or ty == "radio" then
-                txt, cs.w, cs.h = "\160\160\160", 24, nil
+                txt = "\160\160\160"
+                if cs.op ~= 0 then cs.w, cs.h = 24, nil end -- invisivel: vale o tamanho que o site deu
                 for k = 1, 4 do cs["b" .. k], cs["p" .. k] = 0, 0 end
               elseif ty == "submit" or ty == "button" or ty == "reset" or ty == "image" then
                 txt, w = at.value or at.alt or ty == "reset" and "Limpar" or ty ~= "button" and "Enviar" or "", nil

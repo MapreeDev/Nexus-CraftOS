@@ -42,7 +42,12 @@ local function emit(level, text)
 end
 local function show(v)
   if type(v) == "string" then return v end
-  local ok, s = pcall(R.inspect, v)
+  if v == 0 and 1 / v < 0 then return "-0" end
+  local ok, s = pcall(function()
+    -- erro: mostra a pilha em vez de "object"
+    if type(v) == "table" and v ~= NULL and R.HAS(v, "stack") then return R.TOS(v.name) .. ": " .. R.TOS(v.message) .. "\n" .. R.TOS(v.stack) end
+    return R.inspect(v)
+  end)
   return ok and s or tostring(v)
 end
 local indent = ""
@@ -206,70 +211,6 @@ function R.await(v)
   local ok, x = co.yield(AWAIT, v)
   if ok then return x end
   error(setmetatable({v = x}, R.EXC), 0)
-end
-
--- nomes usados pelo gerador de codigo (AFN, AW, AITER, AGF)
-R.AW = R.await
-function R.AFN(f)
-  return function(this, ...) return R.async(function(...) return f(this, ...) end, ...) end
-end
-function R.AITER(x)
-  local key = R.symAsyncIterator
-  local f = key and type(x) == "table" and x ~= NULL and x[key]
-  if f then
-    local it, i = call(f, x), 0
-    local nx = G(it, "next")
-    return function()
-      local r = R.await(call(nx, it))
-      if T(G(r, "done")) then return nil end
-      i = i + 1
-      return i, G(r, "value")
-    end
-  end
-  local nextValue = R.ITER(x)
-  return function()
-    local i, v = nextValue()
-    if i == nil then return nil end
-    return i, R.await(v)
-  end
-end
--- gerador assincrono: yield com AWAIT e espera; qualquer outro yield e um valor (YD = coroutine.yield)
-function R.AGF(f)
-  return function(this, ...)
-    local args = {n = select("#", ...), ...}
-    local th = co.create(function() return f(this, unpack(args, 1, args.n)) end)
-    local it, last = obj(), resolved(nil)
-    local function advance(resume)
-      local p = newPromise()
-      local res, rej = resolvers(p)
-      local function step(...)
-        local r = {co.resume(th, ...)}
-        if not r[1] then
-          if not R.catchable(r[2]) then error(r[2], 0) end
-          return rej(R.CATCH(r[2]))
-        end
-        if co.status(th) == "dead" then return res(plain{"value", r[2], "done", true}) end
-        if r[2] == AWAIT then
-          return subscribe(resolved(r[3]), function(state, v) step(state == 1, v) end)
-        end
-        res(plain{"value", r[2], "done", false})
-      end
-      local function go()
-        if co.status(th) == "dead" then return res(plain{"done", true}) end
-        step(resume)
-      end
-      subscribe(last, go)
-      last = p
-      return p
-    end
-    method(it, "next", 1, function(_, v) return advance(v) end)
-    method(it, "return", 1, function(_, v)
-      th = co.create(function() return v end)
-      return advance()
-    end)
-    if R.symAsyncIterator then hidden(it, R.symAsyncIterator, FN(function(self) return self end, "[Symbol.asyncIterator]", 0)) end
-    return it
-  end
 end
 
 Promise, PromiseProto = class("Promise", 1, function(nt, ex)
@@ -927,6 +868,7 @@ method(SP, "split", 2, function(this, sep, limit)
 end)
 
 ---------------------------------------------------------------- Date
+do
 R.tz = R.tz or 0
 local DAY = 86400000
 local function days(y, m, d) -- m 1..12
@@ -1101,6 +1043,7 @@ local perf = obj()
 hidden(global, "performance", perf)
 method(perf, "now", 0, function() return R.now() - start end)
 
+end
 ---------------------------------------------------------------- Reflect e Proxy
 local function need(o) if not isobj(o) then R.typeError("Reflect method called on non-object") end return o end
 local function descObj(v, a, e)
@@ -1240,6 +1183,7 @@ class("Proxy", 2, function(_, t, h) return makeProxy(t, h) end)
 rawset(global.Proxy, "prototype", nil)
 
 ---------------------------------------------------------------- ArrayBuffer, typed arrays, DataView
+do
 local BufferProto, ArrayBufferF
 local function newBuffer(n, proto)
   if not (n >= 0 and n <= 4194304) then R.throw("RangeError", "Array buffer allocation failed") end
@@ -1513,4 +1457,5 @@ method(DecProto, "decode", 1, function(_, a)
   for i = 1, h.len * (h.ty and h.ty.size or 1) do t[i] = char(h.b and h.b[h.off + i] or host(h.buf).b[h.off + i]) end
   return concat(t)
 end)
+end
 end

@@ -500,7 +500,7 @@ function M.paint(root, cols, T0, T1, getimg)
       if s.b4 > 0 and not field then for p = max(y1 + 1, T0), min(y2, T1) do edge(x1 + 1, p, LEFT, s.bc4, clip, op, s.b4) end end
       if s.b2 > 0 and not field then for p = max(y1 + 1, T0), min(y2, T1) do edge(x2, p, RIGHT, s.bc2, clip, op, s.b2) end end
       if f.b.ctl then
-        local c = {n = f.b.ctl, s = s, x1 = x1 + 1, y1 = y1 + 1, x2 = max(x2, x1 + 1), y2 = max(y2, y1 + 1)}
+        local c = {n = f.b.ctl, s = s, ghost = op <= 0 or nil, x1 = x1 + 1, y1 = y1 + 1, x2 = max(x2, x1 + 1), y2 = max(y2, y1 + 1)}
         c.a, c.b = max(c.x1, clip[1] + 1), max(c.y1, clip[2] + 1)
         c.c, c.d = min(c.x2, clip[3], cols), min(c.y2, clip[4])
         if c.a <= c.c and c.b <= c.d and c.b <= T1 and c.d >= T0 then

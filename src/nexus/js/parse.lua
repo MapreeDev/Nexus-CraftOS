@@ -756,7 +756,17 @@ function R.parser(K, tick)
         local d = statement()
         d.export = true
         return d
-      elseif v == "with" then fail("'with' statements are not supported")
+      elseif v == "with" then
+        if fc.top then fail("'with' statements are not allowed in modules") end
+        p = p + 1
+        need("(")
+        local obj = expression()
+        need(")")
+        -- sem corpo preguicoso: toda funcao de dentro enxerga o escopo do "with"
+        inClass = inClass + 1
+        local body = statement()
+        inClass = inClass - 1
+        return {t = "With", obj = obj, body = body, line = line}
       end
     end
     local e = expression()

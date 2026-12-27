@@ -263,6 +263,7 @@ local function compile(src, name, module)
   local tick = H.TK
   local parser = R.parser(R.lex(src, tick), tick)
   local ast = parser.program(module)
+  R.strictName[name] = ast.strict or false
   return build(name, parser, module, function(g) return g.program(ast) end)
 end
 R.compile = compile
@@ -365,11 +366,17 @@ local function errtext(e)
   if c then text = text .. " (" .. tostring(R.chunkNames[c]) .. ":" .. tostring(R.jsline(c, tonumber(n))) .. ")" end
   return text
 end
-function R.run(source, name)
+function R.run(source, name, module)
   name = name or "script"
   reset()
   local ok, r = pcall(function()
-    local main = compile(source, name)
+    local main = compile(source, name, module)
+    if module then
+      -- script type=module: import e export valem, como num arquivo importado
+      local ns = R.newobj(nil)
+      if type(main) == "function" then return main(nil, ns) end
+      return R.call(main, nil, ns)
+    end
     return main()
   end)
   if not ok then
