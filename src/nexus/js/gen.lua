@@ -1049,7 +1049,7 @@ local function generator(C)
       close(mark, tm)
       if s.line then
         local l = F.out[mark + 1]
-        local marker = " --L" .. s.line
+        local marker = " --L" .. s.line .. ":" .. (s.col or 1)
         if l:find("\n", 1, true) then F.out[mark + 1] = l:gsub("\n", marker .. "\n", 1)
         else F.out[mark + 1] = l .. marker end
       end
@@ -1102,7 +1102,7 @@ local function generator(C)
       local tm = F.tmp
       local ref = v and v.ref or field(H("GO"), s.name)
       local f = func(s.fn, s.name, {declared = true})
-      emit(ref .. " = " .. f .. (s.line and " --L" .. s.line or ""))
+      emit(ref .. " = " .. f .. (s.line and " --L" .. s.line .. ":" .. (s.col or 1) or ""))
       if v and v.export then emit(v.export .. " = " .. ref) end
       F.tmp = tm
     end
@@ -1156,6 +1156,8 @@ local function generator(C)
   S.Return = function(s)
     local v = s.arg and ex(s.arg) or (F.ctor and "this" or "nil")
     if F.ctor and s.arg then v = H("CRET") .. "(" .. v .. ", this)" end
+    -- sem chamada de cauda no acesso: o erro precisa achar esta linha
+    if v:find("^[PG]%(") then v = "(" .. v .. ")" end
     if F.try > 0 then
       F.signals[1] = true
       emit("do return 1, " .. v .. " end")
@@ -1537,7 +1539,7 @@ local function generator(C)
     local last = list[#list]
     if last and last.t == "Expr" and not C.module then
       -- valor da ultima expressao
-      list[#list] = {t = "Return", arg = last.e, line = last.line}
+      list[#list] = {t = "Return", arg = last.e, line = last.line, col = last.col}
     end
     stmts.block(list)
     local main = table.concat(F.out, "\n")

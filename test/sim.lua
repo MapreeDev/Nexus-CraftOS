@@ -1,4 +1,12 @@
 local real=io.open
+-- o CC tem bit32; o luajit so tem bit
+if not bit32 then
+  local ok, b = pcall(require, "bit")
+  if ok then
+    bit32 = {}
+    for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift"} do bit32[k] = function(...) return b[k](...) % 4294967296 end end
+  end
+end
 unpack=table.unpack or unpack table.unpack=unpack
 colors=setmetatable({black=32768,white=1},{__index=function() return 1 end})
 keys=setmetatable({},{__index=function(t,k) return k end})

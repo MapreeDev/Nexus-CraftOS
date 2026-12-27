@@ -401,7 +401,11 @@ local function media1(q)
       local k, v = b:match("^([%a%-]+)%s*:%s*(.+)$")
       if k then
         local dim = k:find("height") and V.vh or V.vw
-        if k == "min-width" or k == "min-height" then r = dim >= px(v)
+        if k:find("resolution", 1, true) or k:find("device-pixel-ratio", 1, true) then
+          local n, u = v:match("^([%d%.]+)(%a*)")
+          n = (tonumber(n) or 0) / (u == "dpi" and 96 or 1)
+          if k:find("min-", 1, true) then r = V.zoom >= n elseif k:find("max-", 1, true) then r = V.zoom <= n else r = V.zoom == n end
+        elseif k == "min-width" or k == "min-height" then r = dim >= px(v)
         elseif k == "max-width" or k == "max-height" then r = dim <= px(v)
         elseif k == "prefers-color-scheme" then r = v == "light"
         elseif k == "prefers-reduced-motion" then r = v == "reduce"

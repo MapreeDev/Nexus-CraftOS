@@ -1,0 +1,27 @@
+-- erros com arquivo, linha, coluna e nome da propriedade, como no Chrome
+package.path = "./?.lua;" .. package.path
+local bit = require("bit")
+bit32 = bit32 or {}
+for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift"} do bit32[k] = bit32[k] or function(...) return bit[k](...) % 4294967296 end end
+table.unpack = table.unpack or unpack
+if jit then jit.off() end
+local R = assert(loadfile("src/nexus/js/init.lua"))("src/nexus/js")
+local logs = {}
+R.log = function(_, t) logs[#logs + 1] = t end
+local function check(src, want)
+  local ok, e = R.run(src, "app.js")
+  local got = ok and table.concat(logs, "\n") or e
+  logs = {}
+  assert(got:find(want, 1, true), "falhou: " .. want .. "\n   veio: " .. tostring(got))
+end
+local U = "TypeError: Cannot read properties of undefined (reading "
+check("var a;\n  a.x", U .. "'x') (app.js:2:5)")
+check("var a = {}; var b = 1; a.b.nome", U .. "'nome') (app.js:1:28)")
+check("function f(o) { return o.p.q } f({})", U .. "'q') (app.js:1:28)")
+check("const g = o => o.um.dois; g({})", U .. "'dois')")
+check("var c; c['k-1']", U .. "'k-1')")
+check("var d; d.y = 1", "TypeError: Cannot set properties of undefined (setting 'y') (app.js:1:10)")
+check("var o = {}; try { o.z.w } catch (e) { console.log(e.message, e.stack) }", "Cannot read properties of undefined (reading 'w') TypeError")
+check("Promise.resolve().then(() => { var u; u.tarde })", "(reading 'tarde')")
+check("setTimeout(0); var m; m.n", "(reading 'n')")
+print("ERRORS OK")

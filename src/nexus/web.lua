@@ -62,6 +62,12 @@ local video, relay                     -- id do video no player: enquanto isso, 
 local F                                -- formularios (engine/forms.lua), criado junto dos controles
 local cssCache, cssOrder = {}, {}
 
+-- zoom por tela, como o Ctrl+ do Chrome; fica em settings
+local ZOOMS = {75, 100, 125, 150, 200}
+local function savedZoom(name)
+  local t = settings.get("nexus.zoom")
+  return type(t) == "table" and t[name or "pc"] or 100
+end
 local function detect()
   local old = {}
   for _, v in ipairs(views) do old[v.touch or "pc"] = v end
@@ -81,7 +87,7 @@ local function detect()
     local o = old[v.touch or "pc"]
     if o then v.page, v.scroll = o.page, o.scroll end
     if not (o and o.w == v.w and o.h == v.h) then same = false end
-    v.scroll = v.scroll or 0
+    v.scroll, v.zoom = v.scroll or 0, savedZoom(v.touch)
   end
   views = new
   return not same
@@ -108,8 +114,9 @@ local function chrome(v)
   local pg = v.page
   local pos = pg and pg.h > v.h - 2 and floor(100 * v.scroll / max(1, pg.h - v.h + 2)) .. "%" or ""
   local st = status ~= "" and status or (pg and pg.title or "")
-  local mid = pad(" ^  v  " .. st, v.w - #pos - 1)
-  line(v, v.h, mid .. pos .. " ", light, dark)
+  local zoom = v.w >= 26 and " -  " .. pad(v.zoom .. "%", 4) .. "  + " or ""
+  local mid = pad(" ^  v  " .. st, v.w - #pos - 1 - #zoom)
+  line(v, v.h, mid .. pos .. " " .. zoom, light, dark)
   F.caret(v)
 end
 local function setPalette(v, st)
@@ -238,7 +245,7 @@ function wantImg(b, w, h, tw, th)
       -- Next.js entrega o tamanho que a gente pedir
       local a, name, z = p.url:match("^(.*/_next/image%?url=([^&]+)&w=)%d+(.*)$")
       if a then
-        local need = 0.8 * max(w, b.aw and b.ah and b.s.fit == "cover" and h * b.aw / b.ah or 0)
+        local need = 0.8 * E.V.zoom * max(w, b.aw and b.ah and b.s.fit == "cover" and h * b.aw / b.ah or 0)
         if name:lower():find("png") then need = 1.25 * tw * need / w end
         local pick = STEPS[#STEPS]
         for i = #STEPS, 1, -1 do if STEPS[i] >= need * 0.95 then pick = STEPS[i] end end
@@ -348,6 +355,43 @@ local function imager()
     while e[1] ~= "web_img" and not (e[1] == "http_success" or e[1] == "http_failure") do e = {os.pullEvent()} take(e) end
   end
 end
+-- ponto da pagina que esta no topo: no do HTML, letras dele antes dali e distancia ao topo
+local function spots(pg, visit)
+  local ch, seen = 12 / pg.zoom, {}
+  local function walk(fr, y, n)
+    n = fr.b.n or n
+    if n and fr.b.repl and visit(n, 0, 1, y) then return true end
+    for _, r in ipairs(fr.runs) do
+      if n then
+        local at = seen[n] or 0
+        seen[n] = at + #r.t
+        if visit(n, at, #r.t, y + r.y) then return true end
+      end
+    end
+    for _, k in ipairs(fr.kids) do if walk(k.f, y + k.y, n) then return true end end
+  end
+  walk(pg.fr, 0)
+  return ch
+end
+local function anchor(v)
+  local pg = v.page
+  if not pg or v.scroll == 0 then return end
+  local top, best = v.scroll * 12 / pg.zoom, nil
+  spots(pg, function(n, at, len, y)
+    if y >= top - 1 and (not best or y < best.y) then best = {n = n, at = at, y = y} end
+  end)
+  if best then best.d = (best.y - top) * pg.zoom end -- distancia na tela
+  return best
+end
+local function restore(v, pg)
+  local a, y = v.anchor, nil
+  v.anchor = nil
+  if not a then return end
+  local ch = spots(pg, function(n, at, len, at_y)
+    if n == a.n and a.at < at + len then y = at_y return true end
+  end)
+  if y then v.scroll = floor((y - a.d / pg.zoom) / ch + 0.5) end
+end
 local function render(p, ready_, quiet)
   -- cada largura diferente tem o seu desenho; o computador usa o do monitor quando cabe
   -- o monitor vem primeiro: ready_() avisa que a pagina esta pronta antes de fazer a do computador
@@ -355,8 +399,9 @@ local function render(p, ready_, quiet)
   F.page(p.root, quiet)
   p.fragment = url:match("#(.+)$")
   for i, v in ipairs(views) do
-    local key = v.w
-    if not v.touch and views[1].touch and views[1].w <= v.w then key = views[1].w end
+    local cols = v.w
+    if not v.touch and views[1].touch and views[1].w <= v.w then cols = views[1].w end
+    local key = cols .. "|" .. v.zoom
     local pg = made[key]
     if not pg then
       if ready_ and not told and not v.touch and i > 1 then
@@ -364,7 +409,7 @@ local function render(p, ready_, quiet)
         ready_()
         told = true
       end
-      local o = {cols = key, rows = max(3, v.h - 2), tick = not quiet and tick or nil, status = told and function() end or setStatus}
+      local o = {cols = cols, zoom = v.zoom / 100, rows = max(3, v.h - 2), tick = not quiet and tick or nil, status = told and function() end or setStatus}
       local ok, r = pcall(E.render, p, o)
       if not ok then
         if r == CANCEL then error(CANCEL, 0) end
@@ -383,15 +428,24 @@ local function render(p, ready_, quiet)
       made[key] = pg
     end
     v.page = pg
+    restore(v, pg)
     v.scroll = max(0, min(v.scroll, pg.h - v.h + 2))
     pcall(body, v)
     if told then pcall(chrome, v) end
   end
+  -- matchMedia do script vale para a tela principal
+  E.viewport(views[1].w, max(3, views[1].h - 2), views[1].zoom / 100)
 end
 local function parse(html, u)
   return E.parse({js = settings.get("nexus.js", true), html = html, entities = W.entities, tick = tick, status = setStatus, load = function(h) return loadCss(u, h) end})
 end
 local saved, savedOrder = {}, {}
+-- uma pagina guardada so serve para as mesmas larguras e zooms
+local function sizes()
+  local t = {}
+  for i, v in ipairs(views) do t[i] = v.w .. "@" .. v.zoom end
+  return table.concat(t, ",")
+end
 
 -- ===== JavaScript =====
 -- o motor so e carregado quando a pagina tem script; qualquer falha deixa o navegador como antes
@@ -403,9 +457,12 @@ local LIMIT = 4000
 local scripting    -- corrotina dos scripts: so ela pode ceder no meio do JS
 local reply
 local JSTYPE = {[""] = true, ["text/javascript"] = true, ["application/javascript"] = true, module = true}
+local jslines = {}
 local function jslog(level, text)
   note("js " .. level .. ": " .. tostring(text))
-  pcall(function() local file = fs.open("/nexus/js.log", "w") file.write(level .. ": " .. tostring(text)) file.close() end)
+  jslines[#jslines + 1] = level .. ": " .. tostring(text):sub(1, 1000)
+  if #jslines > 50 then table.remove(jslines, 1) end
+  pcall(function() local file = fs.open("/nexus/js.log", "w") file.write(table.concat(jslines, "\n")) file.close() end)
 end
 -- erro nunca sai daqui; o teto de tempo e o R.budget do motor
 local function guard(fn, ...)
@@ -483,11 +540,12 @@ local function nodeAt(pg, px, py)
     local n = find((js and js.p or parsed).root)
     if n then return n end
   end
-  local X, Y, hit = (px - 1) * 8 + 4, (py - 1) * 12 + 6, nil
+  local cw, ch = 8 / pg.zoom, 12 / pg.zoom
+  local X, Y, hit = (px - 0.5) * cw, (py - 0.5) * ch, nil
   local function inside(x, y, w, h) return X >= x and X < x + w and Y >= y and Y < y + h end
   local function walk(fr, x, y, n)
     for _, q in ipairs(fr.runs or {}) do
-      if inside(x + q.x, y + q.y - 2, #q.t * 8, 14) then hit = q.b and q.b.n or n end
+      if inside(x + q.x, y + q.y - ch / 6, #q.t * cw, ch * 7 / 6) then hit = q.b and q.b.n or n end
     end
     for _, k in ipairs(fr.kids or {}) do
       local own = k.f.b.n or n
@@ -537,7 +595,7 @@ end
 -- tetos dos scripts de uma pagina, em bytes
 local SCRIPT_MAX, SCRIPTS_MAX = 400000, 1000000
 local function fits(s, code, u)
-  if #code > SCRIPT_MAX or s.total + #code > SCRIPTS_MAX then jslog("warn", "script grande demais: " .. tostring(u)) return false end
+  if #code > SCRIPT_MAX or s.total + #code > SCRIPTS_MAX then jslog("warn", "script grande demais: " .. tostring(u)) setStatus("JavaScript grande demais para rodar aqui") return false end
   s.total = s.total + #code
   return true
 end
@@ -601,7 +659,11 @@ local function boot(s)
       navigate = function(u) if hashOnly(u) then return end s.tasks[#s.tasks + 1] = function() go(u) end os.queueEvent("web_js") end,
       address = function(u) if u:sub(1, #origin) == origin then url, key, s.url = u, u, u drawBars() end end,
       http = request, status = setStatus, rect = rect,
-      size = function() return views[1].w * 8, max(3, views[1].h - 2) * 12 end,
+      size = function()
+        local v = views[1]
+        E.viewport(v.w, max(3, v.h - 2), v.zoom / 100)
+        return E.V.vw, E.V.vh, E.V.zoom
+      end,
       focus = function(n) F.focus(n) end, active = F.active,
       submit = function(form) s.tasks[#s.tasks + 1] = function() F.page(s.p.root, true) F.send({tag = "input", attrs = {type = "hidden"}, ff = form}) end os.queueEvent("web_js") end,
     })
@@ -645,7 +707,9 @@ local function boot(s)
     local code = q.code or ""
     if code ~= "" and fits(s, code, q.url) then
       guard(function()
+        D.current = not q.module and q.n or nil
         local good, err = R.run(code, q.url or s.url, q.module)
+        D.current = nil
         if not good then jslog("error", err) end
         R.jobs()
       end)
@@ -694,6 +758,8 @@ local function scripter()
           local nt = s.D and s.R.nextTimer()
           local wait = nt and max(0.05, nt / 1000)
           if s.dirty then wait = min(wait or 0.2, 0.2) end
+          -- o aviso de um timer vencido pode ter sido consumido enquanto o script cedia
+          if timer and os.epoch("utc") >= timer[2] then timer = nil end
           if wait and not (e[1] ~= "timer" and timer and timer[2] <= os.epoch("utc") + wait * 1000) then
             timer = {os.startTimer(wait), os.epoch("utc") + wait * 1000}
           elseif e[1] == "timer" and timer and e[2] == timer[1] then timer = nil end
@@ -717,7 +783,7 @@ local function work(j)
     if parsed then render(parsed) end
     if js then js.dirty = true os.queueEvent("web_js") end
   else
-    local old = j.cached and saved[j.key .. "|" .. views[1].w]
+    local old = j.cached and saved[j.key .. "|" .. sizes()]
     if old and (j.url ~= "local/home" or old.newer == newer) then
       j.finished = true
       parsed = old.parsed
@@ -767,13 +833,13 @@ local function work(j)
       -- pagina com script nao e guardada: voltar roda tudo de novo
       js = {p = p, url = j.url, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
       os.queueEvent("web_js")
-      saved[j.key .. "|" .. views[1].w] = nil
+      saved[j.key .. "|" .. sizes()] = nil
       if told then drawBars() else done() end
       return
     end
     local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
-    local k = j.key .. "|" .. views[1].w
+    local k = j.key .. "|" .. sizes()
     if not saved[k] then savedOrder[#savedOrder + 1] = k end
     saved[k] = keep
     if #savedOrder > 5 then saved[table.remove(savedOrder, 1)] = nil end
@@ -789,7 +855,7 @@ end
 -- post: corpo de um formulario; k: chave da pagina guardada (voltar e avancar)
 function go(u, keep, cached, post, k)
   if not keep and (u ~= url or post) then back[#back + 1] = {url, key} fwd = {} end
-  local old = saved[key .. "|" .. views[1].w]
+  local old = saved[key .. "|" .. sizes()]
   if old then for i, v in ipairs(views) do old.s[i] = v.scroll end end
   -- o resultado de um POST tem chave propria: voltar e recarregar nunca reenviam
   url, key = u, k or post and u .. "\1" .. gen or u
@@ -830,6 +896,26 @@ local function scroll(v, d)
       if n ~= o.scroll then o.scroll = n pcall(body, o) pcall(chrome, o) end
     end
   end
+end
+local function redraw()
+  if not (job and job.url and not job.finished) then start({redraw = true})
+  elseif not job.post then start({url = job.url, key = job.key}) end -- um POST em andamento nao e reenviado
+end
+-- d: -1 diminui, 1 aumenta, 0 volta a 100%
+local function zoom(v, d)
+  local to = 100
+  if d < 0 then for _, z in ipairs(ZOOMS) do if z < v.zoom then to = z end end if to >= v.zoom then to = v.zoom end
+  elseif d > 0 then to = v.zoom for i = #ZOOMS, 1, -1 do if ZOOMS[i] > v.zoom then to = ZOOMS[i] end end end
+  if to == v.zoom or video then return end
+  v.anchor = v.anchor or anchor(v) -- toques seguidos: vale o ponto de antes do primeiro
+  v.zoom = to
+  local t = {}
+  for k, z in pairs(settings.get("nexus.zoom") or {}) do t[k] = z end
+  t[v.touch or "pc"] = to
+  if settings.set then settings.set("nexus.zoom", t) settings.save() end
+  F.close()
+  pcall(chrome, v)
+  redraw()
 end
 local function step(from, to)
   if #from == 0 then return end
@@ -892,7 +978,8 @@ local function click(v, x, y)
   end
   F.close()
   if y == v.h then
-    if x <= 3 then scroll(v, -(v.h - 5)) elseif x <= 6 then scroll(v, v.h - 5) end
+    if x <= 3 then scroll(v, -(v.h - 5)) elseif x <= 6 then scroll(v, v.h - 5)
+    elseif v.w >= 26 and x > v.w - 12 then zoom(v, x <= v.w - 8 and -1 or x > v.w - 4 and 1 or 0) end
     return
   end
   local pg = v.page
@@ -935,11 +1022,17 @@ local function click(v, x, y)
   end
 end
 local function ui()
-  local timer
+  local timer, ctrl
+  local ZKEY = {}
+  for d, names in pairs{[1] = {"equals", "numPadAdd"}, [-1] = {"minus", "numPadSubtract"}, [0] = {"zero", "numPad0"}} do
+    for _, n in ipairs(names) do if keys[n] then ZKEY[keys[n]] = d end end
+  end
   while alive do
     local e = {os.pullEvent()}
     local k, main = e[1], views[#views]
+    if (k == "key" or k == "key_up") and (e[2] == keys.leftCtrl or e[2] == keys.rightCtrl) then ctrl = k == "key" end
     if versionReply(e) then -- aviso de versao nova
+    elseif ctrl and k == "key" and ZKEY[e[2]] then zoom(views[1], ZKEY[e[2]])
     elseif F.event(e) then -- o campo com foco ou a barra usou
     elseif k == "char" or k == "paste" then F.open(e[2])
     elseif k == "key" then
@@ -971,8 +1064,7 @@ local function ui()
       timer = nil
       if detect() then
         drawAll()
-        if not (job and job.url and not job.finished) then start({redraw = true})
-        elseif not job.post then start({url = job.url, key = job.key}) end -- um POST em andamento nao e reenviado
+        redraw()
       else drawAll() end
     end
   end

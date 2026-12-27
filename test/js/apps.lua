@@ -20,12 +20,6 @@ if not app then
   return
 end
 
--- o CC tem bit32; o luajit so tem bit
-if not bit32 then
-  local b = require("bit")
-  bit32 = {}
-  for _, k in ipairs{"band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift"} do bit32[k] = function(...) return b[k](...) % 4294967296 end end
-end
 dofile("test/sim.lua")
 local base = "https://todomvc.test/" .. app .. "/"
 http.get = function(o)

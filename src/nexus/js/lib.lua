@@ -641,23 +641,35 @@ end)
 local function iterating(name, body)
   def(ArrayProto, name, 1, function(this, fn, that)
     local o, n, a = arr(this)
-    return body(o, n, a, checkfn(fn), that)
+    return body(o, n, a, checkfn(fn), that, a and not getmetatable(o).slow)
   end)
 end
-iterating("forEach", function(o, n, a, f, t)
-  for i = 0, n - 1 do if has(o, i, a) then f(t, get(o, i, a), i, o) end end
+-- array simples: o elemento sai da tabela sem has() e get()
+iterating("forEach", function(o, n, a, f, t, fast)
+  for i = 0, n - 1 do
+    local v
+    if fast then v = rawget(o, i) end
+    if v ~= nil then f(t, v, i, o) elseif has(o, i, a) then f(t, get(o, i, a), i, o) end
+  end
 end)
-iterating("map", function(o, n, a, f, t)
+iterating("map", function(o, n, a, f, t, fast)
   local r = {}
-  for i = 0, n - 1 do if has(o, i, a) then r[i] = f(t, get(o, i, a), i, o) else r[HOLEY] = true end end
+  for i = 0, n - 1 do
+    local v
+    if fast then v = rawget(o, i) end
+    if v ~= nil then r[i] = f(t, v, i, o) elseif has(o, i, a) then r[i] = f(t, get(o, i, a), i, o) else r[HOLEY] = true end
+  end
   return newArray(r, n)
 end)
-iterating("filter", function(o, n, a, f, t)
+iterating("filter", function(o, n, a, f, t, fast)
   local r, c = {}, 0
   for i = 0, n - 1 do
-    if has(o, i, a) then
-      local v = get(o, i, a)
-      if T(f(t, v, i, o)) then r[c] = v c = c + 1 end
+    local v
+    if fast then v = rawget(o, i) end
+    if v ~= nil or has(o, i, a) then
+      if v == nil then v = get(o, i, a) end
+      local keep = f(t, v, i, o)
+      if keep == true or keep ~= false and T(keep) then r[c] = v c = c + 1 end
     end
   end
   return newArray(r, c)
@@ -695,8 +707,11 @@ local function reducer(name, right)
       acc = get(o, i, a)
       i = i + step
     end
+    local fast = a and not getmetatable(o).slow
     for j = i, last, step do
-      if has(o, j, a) then acc = f(nil, acc, get(o, j, a), j, o) end
+      local v
+      if fast then v = rawget(o, j) end
+      if v ~= nil then acc = f(nil, acc, v, j, o) elseif has(o, j, a) then acc = f(nil, acc, get(o, j, a), j, o) end
     end
     return acc
   end)
@@ -1669,7 +1684,7 @@ local function errorClass(name, parent, proto, ctorParent)
     local chunk, line = R.curline()
     local head = TOS(e.name)
     if msg ~= nil and msg ~= "" then head = head .. ": " .. TOS(msg) end
-    if chunk then head = head .. "\n    at " .. (R.chunkNames[chunk] or chunk) .. ":" .. tostring(R.jsline(chunk, line)) end
+    if chunk then head = head .. "\n    at " .. R.at(chunk, line) end
     hidden(e, "stack", head)
     return e
   end

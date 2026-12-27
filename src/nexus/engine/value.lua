@@ -52,7 +52,7 @@ local function atom(s, i, fs)
     elseif u == "vh" or u == "svh" or u == "dvh" or u == "lvh" or u == "vb" then return n * M.vh / 100, e
     elseif u == "vmin" then return n * min(M.vw, M.vh) / 100, e
     elseif u == "vmax" then return n * max(M.vw, M.vh) / 100, e
-    elseif u == "lh" or u == "rlh" then return n * 12, e
+    elseif u == "lh" or u == "rlh" then return n * (M.ch or 12), e
     elseif UNIT[u] then return n * UNIT[u], e end
     return nil
   end

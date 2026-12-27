@@ -30,6 +30,7 @@ function R.parser(K, tick)
     return V[p - 1]
   end
   local function assigned(name) for i = 1, #loops do loops[i][name] = true end end
+  local statement0
   local assign, expression, statement, unary, lhs, block, funcRest, classRest, binding, primary
 
   local function toPattern(e)
@@ -172,7 +173,7 @@ function R.parser(K, tick)
       local saved = fc
       fc = {async = async, gen = false, lz = {}}
       local e = assign()
-      fn.body = {{t = "Return", arg = e, line = fn.line}}
+      fn.body = {{t = "Return", arg = e, line = fn.line, col = col}}
       fn.lz = fc.lz
       for k in pairs(fc.lz) do saved.lz[k] = true end
       fc = saved
@@ -614,6 +615,12 @@ function R.parser(K, tick)
   end
 
   function statement()
+    local col = K.C[p]
+    local s = statement0()
+    s.col = col
+    return s
+  end
+  function statement0()
     tick()
     local t, v, line = T[p], V[p], L[p]
     if t == "p" then

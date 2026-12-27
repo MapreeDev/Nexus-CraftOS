@@ -21,17 +21,54 @@ local FATAL = {__tostring = function(e) return e.m end}
 local RET = {}
 R.EXC, R.FATAL, R.RET = EXC, FATAL, RET
 -- linha JS do quadro atual (marcadores --L no codigo gerado)
-R.sources, R.strictName = {}, {}
+R.sources, R.strictName, R.jssrc = {}, {}, {}
 function R.jsline(chunk, n)
   local src = R.sources[chunk]
   if not src then return nil end
-  local line, i = 1, 0
+  local line, col, i, code = 1, 1, 0, ""
   for text in src:gmatch("([^\n]*)\n?") do
     i = i + 1
-    line = tonumber(text:match("%-%-L(%d+)$")) or line
-    if i >= n then break end
+    local l, c = text:match("%-%-L(%d+):(%d+)$")
+    if l then line, col = tonumber(l), tonumber(c) end
+    if i >= n then code = text break end
   end
-  return line
+  return line, col, code
+end
+-- coluna do nome da propriedade no fonte JS, a partir do comando
+local function column(js, line, col, key)
+  local pos = 1
+  for _ = 2, line do pos = (js:find("\n", pos, true) or #js) + 1 end
+  local k = key:gsub("%p", "%%%0")
+  local from = pos + col - 1
+  local a = js:find("%.%s*" .. k .. "%f[^%w_$]", from) or js:find("[\"']" .. k .. "[\"']", from)
+  if a then
+    a = js:find(k, a)
+    local nl = js:find("\n", pos, true)
+    if not nl or a < nl then return a - pos + 1 end
+  end
+  return col
+end
+-- "arquivo:linha:coluna" do ponto n do codigo gerado
+function R.at(chunk, n, msg)
+  local line, col = R.jsline(chunk, n)
+  local name = R.chunkNames[chunk] or chunk
+  if not line then return tostring(name) end
+  local key = msg and (msg:match("reading '(.-)'%)") or msg:match("setting '(.-)'%)"))
+  local js = R.jssrc[chunk]
+  if key and js then col = column(js, line, col, key) end
+  return name .. ":" .. line .. ":" .. col
+end
+-- a mensagem do Lua nao diz a propriedade: acha no codigo gerado
+local function luaAccess(c, n, msg)
+  local _, _, code = R.jsline(c, n)
+  local var = msg:match("index %a+ '([%w_]+)'") or msg:match("index field '([%w_]+)'")
+  local head = var and "%f[%w_]" .. var or "%)"
+  local a, b, key = (code or ""):find(head .. "%.([%w_]+)")
+  if not a then a, b, key = (code or ""):find(head .. '%["([^"]*)"%]') end
+  if not a then return "Cannot read properties of undefined" end
+  key = key:gsub("^j_", ""):gsub("\\(%d%d%d)", function(d) return string.char(tonumber(d)) end)
+  if code:find("^%s*=[^=]", b + 1) then return "Cannot set properties of undefined (setting '" .. key .. "')" end
+  return "Cannot read properties of undefined (reading '" .. key .. "')"
 end
 local getinfo = debug and debug.getinfo
 function R.curline()
@@ -51,7 +88,7 @@ local function mkerr(class, msg)
   local e = R.newobj(R.errorProtos[class] or R.errorProtos.Error)
   R.hidden(e, "message", msg)
   local c, n = R.curline()
-  R.hidden(e, "stack", class .. ": " .. msg .. (c and ("\n    at " .. (R.chunkNames[c] or c) .. ":" .. R.jsline(c, n)) or ""))
+  R.hidden(e, "stack", class .. ": " .. msg .. (c and ("\n    at " .. R.at(c, n, msg)) or ""))
   return e
 end
 R.mkerr = mkerr
@@ -72,13 +109,16 @@ function R.CATCH(e)
   if not c then msg = s:match("^[^:]*:%d+: (.*)$") or s end
   local class = "Error"
   if msg:find("attempt to index") then
-    class, msg = "TypeError", "Cannot read properties of undefined"
-  elseif msg:find("attempt to call") then class, msg = "TypeError", "value is not a function"
+    class, msg = "TypeError", c and luaAccess(c, tonumber(n), msg) or "Cannot read properties of undefined"
+  elseif msg:find("attempt to call") then
+    local name = msg:match("call %a+ '([%w_]+)'")
+    name = name and name ~= "?" and not name:find("^t%d+$") and name:gsub("^j_", "") or "value"
+    class, msg = "TypeError", name .. " is not a function"
   elseif msg:find("attempt to") then class = "TypeError"
   elseif msg:find("stack overflow") then class, msg = "RangeError", "Maximum call stack size exceeded"
   elseif msg:find("memory") or msg:find("overflow") then class = "RangeError" end
   local o = mkerr(class, msg)
-  if c then o.stack = class .. ": " .. msg .. "\n    at " .. (R.chunkNames[c] or c) .. ":" .. R.jsline(c, tonumber(n)) end
+  if c then o.stack = class .. ": " .. msg .. "\n    at " .. R.at(c, tonumber(n), msg) end
   return o
 end
 function R.catchable(e)
@@ -705,9 +745,22 @@ local function int(v)
 end
 local function signed(r) r = r % 4294967296 if r >= 2147483648 then return r - 4294967296 end return r end
 R.toUint, R.toInt = int, function(v) return signed(int(v)) end
-function R.BAND(a, b) return signed(B.band(int(a), int(b))) end
-function R.BOR(a, b) return signed(B.bor(int(a), int(b))) end
-function R.BXOR(a, b) return signed(B.bxor(int(a), int(b))) end
+-- caminho direto para inteiros (mascaras e "|0"): no jogo cada chamada a mais pesa
+local function bitop(f)
+  return function(a, b)
+    if type(a) ~= "number" or a % 1 ~= 0 then a = int(a) else a = a % 4294967296 end
+    if type(b) ~= "number" or b % 1 ~= 0 then b = int(b) else b = b % 4294967296 end
+    local r = f(a, b) % 4294967296
+    if r >= 2147483648 then return r - 4294967296 end
+    return r
+  end
+end
+R.BAND, R.BXOR = bitop(B.band), bitop(B.bxor)
+local bor = bitop(B.bor)
+function R.BOR(a, b)
+  if b == 0 and type(a) == "number" and a % 1 == 0 and a >= -2147483648 and a < 2147483648 then return a end
+  return bor(a, b)
+end
 function R.BNOT(a) return signed(B.bnot(int(a))) end
 function R.SHL(a, b) return signed(B.lshift(int(a), int(b) % 32)) end
 function R.SHR(a, b) return signed(B.arshift(int(a), int(b) % 32)) end

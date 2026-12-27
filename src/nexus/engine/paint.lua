@@ -1,7 +1,9 @@
 -- paint: fragmentos -> letras e cores; depois reduz para as 16 cores do monitor
 return function(V)
 local M = {}
-local CW, CH = 8, 12
+local CW, CH = 8, 12 -- px de CSS por letra; mudam com o zoom
+local Z = 1 -- px de tela por px de CSS
+function M.scale() CW, CH, Z = V.cw, V.ch, V.zoom end
 local floor, max, min = math.floor, math.max, math.min
 local function rnd(x) return floor(x + 0.5) end
 local function pack(r, g, b) return rnd(r * 255) * 65536 + rnd(g * 255) * 256 + rnd(b * 255) end
@@ -103,11 +105,12 @@ end
 
 -- onde a imagem cai, em pontos (4x4 px), dentro das letras x1..x2 / y1..y2 da caixa; o que passa dela por arredondamento sobra na letra seguinte (nunca achata)
 local function place(px, py, w, h, x1, y1, x2, y2)
-  local tw, th = max(1, rnd(w / 4)), max(1, rnd(h / 4))
-  local gx, gy = rnd(px / 4), rnd(py / 4)
+  local dw, dh = CW / 2, CH / 3 -- um ponto
+  local tw, th = max(1, rnd(w / dw)), max(1, rnd(h / dh))
+  local gx, gy = rnd(px / dw), rnd(py / dh)
   -- icone fica dentro das letras dele (junto do texto); desenho grande vai no ponto certo
-  if w <= 48 then gx = max(x1 * 2, min(x2 * 2 - tw, gx)) end
-  if h <= 48 then gy = max(y1 * 3, min(y2 * 3 - th, gy)) end
+  if w <= 6 * CW then gx = max(x1 * 2, min(x2 * 2 - tw, gx)) end
+  if h <= 4 * CH then gy = max(y1 * 3, min(y2 * 3 - th, gy)) end
   return gx, gy, tw, th
 end
 
@@ -364,7 +367,7 @@ function M.paint(root, cols, T0, T1, getimg)
   local function centre(f, y, y1, y2)
     local first, last, top, bot, seen = nil, nil, 1e9, -1e9, 0
     local function scan(g, gy)
-      if g.b.repl then if g.h > 24 then seen = 99 end return end
+      if g.b.repl then if g.h > 2 * CH then seen = 99 end return end
       for _, r in ipairs(g.runs) do
         if r.big then seen = 99 return end
         local row = rnd((gy + r.y) / CH)
@@ -378,7 +381,7 @@ function M.paint(root, cols, T0, T1, getimg)
       end
     end
     scan(f, y)
-    if seen > 8 or not first or math.abs(top - (f.h - bot)) > 8 then return 0, y2 end
+    if seen > 8 or not first or math.abs(top - (f.h - bot)) > CW then return 0, y2 end
     local spare = y2 - y1 - (last - first + 1)
     if spare < 0 then return 0, y2 end
     if spare % 2 == 1 and (spare > 1 or y2 - y1 == 2) then y2, spare = y2 - 1, spare - 1 end
@@ -389,9 +392,9 @@ function M.paint(root, cols, T0, T1, getimg)
     if y + f.e1 < (T0 - 1) * CH or y + f.e0 > T1 * CH then return end
     local s = f.b.s
     local x1, y1, x2, y2 = rnd(x / CW), rnd(y / CH), rnd((x + f.w) / CW), rnd((y + f.h) / CH)
-    if x2 == x1 and f.w >= 3 then x2 = x1 + 1 end
-    if y2 == y1 and f.h >= 6 then y2 = y1 + 1 end
-    if f.b.repl and f.h >= 6 and f.h <= 20 then y1 = floor((y + f.h / 2) / CH) y2 = y1 + 1 end -- na linha do meio dele
+    if x2 == x1 and f.w * Z >= 3 then x2 = x1 + 1 end
+    if y2 == y1 and f.h * Z >= 6 then y2 = y1 + 1 end
+    if f.b.repl and f.h * Z >= 6 and f.h * Z <= 20 then y1 = floor((y + f.h / 2) / CH) y2 = y1 + 1 end -- na linha do meio dele
     local dy, field = 0, false
     if not s.hid then
       local boxed = s.bg or s.grad or s.b1 > 0 and s.b3 > 0
@@ -416,11 +419,11 @@ function M.paint(root, cols, T0, T1, getimg)
         if s.grad then fill(x1, y1, x2, y2, clip, gradient(s.grad, x1, y1, x2 - x1, y2 - y1, op), s.grad.stops[1][1][4] > 0.5) end
       end
       local rad = s.radius and (type(s.radius) == "function" and s.radius(min(f.w, f.h)) or s.radius) or 0
-      if rad >= 6 and (s.bg or s.grad) and x2 - x1 >= 2 and y2 > y1 then
-        roundBox(x1, y1, x2, y2, clip, rad >= 14 and y2 - y1 >= 2 and 2 or 1, back)
+      if rad * Z >= 6 and (s.bg or s.grad) and x2 - x1 >= 2 and y2 > y1 then
+        roundBox(x1, y1, x2, y2, clip, rad * Z >= 14 and y2 - y1 >= 2 and 2 or 1, back)
       else back() end
       local bi = s.bgimg
-      if bi and getimg and f.w >= 6 and f.h >= 6 and x2 > x1 and y2 > y1 then
+      if bi and getimg and f.w * Z >= 6 and f.h * Z >= 6 and x2 > x1 and y2 > y1 then
         local function size(v, all) if type(v) == "function" then return v(all) end return v end
         local w, h = size(bi.bw, f.w) or f.w, size(bi.bh, f.h)
         if not h then h = bi.bw and w < f.w and min(f.h, w) or f.h end
@@ -445,15 +448,15 @@ function M.paint(root, cols, T0, T1, getimg)
             if f.w >= 200 and f.h >= 100 then bi.s.fit, bi.natural = "cover", nil ask() else im = nil end
           elseif im.nw < f.w * 0.9 or im.nh < f.h * 0.9 then w, h = min(f.w, im.nw), min(f.h, im.nh) ask() end
         end
-        if im then picture(im, GX, GY, {max(clip[1], x1 - pad), max(clip[2], y1 - pad), min(clip[3], x2 + pad), min(clip[4], y2 + pad)}, op, false, f.h <= 64) end
+        if im then picture(im, GX, GY, {max(clip[1], x1 - pad), max(clip[2], y1 - pad), min(clip[3], x2 + pad), min(clip[4], y2 + pad)}, op, false, f.h * Z <= 64) end
       end
       if f.b.repl then
-        local rp, small = f.b.repl, f.w <= 40 or f.h <= 24
+        local rp, small = f.b.repl, f.w * Z <= 40 or f.h * Z <= 24
         local bx2, by2 = max(x2, x1 + 1), max(y2, y1 + 1)
         local gx, gy, tw, th = place(x, y, f.w, f.h, x1, y1, bx2, by2)
-        local im = (f.b.src or f.b.svg) and getimg and f.w >= 6 and f.h >= 6 and getimg(f.b, f.w, f.h, tw, th)
+        local im = (f.b.src or f.b.svg) and getimg and f.w * Z >= 6 and f.h * Z >= 6 and getimg(f.b, f.w, f.h, tw, th)
         local alt, sharp = f.b.alt
-        if im and im.words and f.h <= 32 and alt ~= "" then
+        if im and im.words and f.h * Z <= 32 and alt ~= "" then
           local c = im.px[floor(im.h / 5) * im.w + floor(im.w * 0.93) + 1] or 0x555555
           local col = {floor(c / 65536) / 255, floor(c / 256) % 256 / 255, c % 256 / 255, 1}
           local t = alt:gsub(":", ""):sub(1, bx2 - x1)
@@ -473,12 +476,12 @@ function M.paint(root, cols, T0, T1, getimg)
           end
         end
         if im then
-          picture(im, gx, gy, clip, op, sharp, f.h <= 64 and (rp == "svg" or (f.b.src or ""):find("%.svg")),
+          picture(im, gx, gy, clip, op, sharp, f.h * Z <= 64 and (rp == "svg" or (f.b.src or ""):find("%.svg")),
             rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH and {2 / im.w, 2 / im.h})
           if f.b.link then for r = max(T0, y1 + 1), min(T1, by2) do links[r][#links[r] + 1] = {x1 + 1, bx2, f.b.link} end end
         elseif im == false then
         elseif rp == "svg" then
-          if f.w <= 40 and f.w >= 8 then text(x + max(0, (f.w - CW) / 2), y + max(0, (f.h - CH) / 2), "\7", s, f.b.link, clip, op)
+          if f.w * Z <= 40 and f.w * Z >= 8 then text(x + max(0, (f.w - CW) / 2), y + max(0, (f.h - CH) / 2), "\7", s, f.b.link, clip, op)
           elseif f.b.alt ~= "" then text(x, y + max(0, (f.h - CH) / 2), f.b.alt:sub(1, max(0, x2 - x1)), s, f.b.link, clip, op) end
         elseif x2 > x1 and y2 > y1 then
           local fn = flat({0.5, 0.55, 0.62, s.pos == "static" and 0.35 or 0.12}, op)
@@ -500,7 +503,7 @@ function M.paint(root, cols, T0, T1, getimg)
       if s.b4 > 0 and not field then for p = max(y1 + 1, T0), min(y2, T1) do edge(x1 + 1, p, LEFT, s.bc4, clip, op, s.b4) end end
       if s.b2 > 0 and not field then for p = max(y1 + 1, T0), min(y2, T1) do edge(x2, p, RIGHT, s.bc2, clip, op, s.b2) end end
       if f.b.ctl then
-        local c = {n = f.b.ctl, s = s, ghost = op <= 0 or nil, x1 = x1 + 1, y1 = y1 + 1, x2 = max(x2, x1 + 1), y2 = max(y2, y1 + 1)}
+        local c = {n = f.b.ctl, s = s, zoom = Z, ghost = op <= 0 or nil, x1 = x1 + 1, y1 = y1 + 1, x2 = max(x2, x1 + 1), y2 = max(y2, y1 + 1)}
         c.a, c.b = max(c.x1, clip[1] + 1), max(c.y1, clip[2] + 1)
         c.c, c.d = min(c.x2, clip[3], cols), min(c.y2, clip[4])
         if c.a <= c.c and c.b <= c.d and c.b <= T1 and c.d >= T0 then

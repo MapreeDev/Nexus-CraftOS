@@ -1,7 +1,12 @@
 -- layout: estilos -> arvore de caixas -> fragmentos com posicao em px (1 letra = 8x12 px)
 return function(V, C)
 local M = {}
-local CW, CH = 8, 12
+local CW, CH = 8, 12 -- px de CSS por letra; mudam com o zoom
+-- titulo em blocos (2 ou 3 linhas): vale o tamanho na tela; texto comum nunca, nem com zoom
+local function level(fs)
+  local px = fs >= 20 and fs * V.zoom or 0
+  return px >= 40 and 3 or px >= 28 and 2
+end
 local max, min, floor, ceil = math.max, math.min, math.floor, math.ceil
 local split, trim = V.split, V.trim
 local tick = function() end
@@ -299,7 +304,7 @@ function M.build(root, bk, tk)
               local txt, w, hint = "\160", 160, false
               if ty == "checkbox" or ty == "radio" then
                 txt = cs.op ~= 0 and "\160\160\160" or "" -- invisivel nao apaga o desenho que o site pos embaixo
-                if cs.op ~= 0 then cs.w, cs.h = 24, nil end -- invisivel: vale o tamanho que o site deu
+                if cs.op ~= 0 then cs.w, cs.h = 3 * CW, nil end -- invisivel: vale o tamanho que o site deu
                 for k = 1, 4 do cs["b" .. k], cs["p" .. k] = 0, 0 end
               elseif ty == "submit" or ty == "button" or ty == "reset" or ty == "image" then
                 txt, w = at.value or at.alt or ty == "reset" and "Limpar" or ty ~= "button" and "Enviar" or "", nil
@@ -431,8 +436,8 @@ local function flatten(kids, out)
           if (a or #t + 1) > p then out[#out + 1] = {sp = true, b = k, nw = nw} end
           if not a then break end
           local w = t:sub(a, b)
-          local big = s.fs >= 28
-          out[#out + 1] = {w = w, b = k, nw = nw, c = big and V.bigWidth(w, 2) or nil, c3 = big and s.fs >= 40 and V.bigWidth(w, 3) or nil}
+          local big = level(s.fs)
+          out[#out + 1] = {w = w, b = k, nw = nw, c = big and V.bigWidth(w, 2) or nil, c3 = big == 3 and V.bigWidth(w, 3) or nil}
           p = b + 1
           if p > #t then break end
         end
@@ -467,7 +472,7 @@ local function inlineMM(items)
   for _, t in ipairs(items) do
     if t.br then mx = max(mx, cur) mn = max(mn, word) cur, word, pend = 0, 0, 0
     elseif t.sp then
-      if cur > 0 then pend = t.b.s.fs >= 40 and 2 * CW or CW end
+      if cur > 0 then pend = level(t.b.s.fs) == 3 and 2 * CW or CW end
       if not t.nw then mn = max(mn, word) word = 0 elseif word > 0 then word = word + CW end
     elseif t.w then
       local big = t.c3 or t.c
@@ -673,7 +678,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
   for l = 3, 2, -1 do
     local k, ok, total = l == 3 and "c3" or "c", true, 0
     for _, t in ipairs(its) do
-      if t.w and t.b.s.fs >= 28 then
+      if t.w and level(t.b.s.fs) then
         local c = t[k]
         if not c or c * CW > cw then ok = false break end
         total = total + (c + l - 1) * CW
@@ -687,7 +692,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
       while true do
         local a, z, nxt = band(fc, fy + y, CH, fx + x0, fx + x0 + cw)
         x1, x2 = a - fx, z - fx
-        if x2 - x1 >= 48 or not nxt then break end
+        if x2 - x1 >= 6 * CW or not nxt then break end
         y = nxt - fy
       end
     end
@@ -728,13 +733,13 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
           tw = f.w + ml + mr
           f = {f = f, ml = ml, mt = mt, h = f.h + mt + mb}
         end
-        local bsp = lv == 3 and sp and sp.b.s.fs >= 28
+        local bsp = lv == 3 and sp and level(sp.b.s.fs)
         local lead = sp and (bsp and 2 or 1) * CW or 0
         if real and w + lead + tw > wmax and not (t.w and t.nw and (sp == nil or sp.nw)) then
           if t.keep then i = i + 1 end
           break
         end
-        if sp then line[#line + 1] = {x = w, w = bsp and "  " or " ", b = sp.b, big = sp.b.s.fs >= 28 and lv} w = w + lead sp = nil end
+        if sp then line[#line + 1] = {x = w, w = bsp and "  " or " ", b = sp.b, big = level(sp.b.s.fs) and lv} w = w + lead sp = nil end
         if t.w and tw > wmax and not t.nw and not real then
           -- palavra maior que a linha: corta
           local c = max(1, floor((wmax - w) / CW))
@@ -769,7 +774,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
               prev = {x = px, y = y + (lh - (p.big or 1) * CH) / 2, t = p.w, b = p.b, big = p.big}
               runs[#runs + 1] = prev
             end
-          elseif p.pad and p.b.s.bg then runs[#runs + 1] = {x = px, y = y + (lh - CH) / 2, t = (" "):rep(p.pad / CW), b = {s = setmetatable({tbg = p.b.s.bg}, {__index = p.b.s}), link = p.b.link}} prev = nil end
+          elseif p.pad and p.b.s.bg then runs[#runs + 1] = {x = px, y = y + (lh - CH) / 2, t = (" "):rep(floor(p.pad / CW + 0.5)), b = {s = setmetatable({tbg = p.b.s.bg}, {__index = p.b.s}), link = p.b.link}} prev = nil end
         end
         y = y + lh
       end
@@ -1688,6 +1693,7 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   if key then b.cache = b.cache or {} b.cache[key] = fr end
   return fr
 end
+function M.scale() CW, CH = V.cw, V.ch end
 function M.run(rb, w, tk)
   tick = tk or tick
   rb.cache = nil

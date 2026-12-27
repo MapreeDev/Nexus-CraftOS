@@ -238,21 +238,21 @@ end
 
 ---------------------------------------------------------------- compilacao
 local chunks = 0
-local function load_(src, name)
+local function load_(src, name, js)
   chunks = chunks + 1
   local id = "js" .. chunks
   local f, err = load(src, "=" .. id, "t", {})
-  if f then R.sources[id], R.chunkNames[id] = src, name end
+  if f then R.sources[id], R.chunkNames[id], R.jssrc[id] = src, name, js end
   return f, err
 end
 -- tenta com variaveis em locais; se estourar um limite do Lua, todas em tabelas
-local function build(name, parser, module, emit)
+local function build(name, parser, module, emit, js)
   local err
   for _, limit in ipairs{40, 0} do
     local sites = {}
     local src = emit(R.generator{limit = limit, parser = parser, sites = sites, name = name, module = module})
     local f
-    f, err = load_(src, name)
+    f, err = load_(src, name, js)
     if f then return f(H, sites) end
   end
   R.syntax("codigo grande demais para o Lua: " .. tostring(err))
@@ -264,7 +264,8 @@ local function compile(src, name, module)
   local parser = R.parser(R.lex(src, tick), tick)
   local ast = parser.program(module)
   R.strictName[name] = ast.strict or false
-  return build(name, parser, module, function(g) return g.program(ast) end)
+  parser.js = src
+  return build(name, parser, module, function(g) return g.program(ast) end, src)
 end
 R.compile = compile
 function H.LZ(site, name, len, ...)
@@ -273,7 +274,7 @@ function H.LZ(site, name, len, ...)
   f = R.FN(function(this, ...)
     local fac = site.factory
     if not fac then
-      fac = build(site.name, site.parser, nil, function(g) return g.lazy(site) end)
+      fac = build(site.name, site.parser, nil, function(g) return g.lazy(site) end, site.parser.js)
       site.factory = fac
     end
     local impl = fac(unpack(boxes))
@@ -363,7 +364,7 @@ local function errtext(e)
     return "Uncaught " .. (type(v) == "string" and v or R.inspect(v))
   end)
   if not ok then text = tostring(e) end
-  if c then text = text .. " (" .. tostring(R.chunkNames[c]) .. ":" .. tostring(R.jsline(c, tonumber(n))) .. ")" end
+  if c then text = text .. " (" .. R.at(c, tonumber(n), text) .. ")" end
   return text
 end
 function R.run(source, name, module)

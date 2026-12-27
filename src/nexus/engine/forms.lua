@@ -138,7 +138,7 @@ local function cells(c, pal)
   local edge = w >= 3 and not BOX[k] and k ~= "range" and (ours and ink(ACCENT) or (s.b4 > 0 or s.b1 > 0) and near(pal, rgb(s.bc4 or s.bc1)))
   local inner, left = edge and w - 2 or w, edge and 1 or 0
   -- recuo do site (padding-left), se sobrar espaco para o texto
-  local gap = isText(n) and type(s.p4) == "number" and max(0, floor(s.p4 / 8) - left) or 0
+  local gap = isText(n) and type(s.p4) == "number" and max(0, floor(s.p4 * c.zoom / 8) - left) or 0
   if inner - gap < 10 then gap = 0 end
   inner, left = inner - gap, left + gap
   local mid = floor((h - 1) / 2)
@@ -311,8 +311,9 @@ local function reveal(n)
     if v.page then
       local y, h = locate(v.page.fr, n, 0)
       if y then
-        local a = floor(y / 12 + 0.5) + 1
-        local z = max(a, floor((y + h) / 12 + 0.5))
+        local ch = 12 / v.page.zoom
+        local a = floor(y / ch + 0.5) + 1
+        local z = max(a, floor((y + h) / ch + 0.5))
         if a <= v.scroll then v.scroll = max(0, a - 2)
         elseif z > v.scroll + v.h - 2 then v.scroll = z - v.h + 2 end
       end

@@ -11,15 +11,21 @@ local CLOSED_BY = {
 local SCOPE = {li = set("ul ol menu"), dt = set("dl"), dd = set("dl"), tr = set("table"), td = set("table"), th = set("table"),
   thead = set("table"), tbody = set("table"), p = set("div section article td th li button main body"), option = set("select")}
 
+-- como no navegador, aspa so abre valor logo depois de "="
 local function tagEnd(s, i)
   while true do
-    local a = s:find("[\"'>]", i)
+    local a = s:find("[=>]", i)
     if not a then return nil end
-    local c = s:sub(a, a)
-    if c == ">" then return a end
-    local b = s:find(c, a + 1, true)
-    if not b then return s:find(">", a, true) end
-    i = b + 1
+    if s:sub(a, a) == ">" then return a end
+    local _, q, c = s:find("^%s*([\"']?)", a + 1)
+    if c == "" then
+      local _, z = s:find("^[^%s>]*", q + 1)
+      i = z + 1
+    else
+      local b = s:find(c, q + 1, true)
+      if not b then return s:find(">", a, true) end
+      i = b + 1
+    end
   end
 end
 local function attributes(s, ent, js)

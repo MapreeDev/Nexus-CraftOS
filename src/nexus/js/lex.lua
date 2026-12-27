@@ -39,15 +39,18 @@ end
 local VALUE_KW = {["this"] = true, ["super"] = true, ["true"] = true, ["false"] = true, ["null"] = true}
 local REGEX_KW = {["return"] = true, ["typeof"] = true, ["instanceof"] = true, ["in"] = true, ["of"] = true, ["new"] = true, ["delete"] = true, ["void"] = true,
   ["throw"] = true, ["case"] = true, ["do"] = true, ["else"] = true, ["yield"] = true, ["await"] = true}
+local SOLO = {}
+for p in ("(){}[];,:"):gmatch(".") do SOLO[p:byte()] = p end
 function R.lex(src, tick)
-  local T, V, L, N, M = {}, {}, {}, {}, {}
+  local T, V, L, N, M, C = {}, {}, {}, {}, {}, {}
+  local at, bol = 1, 1 -- inicio do token e da linha
   local n, i, line, nl = 0, 1, 1, false
   local stack, depth = {}, 0 -- aberturas
   local rxok = true -- uma barra aqui comeca regex?
   local function fail(msg) R.syntax(msg, line) end
   local function add(t, v)
     n = n + 1
-    T[n], V[n], L[n], N[n] = t, v, line, nl
+    T[n], V[n], L[n], N[n], C[n] = t, v, line, nl, at - bol + 1
     nl = false
   end
   local function template(start, kind)
@@ -72,7 +75,7 @@ function R.lex(src, tick)
         raw[#raw + 1] = R.latin1(sub(src, a, e - 1))
         j = e
       else
-        if c == "\n" then line = line + 1 end
+        if c == "\n" then line, bol = line + 1, a + 1 end
         if c ~= "\r" then out[#out + 1] = c raw[#raw + 1] = c end
         j = a + 1
       end
@@ -84,12 +87,13 @@ function R.lex(src, tick)
     if count > 2000 then count = 0 tick() end
     local c = byte(src, i)
     if not c then break end
+    at = i
     if c == 32 or c == 9 or c == 13 then i = i + 1
-    elseif c == 10 then line, nl, i = line + 1, true, i + 1
+    elseif c == 10 then line, nl, i = line + 1, true, i + 1 bol = i
     elseif c == 47 and byte(src, i + 1) == 47 then i = find(src, "\n", i, true) or #src + 1
     elseif c == 47 and byte(src, i + 1) == 42 then
       local e = find(src, "*/", i + 2, true) or fail("Invalid or unexpected token")
-      for _ in sub(src, i, e):gmatch("\n") do line = line + 1 nl = true end
+      for q in sub(src, i, e):gmatch("()\n") do line, bol, nl = line + 1, i + q, true end
       i = e + 2
     elseif (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 95 or c == 36 or c >= 128 or c == 92 or (c == 35 and find(src, "^[%a_$]", i + 1)) then
       local a, e, w = find(src, "^([%w_$\128-\255]+)", i + (c == 35 and 1 or 0))
@@ -172,11 +176,14 @@ function R.lex(src, tick)
       depth = depth - 1
       template(i + 1, "tplm")
     else
-      local p
-      for len = 4, 1, -1 do
-        p = sub(src, i, i + len - 1)
-        if PUNCT[p] and not (p == "?." and find(src, "^%d", i + 2)) then break end
-        p = nil
+      -- a maioria da pontuacao minificada nunca e prefixo de outra
+      local p = SOLO[c]
+      if not p then
+        for len = 4, 1, -1 do
+          p = sub(src, i, i + len - 1)
+          if PUNCT[p] and not (p == "?." and find(src, "^%d", i + 2)) then break end
+          p = nil
+        end
       end
       if not p then fail("Invalid or unexpected token") end
       i = i + #p
@@ -209,6 +216,6 @@ function R.lex(src, tick)
   nl = true
   add("eof", "<eof>")
   N[n - 1] = true
-  return {T = T, V = V, L = L, N = N, M = M, n = n}
+  return {T = T, V = V, L = L, N = N, M = M, C = C, n = n}
 end
 end

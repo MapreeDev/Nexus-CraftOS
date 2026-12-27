@@ -585,6 +585,8 @@ local DOC_GET = {
   defaultView = function() return R.global end,
   location = function() return R.G(R.global, "location") end,
   activeElement = function() return opt(o.active and o.active()) end,
+  -- o Turbopack acha o proprio pedaco por aqui
+  currentScript = function() if D.current then return opt(D.current) end return R.NULL end,
   nodeType = function() return 9 end,
 }
 D.cookies = o.cookies or {}

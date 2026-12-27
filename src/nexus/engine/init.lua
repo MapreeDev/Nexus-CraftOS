@@ -12,6 +12,21 @@ local L = use("layout")(V, C)
 local P = use("paint")(V)
 local UA = use("ua")
 local M = {V = V, C = C}
+-- janela e tamanho da letra em px de CSS; o zoom divide os dois (164 letras a 150% = 875 px)
+function M.viewport(cols, rows, zoom)
+  V.zoom, V.cw, V.ch = zoom, 8 / zoom, 12 / zoom
+  V.vw, V.vh = math.floor(cols * V.cw + 0.5), math.floor(rows * V.ch + 0.5)
+  L.scale()
+  P.scale()
+end
+M.viewport(51, 19, 1)
+-- o tick cede a vez, e outra tela pode mudar o zoom no meio da montagem
+local ticker -- montagem calada (sem tick) herda o ultimo, como o layout ja fazia
+local function held(tick, cols, rows, zoom)
+  ticker = tick or ticker
+  local t = ticker
+  return t and function(k) t(k) if V.zoom ~= zoom then M.viewport(cols, rows, zoom) end end
+end
 local snapshot
 
 function M.parse(o)
@@ -51,11 +66,13 @@ function M.rescan(p)
 end
 function M.render(p, o)
   local st = o.status or function() end
-  V.vw, V.vh = o.cols * 8, o.rows * 12
+  local zoom = o.zoom or 1
+  M.viewport(o.cols, o.rows, zoom)
+  local tick = held(o.tick, o.cols, o.rows, zoom)
   V.reset()
   st("lendo CSS")
   p.hot = p.hot or {}
-  local bk = C.book({classes = p.classes, ids = p.ids, tags = p.tags}, o.tick, p.hot)
+  local bk = C.book({classes = p.classes, ids = p.ids, tags = p.tags}, tick, p.hot)
   C.add(bk, UA, true)
   for _, s in ipairs(p.sheets) do if C.media(s.media) then C.add(bk, s.css) end end
   st("montando caixas")
@@ -75,11 +92,11 @@ function M.render(p, o)
       if p.target then M.state(p, {}, {target = p.target}) end
     end
   end
-  local boxes = L.build(p.root, bk, o.tick)
-  local fr = L.run(boxes, o.cols * 8, o.tick)
-  local pg = {fr = fr, w = o.cols, h = P.measure(fr), title = p.title, rules = bk.count, seen = bk.seen}
+  local boxes = L.build(p.root, bk, tick)
+  local fr = L.run(boxes, o.cols * V.cw, tick)
+  local pg = {fr = fr, w = o.cols, zoom = zoom, rows = o.rows, h = P.measure(fr), title = p.title, rules = bk.count, seen = bk.seen}
   if bk.dyn then
-    pg.bk, pg.boxes, pg.p, pg.rows = bk, boxes, p, o.rows
+    pg.bk, pg.boxes, pg.p = bk, boxes, p
   end
   return pg
 end
@@ -145,7 +162,7 @@ end
 local function styles(pg, roots)
   local bk, top, out = pg.bk, pg.p.root, {}
   bk.stack, bk.on, bk.anc = {}, {}, {{}, {}, {}}
-  V.vw, V.vh = pg.w * 8, pg.rows * 12
+  M.viewport(pg.w, pg.rows, pg.zoom)
   local function above(n)
     if n == top or not n.parent then return bk.base, {} end
     number(n.parent)
@@ -256,10 +273,11 @@ function M.state(p, pgs, want, tick)
       end
     end
     if size then
-      V.vw, V.vh = pg.w * 8, pg.rows * 12
+      M.viewport(pg.w, pg.rows, pg.zoom)
       V.reset()
-      pg.boxes = L.build(p.root, pg.bk, tick)
-      pg.fr = L.run(pg.boxes, pg.w * 8, tick)
+      local t = held(tick, pg.w, pg.rows, pg.zoom)
+      pg.boxes = L.build(p.root, pg.bk, t)
+      pg.fr = L.run(pg.boxes, pg.w * V.cw, t)
       pg.h = P.measure(pg.fr)
     elseif tint then repaint(pg.boxes, tints) end
     if size or tint then
@@ -271,7 +289,10 @@ function M.state(p, pgs, want, tick)
   return dirty, revealed, styled
 end
 -- desenha as linhas a..b da pagina
-function M.strip(pg, a, b, getimg, va, vb) return P.quantize(P.paint(pg.fr, pg.w, a, b, getimg), va, vb) end
+function M.strip(pg, a, b, getimg, va, vb)
+  M.viewport(pg.w, pg.rows, pg.zoom)
+  return P.quantize(P.paint(pg.fr, pg.w, a, b, getimg), va, vb)
+end
 M.I = use("image")
 M.W = use("webp", dir)
 M.resample = P.resample

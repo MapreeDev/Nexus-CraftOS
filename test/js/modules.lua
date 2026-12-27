@@ -31,7 +31,7 @@ end
 local start = os.clock()
 function IDLE()
   if os.clock() - start < 1 then return {"nada"} end
-  for _, w in ipairs{"estatico um base um.js", "dinamico dois", "fim"} do assert(screen():find(w, 1, true), "falhou: " .. w .. "\n" .. screen()) end
+  for _, w in ipairs{"estatico um base um.js", "dinamico dois", "fim", "JavaScript grande demais"} do assert(screen():find(w, 1, true), "falhou: " .. w .. "\n" .. screen()) end
   assert(asked["base.js"] == 1, "falhou: cache")
   print("MODULES OK")
 end
