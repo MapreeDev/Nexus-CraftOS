@@ -82,8 +82,8 @@ server.env.nexus_players = {redeem = function(t)
 end}
 server.spawn(function() assert(server.env.loadfile("src/zap.lua"))() end)
 W.run(1000)
-S.has(server.text(), "Zap em http://localhost:80", "o servidor sobe no nosso Node")
-S.has(server.text(), "Zap tambem em http://zap.local", "e registra o nome")
+S.has(server.text(), "Zap at http://localhost:80", "o servidor sobe no nosso Node")
+S.has(server.text(), "Zap also at http://zap.local", "e registra o nome")
 -- a pagina inicial acha o servidor na rede do jogo
 a.browser("")
 see(a, "Zap", 30000)
@@ -194,7 +194,7 @@ for _, C in ipairs{a, b, c} do S.eq(C.text():find("error", 1, true), nil, "sem e
 -- um segundo Zap na rede: o nome ja e de outro, avisa e segue por pcN
 local other = computer(5)
 other.spawn(function() assert(other.env.loadfile("src/zap.lua"))() end)
-wait(function() return other.text():find("sem o nome zap.local", 1, true) end, "o segundo Zap avisa")
+wait(function() return other.text():find("no zap.local name", 1, true) end, "o segundo Zap avisa")
 S.has(other.text(), "use http://pc5", "e diz o endereco que vale")
 S.eq(other.alive(), true, "e continua no ar")
 S.done("ZAP")

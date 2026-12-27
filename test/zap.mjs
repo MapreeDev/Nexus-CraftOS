@@ -275,7 +275,7 @@ const tests = {
     assert.equal(a.last('calling').name, 'Bia');
     assert.deepEqual([b.last('ring').name, b2.last('ring').name], ['Ana', 'Ana']);
     await c.say({ t: 'call', to: BIA.uuid });
-    assert.equal(c.last('end').why, 'ocupado');
+    assert.equal(c.last('end').why, 'busy');
     await a.say({ t: 'draft', text: 'cedo' });
     assert.equal(b.last('draft'), undefined, 'antes de atender nada passa');
     await b.say({ t: 'answer', ok: true });
@@ -289,17 +289,17 @@ const tests = {
     await a.say({ t: 'draft', text: 'oi', line: true });
     assert.deepEqual([b.last('draft').line, a.last('draft').mine], [true, true]);
     b.close();
-    assert.equal(a.last('end').why, 'caiu');
+    assert.equal(a.last('end').why, 'dropped');
     await a.say({ t: 'call', to: BIA.uuid });
     await b2.say({ t: 'answer', ok: false });
-    assert.equal(a.last('end').why, 'recusou');
+    assert.equal(a.last('end').why, 'declined');
     await a.say({ t: 'call', to: BIA.uuid });
     w.fire(30000);
-    assert.equal(a.last('end').why, 'sem resposta');
-    assert.equal(b2.last('end').why, 'sem resposta');
+    assert.equal(a.last('end').why, 'no_answer');
+    assert.equal(b2.last('end').why, 'no_answer');
     b2.close();
     await a.say({ t: 'call', to: BIA.uuid });
-    assert.equal(a.last('end').why, 'fora do Zap');
+    assert.equal(a.last('end').why, 'not_on_zap');
   },
   async 'conexoes sem vinculo nao ocupam todas as vagas'() {
     const w = world(); await tick();

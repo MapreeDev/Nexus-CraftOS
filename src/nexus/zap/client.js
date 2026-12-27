@@ -5,10 +5,45 @@
   var approved = false, upgraded = false;
   var outbox = [], flying = false, serial = 0, run = Math.random().toString(36).slice(2, 8);
   var view = 'auth', open = null, picks = {}, typingAt = -1e9, typingTimer, call = null, ringTimer;
-  var ERRORS = { badcode: 'código errado ou vencido: reabra a tela do servidor', full: 'servidor lotado',
-    disk: 'o servidor não conseguiu gravar', ticket: 'não deu para confirmar quem você é: use o código', to: 'destinatário inválido', bad: 'mensagem recusada' };
+  var lang = /^pt/i.test(navigator.language || '') ? 'pt' : 'en';
+  var TEXT = {
+    en: {
+      connecting: 'connecting...', auth_instructions: 'Open the screen of the Zap server computer and type the code shown there. If the browser asks, just approve.',
+      enter: 'Enter', new_group: 'New group', back: 'Back', pick_chat: 'Pick a conversation', call: 'Call', message: 'Message', send: 'Send',
+      group_name: 'Group name', create: 'Create', answer: 'Answer', decline: 'Decline', type_here: 'Type', hang_up: 'Hang up',
+      err_badcode: 'wrong or expired code: reopen the server screen', err_full: 'server is full', err_disk: 'the server could not save',
+      err_ticket: 'could not confirm who you are: use the code', err_to: 'invalid recipient', err_bad: 'message refused',
+      err_rate: 'too fast: wait a moment', group: 'group', online: 'online', offline: 'offline', sending: 'sending', read: 'read',
+      delivered: 'delivered', sent: 'sent', is_calling: '{who} is calling', calling: 'calling {who}...', live_with: 'Live with {who}',
+      call_ended: 'call ended: {why}', typing: '{name} typing...', conn_dropped: 'connection dropped',
+      reconnecting: 'no connection, reconnecting...', declined: 'declined', no_websocket: 'this browser has no WebSocket: update Nexus',
+      not_on_zap: 'not on Zap', busy: 'busy', no_answer: 'no answer', answered_elsewhere: 'answered on another screen',
+      hung_up: 'hung up', dropped: 'dropped',
+    },
+    pt: {
+      connecting: 'conectando...', auth_instructions: 'Abra a tela do computador do servidor do Zap e digite o código que aparece. Se o navegador perguntar, basta aprovar.',
+      enter: 'Entrar', new_group: 'Novo grupo', back: 'Voltar', pick_chat: 'Escolha uma conversa', call: 'Chamar', message: 'Mensagem', send: 'Enviar',
+      group_name: 'Nome do grupo', create: 'Criar', answer: 'Atender', decline: 'Recusar', type_here: 'Escreva', hang_up: 'Desligar',
+      err_badcode: 'código errado ou vencido: reabra a tela do servidor', err_full: 'servidor lotado', err_disk: 'o servidor não conseguiu gravar',
+      err_ticket: 'não deu para confirmar quem você é: use o código', err_to: 'destinatário inválido', err_bad: 'mensagem recusada',
+      err_rate: 'muito rápido: espere um pouco', group: 'grupo', online: 'online', offline: 'fora', sending: 'enviando', read: 'lido',
+      delivered: 'entregue', sent: 'enviado', is_calling: '{who} está chamando', calling: 'chamando {who}...', live_with: 'Ao vivo com {who}',
+      call_ended: 'chamada encerrada: {why}', typing: '{name} digitando...', conn_dropped: 'conexão caiu',
+      reconnecting: 'sem conexão, reconectando...', declined: 'recusada', no_websocket: 'este navegador não tem WebSocket: atualize o Nexus',
+      not_on_zap: 'fora do Zap', busy: 'ocupado', no_answer: 'sem resposta', answered_elsewhere: 'atendida em outra tela',
+      hung_up: 'desligou', dropped: 'caiu',
+    },
+  };
+  function T(key, args) {
+    return TEXT[lang][key].replace(/\{(\w+)\}/g, function (_, k) { return args[k]; });
+  }
+  // the static parts of the page, in the language in use
+  function translate() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (e) { e.textContent = T(e.getAttribute('data-t')); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tp]'), function (e) { e.placeholder = T(e.getAttribute('data-tp')); });
+  }
 
-  // todo texto de fora entra por textContent: nada vira HTML
+  // all outside text goes in through textContent: nothing becomes HTML
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -26,7 +61,7 @@
     return p ? p.name : '?';
   }
 
-  // ===== lista =====
+  // ===== list =====
   function lastOf(id) {
     for (var i = msgs.length - 1; i >= 0; i--) if (msgs[i].conv === id) return msgs[i];
   }
@@ -43,27 +78,27 @@
   function drawList() {
     if (!me) return;
     var rows = Object.keys(convs).filter(function (id) { return convs[id].group; })
-      .map(function (id) { return item(id, convs[id].name, 'grupo'); })
-      .concat(people.map(function (p) { return item(p.id, p.name, p.on ? 'online' : 'fora'); }));
+      .map(function (id) { return item(id, convs[id].name, T('group')); })
+      .concat(people.map(function (p) { return item(p.id, p.name, T(p.on ? 'online' : 'offline')); }));
     rows.sort(function (a, b) { return b.at - a.at; });
     fill($('convs'), rows.map(function (r) { return r.el; }));
     $('me').textContent = me.name;
   }
 
-  // ===== conversa =====
+  // ===== conversation =====
   function mark(m) {
-    if (!m.seq) return 'enviando';
+    if (!m.seq) return 'sending';
     var c = convs[m.conv];
-    return m.seq <= c.read ? 'lido' : m.seq <= c.got ? 'entregue' : 'enviado';
+    return m.seq <= c.read ? 'read' : m.seq <= c.got ? 'delivered' : 'sent';
   }
   function row(m) {
     var own = m.from === me.id, d = el('div', own ? 'msg own' : 'msg');
     if (!own) d.appendChild(el('b', '', nameOf(m.from) + ': '));
     d.appendChild(el('span', '', m.text));
-    if (own) d.appendChild(el('i', '', ' ' + mark(m)));
+    if (own) d.appendChild(el('i', '', ' ' + T(mark(m))));
     return d;
   }
-  // so o fim do historico que cabe na tela: redesenhar no jogo e lento e o campo tem de ficar visivel
+  // only the end of the history that fits on screen: redrawing in the game is slow, and the input must stay visible
   function tail(list) {
     var wide = window.innerWidth >= 700, cols = Math.floor((window.innerWidth - (wide ? 240 : 0)) / 8) - 2;
     var room = Math.floor(window.innerHeight / 12) - 6, from = list.length;
@@ -79,7 +114,7 @@
     var c = open && convs[open];
     $('write').style.display = c ? 'block' : 'none';
     $('ring').style.display = c && !c.group ? 'inline' : 'none';
-    $('title').textContent = c ? c.name : 'Escolha uma conversa';
+    $('title').textContent = c ? c.name : T('pick_chat');
     if (!c) return fill($('msgs'), []);
     var list = msgs.filter(function (m) { return m.conv === open; }).concat(outbox.filter(function (o) { return o.to === open; })
       .map(function (o) { return { conv: o.to, from: me.id, text: o.text }; }));
@@ -98,7 +133,7 @@
     show('chat');
     draw();
   }
-  // uma mensagem no ar por vez: mantem a ordem, e o mesmo cid volta ate o servidor confirmar
+  // one message in flight at a time: keeps the order, and the same cid comes back until the server confirms
   function pump() {
     if (!ready || flying || !outbox.length) return;
     flying = true;
@@ -113,7 +148,7 @@
     if (m.cid && outbox.length && outbox[0].cid === m.cid) { outbox.shift(); flying = false; }
   }
 
-  // ===== chamada =====
+  // ===== call =====
   var audio;
   function beep(frequency, wait) {
     var o = audio.createOscillator(), at = audio.currentTime + wait;
@@ -123,7 +158,7 @@
     o.stop(at + 0.2);
   }
   function ring() {
-    // o navegador so deixa sair som depois de um toque na pagina; a tela pisca de qualquer jeito
+    // the browser only lets sound out after a tap on the page; the screen flashes anyway
     if (window.AudioContext) {
       audio = audio || new AudioContext();
       beep(740, 0);
@@ -135,7 +170,7 @@
     clearInterval(ringTimer);
     call = { name: who, state: state };
     $('who').className = 'bar';
-    $('who').textContent = state === 'ring' ? who + ' está chamando' : state === 'calling' ? 'chamando ' + who + '...' : 'Ao vivo com ' + who;
+    $('who').textContent = state === 'ring' ? T('is_calling', { who: who }) : state === 'calling' ? T('calling', { who: who }) : T('live_with', { who: who });
     $('ringing').style.display = state === 'ring' ? 'block' : 'none';
     $('live').style.display = state === 'talk' ? 'block' : 'none';
     $('hang').style.display = state === 'ring' ? 'none' : 'inline';
@@ -147,7 +182,7 @@
   function endCall(why) {
     clearInterval(ringTimer);
     if (call) { call = null; show(open ? 'chat' : 'list'); draw(); }
-    status('chamada encerrada: ' + why);
+    status(T('call_ended', { why: T(why) }));
     setTimeout(function () { if (ready) status(); }, 3000);
   }
   function addLine(who, text) {
@@ -157,9 +192,9 @@
   }
 
   var on = {
-    // vinculo novo (talvez de outra pessoa): nada do anterior sobrevive
+    // new link (maybe from another person): nothing from before survives
     auth: function (m) {
-      // com o bilhete do jogo o navegador pergunta e entra; sem ele, fica o código
+      // with the game ticket, the browser asks and signs in; without it, the code stays
       var socket = ws;
       if (window.nexus && m.challenge) window.nexus.ticket(m.challenge).then(function (ticket) {
         if (ws === socket && !me) { approved = true; send({ t: 'ticket', ticket: ticket, after: 0 }); }
@@ -179,7 +214,7 @@
       status();
       if (view === 'auth') show(open ? 'chat' : 'list');
       draw();
-      // aprovado, o navegador passa a conferir as conexoes: a proxima entra sem segredo
+      // approved, the browser now checks connections: the next one signs in without a secret
       if (approved && !m.verified && !upgraded) { upgraded = true; ws.close(); return; }
       pump();
     },
@@ -200,7 +235,7 @@
     people: function (m) { people = m.people; drawList(); },
     typing: function (m) {
       if (m.conv !== open) return;
-      $('typing').textContent = nameOf(m.from) + ' digitando...';
+      $('typing').textContent = T('typing', { name: nameOf(m.from) });
       clearTimeout(typingTimer);
       typingTimer = setTimeout(function () { $('typing').textContent = ''; }, 2500);
     },
@@ -215,10 +250,10 @@
     },
     end: function (m) { endCall(m.why); },
     error: function (m) {
-      // recusa passageira: a mensagem continua na fila e volta com o mesmo cid
+      // a passing refusal: the message stays in the queue and comes back with the same cid
       if (m.cid && (m.code === 'rate' || m.code === 'disk')) setTimeout(function () { flying = false; pump(); }, 2000);
       else if (m.cid && outbox.length && outbox[0].cid === m.cid) { outbox.shift(); flying = false; draw(); pump(); }
-      status(ERRORS[m.code] || m.code);
+      status(TEXT[lang]['err_' + m.code] ? T('err_' + m.code) : m.code);
     },
   };
 
@@ -231,8 +266,8 @@
     };
     ws.onclose = function () {
       ready = false;
-      if (call) endCall('conexão caiu');
-      status('sem conexão, reconectando...');
+      if (call) endCall('conn_dropped');
+      status(T('reconnecting'));
       setTimeout(connect, delay);
       delay = Math.min(delay * 2, 8000);
     };
@@ -256,7 +291,7 @@
   $('back').onclick = function () { open = null; show('list'); draw(); };
   $('ring').onclick = function () { send({ t: 'call', to: open }); };
   $('accept').onclick = function () { clearInterval(ringTimer); send({ t: 'answer', ok: true }); };
-  $('refuse').onclick = function () { send({ t: 'answer', ok: false }); endCall('recusada'); };
+  $('refuse').onclick = function () { send({ t: 'answer', ok: false }); endCall('declined'); };
   $('hang').onclick = function () { send({ t: 'hang' }); };
   function drawPicks() {
     fill($('picks'), people.map(function (p) {
@@ -271,6 +306,7 @@
     var members = Object.keys(picks).filter(function (id) { return picks[id]; });
     if ($('gname').value.trim() && members.length) send({ t: 'group', name: $('gname').value, members: members });
   });
+  translate();
   drawChat();
-  if (window.WebSocket) connect(); else status('este navegador não tem WebSocket: atualize o Nexus');
+  if (window.WebSocket) connect(); else status(T('no_websocket'));
 })();

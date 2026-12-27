@@ -1,31 +1,109 @@
--- NexusNet: servidor central para trocar dados entre computadores (CC: Tweaked).
--- Um computador e o LAB; os outros o encontram sozinhos pelo modem.
--- Em programas: local net = require("/nexusnet").connect()
+-- NexusNet: central server that exchanges data between computers (CC: Tweaked).
+-- One computer is the LAB; the others find it on their own over the modem.
+-- From programs: local net = require("/nexusnet").connect()
 
--- Aumente a cada publicacao: os computadores so trocam por um numero maior.
--- As operacoes "list" e "program" nao podem mudar, senao versoes antigas
--- (a 2 pega o codigo pelo modem) deixam de conseguir se atualizar.
-local VERSION = 4
+-- Raise it on every release: computers only exchange with a higher number.
+-- The "list" and "program" operations must not change, or old versions
+-- (version 2 fetches the code over the modem) can no longer update.
+local VERSION = 5
 local URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/nexusnet/nexusnet.lua"
-local UPDATE_EVERY = 300            -- segundos entre buscas de versao nova
-local HOME = "/server/nexusnet.lua" -- onde o instalador coloca o programa
+local UPDATE_EVERY = 300            -- seconds between checks for a new version
+local HOME = "/server/nexusnet.lua" -- where the installer puts the program
 
 local PROTO = "nexusnet"
 local CFG = "/nexusnet.cfg"
 local DB = "/nexusnet.db"
-local SHARED = "/shared"            -- pasta compartilhada
-local SHARE_ID = "/nexusnet.share"  -- servidor: identidade da pasta
-local BASE = "/nexusnet.sync"       -- cliente: estado da ultima sincronizacao
+local SHARED = "/shared"
+local SHARE_ID = "/nexusnet.share"  -- server: identity of the shared folder
+local BASE = "/nexusnet.sync"       -- client: state of the last sync
 local LOG = "/nexusnet.log"
-local STATUS = "/nexusnet.status"   -- lido pela pagina do NexusNet no navegador
-local LAB = "lab"                   -- rede usada quando ninguem escolhe outra
-local SYNC_EVERY = 2                -- segundos entre sincronizacoes
-local TIMEOUT = 3       -- segundos esperando resposta
-local HEARTBEAT = 30    -- intervalo do aviso de "estou online"
-local ONLINE = 90       -- depois disso sem sinal, conta como offline
+local STATUS = "/nexusnet.status"   -- read by the NexusNet page in the browser
+local LAB = "lab"                   -- network used when nobody picks another
+local SYNC_EVERY = 2                -- seconds between syncs
+local TIMEOUT = 3       -- seconds to wait for a reply
+local HEARTBEAT = 30    -- interval of the "I am online" notice
+local ONLINE = 90       -- after this long without a signal, counts as offline
+
+-- Texts shown on screen: Portuguese, unless the setting nexus.lang is "en"
+local TEXTS = {
+    corrupt_file = { en = "Corrupt file: {path}", pt = "Arquivo corrompido: {path}" },
+    invalid_path = { en = "invalid path", pt = "caminho inv\225lido" },
+    write_failed = { en = "could not write", pt = "n\227o consegui gravar" },
+    disk_full = { en = "out of disk space", pt = "sem espa\231o em disco" },
+    folder_exists = { en = "a folder with this name already exists", pt = "j\225 existe uma pasta com esse nome" },
+    incomplete_file = { en = "incomplete file", pt = "arquivo incompleto" },
+    no_modem = { en = "No modem found. Attach a modem to this computer.", pt = "Nenhum modem encontrado. Encoste um modem no computador." },
+    same_credentials_hint = { en = "Use the SAME network and password on every computer.", pt = "Use a MESMA rede e senha em todos os computadores." },
+    ask_network = { en = "Network name", pt = "Nome da rede" },
+    ask_computer_name = { en = "Name of this computer", pt = "Nome deste computador" },
+    ask_password = { en = "Password (empty = no password)", pt = "Senha (vazio = sem senha)" },
+    saved_to = { en = "Saved to {path}", pt = "Salvo em {path}" },
+    lab_not_found = { en = "LAB not found (network '{network}')", pt = "LAB n\227o encontrado (rede '{network}')" },
+    lab_no_reply = { en = "LAB did not reply", pt = "LAB n\227o respondeu" },
+    gone_from_server = { en = "gone from the server", pt = "sumiu do servidor" },
+    conflict_copy = { en = "conflict: your version was kept in {path}", pt = "conflito: sua vers\227o ficou em {path}" },
+    received = { en = "received {path}", pt = "recebido {path}" },
+    deleted_here = { en = "deleted here {path}", pt = "apagado aqui {path}" },
+    sent = { en = "sent {path}", pt = "enviado {path}" },
+    deleted_on_server = { en = "deleted on the server {path}", pt = "apagado no servidor {path}" },
+    sync_error = { en = "ERROR {path}: {err}", pt = "ERRO {path}: {err}" },
+    searching_lab = { en = "Searching for the LAB...", pt = "Procurando o LAB..." },
+    connected_lab = { en = "Connected to the LAB (ID {id})", pt = "Conectado ao LAB (ID {id})" },
+    status_error = { en = "Error: {err}", pt = "Erro: {err}" },
+    no_lab = { en = "No LAB: {err}", pt = "Sem LAB: {err}" },
+    lab_ready_empty = { en = "LAB on, no PC connected yet", pt = "LAB ligado, nenhum PC conectado ainda" },
+    lab_ready = { en = "LAB on. PCs: {names}", pt = "LAB ligado. PCs: {names}" },
+    not_saved = { en = "not saved: {err}", pt = "n\227o gravou: {err}" },
+    invalid_key = { en = "invalid key", pt = "chave inv\225lida" },
+    changed_retrying = { en = "changed on the server, trying again", pt = "mudou no servidor, tentando de novo" },
+    file_missing = { en = "file does not exist", pt = "arquivo n\227o existe" },
+    invalid_content = { en = "invalid content", pt = "conte\250do inv\225lido" },
+    empty_value = { en = "empty value", pt = "valor vazio" },
+    empty_message = { en = "empty message", pt = "mensagem vazia" },
+    nobody_listening = { en = "nobody is listening (nexusnet listen) as '{name}'", pt = "ningu\233m ouvindo (nexusnet listen) com o nome '{name}'" },
+    server_up = { en = "NexusNet: version {version}, network '{network}' up (ID {id})", pt = "NexusNet: vers\227o {version}, rede '{network}' no ar (ID {id})" },
+    no_password_warning = { en = "Warning: no password, anyone can use it.", pt = "Aviso: sem senha, qualquer um pode usar." },
+    shared_folder = { en = "Shared folder: {path}", pt = "Pasta compartilhada: {path}" },
+    ctrl_t_stop = { en = "Ctrl+T to stop.", pt = "Ctrl+T para parar." },
+    wrong_password = { en = "wrong password", pt = "senha errada" },
+    invalid_request = { en = "invalid request", pt = "pedido inv\225lido" },
+    startup_kept = { en = "Your startup was kept in {path}", pt = "Seu startup foi mantido em {path}" },
+    install_usage = { en = "Use: nexusnet install lab  or  nexusnet install pc", pt = "Use: nexusnet install lab  ou  nexusnet install pc" },
+    lab_exists = { en = "Computer ID {id} is already the LAB. Change it to a normal PC first.", pt = "O computador ID {id} j\225 \233 o LAB. Mude ele para PC comum antes." },
+    disk_startup_warning = { en = "WARNING: the disk {path} has a startup.lua and runs instead of NexusNet. Remove it from the drive.", pt = "AVISO: o disquete {path} tem startup.lua e roda no lugar do NexusNet. Tire-o do drive." },
+    installed_as = { en = "Installed as {role}. Folder: {path}", pt = "Instalado como {role}. Pasta: {path}" },
+    install_first = { en = "Install this computer first.", pt = "Instale este computador primeiro." },
+    insert_floppy = { en = "Put a disk in an adjacent drive.", pt = "Coloque um disquete num drive encostado." },
+    floppy_has_startup = { en = "The disk {path} already has your own startup.lua. Use another one.", pt = "O disquete {path} j\225 tem um startup.lua seu. Use outro." },
+    floppy_ready = { en = "Done: put {path} in the drive of each PC and restart the PC.", pt = "Pronto: coloque {path} no drive de cada PC e reinicie o PC." },
+    floppy_has_password = { en = "The network password is stored on it.", pt = "A senha da rede est\225 gravada nele." },
+    run_install = { en = "Run: nexusnet install", pt = "Rode: nexusnet install" },
+    help_version = { en = "NexusNet version {version}", pt = "NexusNet vers\227o {version}" },
+    help_install = { en = "installs and starts by itself", pt = "instala e liga sozinho" },
+    help_disk = { en = "writes an installer disk", pt = "grava disquete instalador" },
+    help_server = { en = "starts the LAB on screen", pt = "liga o LAB na tela" },
+    help_config = { en = "own network and password", pt = "rede pr\243pria e senha" },
+    help_share = { en = "links the /shared folder", pt = "liga a pasta /shared" },
+    help_sync = { en = "syncs once", pt = "sincroniza uma vez" },
+    help_keys = { en = "lists the keys", pt = "lista as chaves" },
+    help_devices = { en = "lists computers", pt = "lista computadores" },
+    help_listen = { en = "shows messages", pt = "mostra mensagens" },
+    restarting = { en = "Restarting...", pt = "Reiniciando..." },
+    folder_synced = { en = "Folder {path} is up to date.", pt = "Pasta {path} em dia." },
+    retrying_warning = { en = "Warning: {err}. I will keep trying.", pt = "Aviso: {err}. Vou continuar tentando." },
+    listening = { en = "Listening as '{name}'. Ctrl+T to stop.", pt = "Ouvindo como '{name}'. Ctrl+T para parar." },
+    not_found_value = { en = "(does not exist)", pt = "(n\227o existe)" },
+    sent_to = { en = "Sent to {target}", pt = "Enviado para {target}" },
+}
+
+-- The language is read when the text is shown, so a change of nexus.lang applies at once
+local function t(key, args)
+    local lang = settings.get("nexus.lang") == "en" and "en" or "pt"
+    return (TEXTS[key][lang]:gsub("{(%w+)}", function(name) return tostring(args[name]) end))
+end
 
 local function readTable(path)
-    -- Desligou no meio da gravacao: a copia nova ficou no .tmp
+    -- Powered off mid-write: the new copy was left in the .tmp file
     if not fs.exists(path) and fs.exists(path .. ".tmp") then
         fs.move(path .. ".tmp", path)
     end
@@ -35,18 +113,18 @@ local function readTable(path)
     f.close()
     local t = textutils.unserialize(text)
     if type(t) ~= "table" then
-        error("Arquivo corrompido: " .. path, 0)
+        error(t("corrupt_file", { path = path }), 0)
     end
     return t
 end
 
--------------------------------------------------------- pasta compartilhada
+-------------------------------------------------------- shared folder
 
--- So aceita caminho relativo normal, que nao saia da pasta
+-- Only accepts a normal relative path that stays inside the folder
 local function sharedPath(path)
     if type(path) ~= "string" or path == "" or path:sub(1, 2) == ".."
         or fs.combine("", path) ~= path then
-        error("caminho invalido", 0)
+        error(t("invalid_path"), 0)
     end
     return SHARED .. "/" .. path
 end
@@ -58,20 +136,20 @@ local function readFile(full)
     return data
 end
 
--- Grava ao lado e troca no fim: disco cheio nao estraga o arquivo antigo
+-- Write beside the file and swap at the end: a full disk does not damage the old file
 local function writeFile(full, data, tmp, mode)
     tmp = tmp or "/nexusnet.part"
     local f, err = fs.open(tmp, mode or "wb")
-    if not f then error(err or "nao consegui gravar", 0) end
+    if not f then error(err or t("write_failed"), 0) end
     local ok, werr = pcall(f.write, data)
     local closed = pcall(f.close)
     if not (ok and closed) or fs.getSize(tmp) < #data then
         fs.delete(tmp)
-        error("sem espaco em disco" .. (werr and " (" .. tostring(werr) .. ")" or ""), 0)
+        error(t("disk_full") .. (werr and " (" .. tostring(werr) .. ")" or ""), 0)
     end
     if fs.isDir(full) then
         fs.delete(tmp)
-        error("ja existe uma pasta com esse nome", 0)
+        error(t("folder_exists"), 0)
     end
     if fs.exists(full) then fs.delete(full) end
     fs.move(tmp, full)
@@ -99,7 +177,7 @@ local function hashFile(full)
     return hash
 end
 
--- caminho relativo -> hash, de todos os arquivos da pasta
+-- relative path -> hash, for every file in the folder
 local function scan()
     local out = {}
     local function walk(rel)
@@ -117,7 +195,7 @@ local function logLine(text)
     if fs.exists(LOG) and fs.getSize(LOG) > 10000 then fs.delete(LOG) end
     local f = fs.open(LOG, "a")
     if f then
-        pcall(f.write, text .. "\n") -- o registro nunca derruba quem registra
+        pcall(f.write, text .. "\n") -- logging must never crash its caller
         pcall(f.close)
     end
 end
@@ -129,19 +207,19 @@ local function setStatus(text)
     pcall(writeTable, STATUS, { text = text })
 end
 
-------------------------------------------------------------- atualizacao
+------------------------------------------------------------- update
 
 local function versionOf(text)
     return tonumber(text:match("\nlocal VERSION = (%d+)")) or 0
 end
 
--- Carrega o codigo sem executar comando. Arquivo cortado ou quebrado da erro.
+-- Loads the code without running it. A cut or broken file raises an error.
 local function loadModule(text)
     local fn, err = load(text, "@nexusnet.lua", "t", _ENV)
     if not fn then error(err, 0) end
     local mod = fn("nexusnet", "nexusnet.lua")
     if type(mod) ~= "table" or not mod.runServer or not mod.runClient then
-        error("arquivo incompleto", 0)
+        error(t("incomplete_file"), 0)
     end
     return mod
 end
@@ -151,25 +229,25 @@ local function wanted(version)
     return version > VERSION and not rejected[version]
 end
 
--- Troca o programa e continua na versao nova, sem reiniciar o computador.
--- So retorna se ela falhar; nesse caso a versao atual volta para o disco.
+-- Swaps the program and keeps running the new version, without a reboot.
+-- Returns only if it fails; the current version is then written back to disk.
 local function upgrade(text, entry, cfg, opts)
     local version = versionOf(text)
     local old = readFile(opts.self)
     local ok, err = pcall(function()
         local mod = loadModule(text)
         writeFile(opts.self, text)
-        logLine("atualizado para a versao " .. version)
+        logLine("updated to version " .. version)
         mod[entry](cfg, { self = opts.self, quiet = opts.quiet, trial = true })
     end)
     if not ok and err == "Terminated" then error(err, 0) end
     rejected[version] = true
-    logLine("versao " .. version .. " falhou, voltei para a " .. VERSION .. ": " .. tostring(err))
+    logLine("version " .. version .. " failed, back to " .. VERSION .. ": " .. tostring(err))
     pcall(writeFile, opts.self, old)
 end
 
--- Codigo publicado, se for mais novo. Vem sempre da internet, nunca do LAB:
--- um computador estranho fingindo ser o LAB nao consegue mandar programa.
+-- Published code, if newer. It always comes from the internet, never from the LAB:
+-- a stranger pretending to be the LAB cannot push a program.
 local function fetchUpdate()
     if not http then return nil end
     local ok, res = pcall(http.get, URL)
@@ -187,7 +265,7 @@ local function waitForUpdate()
     end
 end
 
--- Conta erros seguidos; uma versao recem-instalada que so da erro desiste
+-- Counts consecutive errors; a freshly installed version that keeps failing gives up
 local function failureCounter(opts)
     local count = 0
     return function(err)
@@ -207,7 +285,7 @@ local function openModems()
         end
     end
     if not found then
-        error("Nenhum modem encontrado. Encoste um modem no computador.", 0)
+        error(t("no_modem"), 0)
     end
 end
 
@@ -225,22 +303,22 @@ local function autoConfig(role)
     }
 end
 
--- So para quem quer rede propria ou senha
+-- Only for those who want their own network or password
 local function configure()
     local old = readTable(CFG) or {}
-    print("Use a MESMA rede e senha em todos os computadores.")
+    print(t("same_credentials_hint"))
     local cfg = {
-        network = ask("Nome da rede", old.network or LAB),
-        name = ask("Nome deste computador", old.name or os.getComputerLabel() or ("pc" .. os.getComputerID())),
-        pass = ask("Senha (vazio = sem senha)", nil, "*"),
+        network = ask(t("ask_network"), old.network or LAB),
+        name = ask(t("ask_computer_name"), old.name or os.getComputerLabel() or ("pc" .. os.getComputerID())),
+        pass = ask(t("ask_password"), nil, "*"),
         role = old.role,
     }
     writeTable(CFG, cfg)
-    print("Salvo em " .. CFG)
+    print(t("saved_to", { path = CFG }))
     return cfg
 end
 
------------------------------------------------------------------- cliente
+------------------------------------------------------------------ client
 
 local Client = {}
 Client.__index = Client
@@ -259,10 +337,10 @@ function Client:find()
     return self.server
 end
 
--- Devolve true, dados  ou  nil, erro
+-- Returns true and data, or nil and an error
 function Client:request(op, fields)
     if not self:find() then
-        return nil, "LAB nao encontrado (rede '" .. self.cfg.network .. "')"
+        return nil, t("lab_not_found", { network = self.cfg.network })
     end
     self.seq = self.seq + 1
     local req = fields or {}
@@ -284,15 +362,15 @@ function Client:request(op, fields)
             end
         end
     end
-    self.server = nil -- procura de novo na proxima vez
-    return nil, "LAB nao respondeu"
+    self.server = nil -- look it up again next time
+    return nil, t("lab_no_reply")
 end
 
 function Client:set(key, value) return self:request("set", { key = key, value = value }) end
 function Client:delete(key) return self:request("del", { key = key }) end
 function Client:send(to, data) return self:request("send", { to = to, data = data }) end
 
--- Devolvem o dado (get: nil se nao existir) ou, em caso de falha, nil e o erro
+-- Return the data (get: nil if it does not exist), or nil and the error on failure
 function Client:query(op, fields)
     local ok, data = self:request(op, fields)
     if ok then return data end
@@ -302,7 +380,7 @@ function Client:get(key) return self:query("get", { key = key }) end
 function Client:keys() return self:query("keys") end
 function Client:devices() return self:query("devices") end
 
--- Espera uma mensagem. Devolve remetente, dados (ou nil se o tempo acabar)
+-- Waits for a message. Returns sender and data (nil if the time runs out)
 function Client:receive(timeout)
     local limit = timeout and os.clock() + timeout
     self:request("hello")
@@ -328,14 +406,14 @@ function Client:receive(timeout)
     end
 end
 
--- Uma rodada de sincronizacao. Devolve a lista do que foi feito, ou nil e o erro.
--- Compara tres versoes: a local, a do servidor e a da ultima rodada.
+-- One sync round. Returns the list of changes, or nil and the error.
+-- Compares three versions: local, server, and the last round.
 local function syncOnce(net)
     local remote, err = net:query("list")
     if not remote then return nil, err end
 
     local state = readTable(BASE)
-    -- Servidor novo ou pasta local recriada: junta tudo em vez de apagar
+    -- New server or recreated local folder: merge everything instead of deleting
     if not state or state.id ~= remote.id or not fs.isDir(SHARED) then
         state = { id = remote.id, files = {} }
         writeTable(BASE, state)
@@ -353,10 +431,10 @@ local function syncOnce(net)
         local data
         if there[path] then
             local got, rerr = net:query("read", { path = path })
-            if not got then error(rerr or "sumiu do servidor", 0) end
+            if not got then error(rerr or t("gone_from_server"), 0) end
             data = got
         end
-        -- Mudou aqui enquanto baixava: deixa para a proxima rodada
+        -- Changed here while downloading: leave it for the next round
         if hashFile(full) ~= here[path] then return end
         if data then
             if here[path] and here[path] ~= base[path] then
@@ -367,15 +445,15 @@ local function syncOnce(net)
                     copy = full .. "." .. who .. ".conflito" .. n
                 end
                 fs.copy(full, copy)
-                note("conflito: sua versao ficou em " .. copy)
+                note(t("conflict_copy", { path = copy }))
             end
             writeFile(full, data)
             settle(path, hashOf(data))
-            note("recebido " .. path)
+            note(t("received", { path = path }))
         else
             fs.delete(full)
             settle(path, nil)
-            note("apagado aqui " .. path)
+            note(t("deleted_here", { path = path }))
         end
     end
 
@@ -389,7 +467,7 @@ local function syncOnce(net)
         local ok, perr = net:request(here[path] and "write" or "remove", fields)
         if not ok then error(perr, 0) end
         settle(path, hash)
-        note((hash and "enviado " or "apagado no servidor ") .. path)
+        note(hash and t("sent", { path = path }) or t("deleted_on_server", { path = path }))
     end
 
     local paths = {}
@@ -401,13 +479,13 @@ local function syncOnce(net)
         if l == r then
             settle(path, l)
         else
-            -- Editar vence apagar; duas edicoes diferentes viram conflito
+            -- An edit beats a delete; two different edits become a conflict
             local action = (r == b or r == nil) and l ~= b and push or pull
             if l == nil and r ~= b then action = pull end
             local ok, e = pcall(action, path)
             if not ok then
                 if e == "Terminated" then error(e, 0) end
-                note("ERRO " .. path .. ": " .. tostring(e))
+                note(t("sync_error", { path = path, err = tostring(e) }))
             end
         end
     end
@@ -416,31 +494,31 @@ local function syncOnce(net)
     return log, nil, remote.version
 end
 
--- Sincroniza para sempre, sem escrever na tela. O Ctrl+T dado no programa que
--- esta aberto na frente tambem chega aqui, e nao pode parar o laco.
+-- Syncs forever, without writing to the screen. A Ctrl+T sent to the program in
+-- front also reaches here, and must not stop the loop.
 local function runClient(cfg, opts)
     local net = connect(cfg)
     local failed = failureCounter(opts)
     local last
     local nextFetch = 0
-    setStatus("Procurando o LAB...")
+    setStatus(t("searching_lab"))
     while true do
         local ok, log, err, version = pcall(syncOnce, net)
         if ok and log then
-            setStatus("Conectado ao LAB (ID " .. tostring(net.server) .. ")")
+            setStatus(t("connected_lab", { id = tostring(net.server) }))
         elseif not ok and log ~= "Terminated" then
-            setStatus("Erro: " .. tostring(log))
+            setStatus(t("status_error", { err = tostring(log) }))
         elseif ok then
-            setStatus("Sem LAB: " .. tostring(err))
+            setStatus(t("no_lab", { err = tostring(err) }))
         end
-        local text = not ok and "ERRO " .. tostring(log)
-            or not log and "ERRO " .. tostring(err)
+        local text = not ok and "ERROR " .. tostring(log)
+            or not log and "ERROR " .. tostring(err)
             or table.concat(log, "\n")
         if text ~= "" and text ~= last then logLine(text) end
         last = text
         if ok then failed(nil) else failed(log) end
 
-        -- O LAB so avisa que ha versao nova
+        -- The LAB only announces that a new version exists
         if ok and version and wanted(version) and os.clock() >= nextFetch then
             nextFetch = os.clock() + 60
             local got, program = pcall(fetchUpdate)
@@ -450,7 +528,7 @@ local function runClient(cfg, opts)
     end
 end
 
------------------------------------------------------------------ servidor
+----------------------------------------------------------------- server
 
 local function serve(cfg, opts)
     local say = opts.quiet and logLine or print
@@ -462,30 +540,30 @@ local function serve(cfg, opts)
         local names = {}
         for _, d in pairs(devices) do names[#names + 1] = d.name end
         table.sort(names)
-        setStatus(#names == 0 and "LAB ligado, nenhum PC conectado ainda"
-            or "LAB ligado. PCs: " .. table.concat(names, ", "))
+        setStatus(#names == 0 and t("lab_ready_empty")
+            or t("lab_ready", { names = table.concat(names, ", ") }))
     end
 
     local function online(d) return os.clock() - d.seen < ONLINE end
 
-    -- Grava antes de confirmar; se falhar, desfaz na memoria
+    -- Writes before confirming; if it fails, undoes it in memory
     local function store(key, value)
         local old = db[key]
         db[key] = value
         local ok, err = pcall(writeTable, DB, db)
         if not ok then
             db[key] = old
-            error("nao gravou: " .. tostring(err), 0)
+            error(t("not_saved", { err = tostring(err) }), 0)
         end
     end
 
     local function needKey(m)
-        if type(m.key) ~= "string" or m.key == "" then error("chave invalida", 0) end
+        if type(m.key) ~= "string" or m.key == "" then error(t("invalid_key"), 0) end
         return m.key
     end
 
-    -- Pasta nova (ou apagada inteira) ganha outra identidade, para os
-    -- clientes juntarem os arquivos em vez de apagar os deles
+    -- A new (or fully deleted) folder gets a new identity, so the clients
+    -- merge their files instead of deleting them
     local share = readTable(SHARE_ID)
     local function checkShare()
         if share and fs.isDir(SHARED) then return end
@@ -496,10 +574,10 @@ local function serve(cfg, opts)
     checkShare()
     showDevices()
 
-    -- So altera se o cliente conhece a versao atual
+    -- Only changes a file if the client knows its current version
     local function current(m)
         local full = sharedPath(m.path)
-        if hashFile(full) ~= m.base then error("mudou no servidor, tentando de novo", 0) end
+        if hashFile(full) ~= m.base then error(t("changed_retrying"), 0) end
         return full
     end
 
@@ -512,11 +590,11 @@ local function serve(cfg, opts)
     function ops.program() return readFile(opts.self) end
     function ops.read(m)
         local full = sharedPath(m.path)
-        if not hashFile(full) then error("arquivo nao existe", 0) end
+        if not hashFile(full) then error(t("file_missing"), 0) end
         return readFile(full)
     end
     function ops.write(m)
-        if type(m.data) ~= "string" then error("conteudo invalido", 0) end
+        if type(m.data) ~= "string" then error(t("invalid_content"), 0) end
         writeFile(current(m), m.data)
     end
     function ops.remove(m)
@@ -527,7 +605,7 @@ local function serve(cfg, opts)
     function ops.get(m) return db[needKey(m)] end
     function ops.set(m)
         local key = needKey(m)
-        if m.value == nil then error("valor vazio", 0) end
+        if m.value == nil then error(t("empty_value"), 0) end
         store(key, m.value)
     end
     function ops.del(m) store(needKey(m), nil) end
@@ -546,7 +624,7 @@ local function serve(cfg, opts)
         return list
     end
     function ops.send(m, from)
-        if m.data == nil then error("mensagem vazia", 0) end
+        if m.data == nil then error(t("empty_message"), 0) end
         local count = 0
         for id, d in pairs(devices) do
             local match = d.name == m.to or tostring(id) == tostring(m.to)
@@ -556,25 +634,25 @@ local function serve(cfg, opts)
                 count = count + 1
             end
         end
-        if count == 0 then error("ninguem ouvindo (nexusnet listen) com o nome '" .. tostring(m.to) .. "'", 0) end
+        if count == 0 then error(t("nobody_listening", { name = tostring(m.to) }), 0) end
         return count
     end
 
     rednet.unhost(PROTO)
     rednet.host(PROTO, cfg.network)
-    say("NexusNet: versao " .. VERSION .. ", rede '" .. cfg.network .. "' no ar (ID " .. os.getComputerID() .. ")")
-    if cfg.pass == "" then say("Aviso: sem senha, qualquer um pode usar.") end
-    say("Pasta compartilhada: " .. SHARED)
-    if not opts.quiet then print("Ctrl+T para parar.") end
+    say(t("server_up", { version = VERSION, network = cfg.network, id = os.getComputerID() }))
+    if cfg.pass == "" then say(t("no_password_warning")) end
+    say(t("shared_folder", { path = SHARED }))
+    if not opts.quiet then print(t("ctrl_t_stop")) end
 
     while true do
         local id, m = rednet.receive(PROTO)
         if type(m) == "table" and m.kind == "req" then
             local ok, data
             if m.pass ~= cfg.pass then
-                ok, data = false, "senha errada"
+                ok, data = false, t("wrong_password")
             elseif type(m.name) ~= "string" or #m.name > 64 or type(m.op) ~= "string" or not ops[m.op] then
-                ok, data = false, "pedido invalido"
+                ok, data = false, t("invalid_request")
             else
                 local d = devices[id] or {}
                 devices[id] = d
@@ -588,15 +666,15 @@ local function serve(cfg, opts)
             if ok then res.data = data else res.err = tostring(data) end
             rednet.send(id, res, PROTO)
             if not quiet[m.op] or not ok then
-                -- cortada: nome e chave vem de fora e encheriam o disco do LAB pelo log
+                -- cut short: name and key come from outside and would fill the LAB's disk through the log
                 say((("#%d %s %s %s"):format(id, tostring(m.name), tostring(m.op),
-                    ok and tostring(m.path or m.key or m.to or "") or "ERRO: " .. tostring(data))):sub(1, 160))
+                    ok and tostring(m.path or m.key or m.to or "") or "ERROR: " .. tostring(data))):sub(1, 160))
             end
         end
     end
 end
 
--- Servidor mais a busca de atualizacoes
+-- Server plus the update check
 local function runServer(cfg, opts)
     local failed = failureCounter(opts)
     while true do
@@ -608,7 +686,7 @@ local function runServer(cfg, opts)
         if not ok then
             if not opts.quiet then error(err, 0) end
             if os.clock() - started > 60 then failed(nil) end
-            if err ~= "Terminated" then logLine("ERRO servidor: " .. tostring(err)) end
+            if err ~= "Terminated" then logLine("ERROR server: " .. tostring(err)) end
             failed(err)
             pcall(sleep, 1)
         elseif text then
@@ -617,11 +695,11 @@ local function runServer(cfg, opts)
     end
 end
 
--------------------------------------------------------------- instalacao
+-------------------------------------------------------------- installation
 
 local OLD_STARTUP = "/startup-antigo.lua"
 
--- Mantem o que o usuario ja iniciava, tirando as chamadas antigas ao NexusNet
+-- Keeps what the user already started, minus the old NexusNet calls
 local function keepStartup()
     if not fs.exists("/startup.lua") then return end
     local text = readFile("/startup.lua")
@@ -636,7 +714,7 @@ local function keepStartup()
         out[#out + 1] = line
     end
     writeFile(OLD_STARTUP, table.concat(out, "\n"))
-    print("Seu startup foi mantido em " .. OLD_STARTUP)
+    print(t("startup_kept", { path = OLD_STARTUP }))
 end
 
 local function drives()
@@ -654,17 +732,17 @@ local function isOurs(path)
     return readFile(path):find("NEXUSNET-AUTO", 1, true) ~= nil
 end
 
--- disk: configuracao que veio no disquete, se for o caso
--- role: "lab" ou "pc" (escolhido agora) ou nil (mantem o que havia; novo = pc)
+-- disk: configuration read from the floppy, if any
+-- role: "lab" or "pc" (chosen now), or nil (keeps the current one; new = pc)
 local function install(self, role, disk)
     if role and role ~= "lab" and role ~= "pc" then
-        error("Use: nexusnet install lab  ou  nexusnet install pc", 0)
+        error(t("install_usage"), 0)
     end
     openModems()
     if role == "lab" then
         local other = rednet.lookup(PROTO, LAB)
         if other and other ~= os.getComputerID() then
-            error("O computador ID " .. other .. " ja e o LAB. Mude ele para PC comum antes.", 0)
+            error(t("lab_exists", { id = other }), 0)
         end
     end
     local cfg = readTable(CFG)
@@ -693,46 +771,46 @@ local function install(self, role, disk)
     end
     for _, path in ipairs(drives()) do
         if fs.exists(path .. "/startup.lua") and not isOurs(path .. "/startup.lua") then
-            print("AVISO: o disquete " .. path .. " tem startup.lua e roda no lugar do NexusNet. Tire-o do drive.")
+            print(t("disk_startup_warning", { path = path }))
         end
     end
-    print("Instalado como " .. (cfg.role == "server" and "LAB" or "PC '" .. cfg.name .. "'") .. ". Pasta: " .. SHARED)
+    print(t("installed_as", { role = cfg.role == "server" and "LAB" or "PC '" .. cfg.name .. "'", path = SHARED }))
 end
 
 local function makeDisk(self)
     local cfg = readTable(CFG)
-    if not cfg then error("Instale este computador primeiro.", 0) end
+    if not cfg then error(t("install_first"), 0) end
     local path = drives()[1]
-    if not path then error("Coloque um disquete num drive encostado.", 0) end
+    if not path then error(t("insert_floppy"), 0) end
     if fs.exists(path .. "/startup.lua") and not isOurs(path .. "/startup.lua") then
-        error("O disquete " .. path .. " ja tem um startup.lua seu. Use outro.", 0)
+        error(t("floppy_has_startup", { path = path }), 0)
     end
     writeFile(path .. "/nexusnet.lua", readFile(self))
     writeTable(path .. "/nexusnet.disk", { network = cfg.network, pass = cfg.pass })
     writeFile(path .. "/startup.lua", '-- NEXUSNET-AUTO\n'
         .. 'local dir = "/" .. fs.getDir(shell.getRunningProgram())\n'
         .. 'if shell.run(dir .. "/nexusnet.lua", "fromdisk", dir) then shell.run("/startup.lua") end\n')
-    print("Pronto: coloque " .. path .. " no drive de cada PC e reinicie o PC.")
-    print("A senha da rede esta gravada nele.")
+    print(t("floppy_ready", { path = path }))
+    print(t("floppy_has_password"))
 end
 
--- Liga o NexusNet por tras e deixa o computador livre
+-- Starts NexusNet in the background and leaves the computer free
 local function boot(self)
     local cfg = readTable(CFG)
-    if not cfg then error("Rode: nexusnet install", 0) end
+    if not cfg then error(t("run_install"), 0) end
     local run = cfg.role == "server" and runServer or runClient
     parallel.waitForAny(
         function()
             while true do
-                -- Sem modem, por exemplo: registra e tenta de novo
+                -- For example, no modem: log it and try again
                 local ok, err = pcall(run, cfg, { self = self, quiet = true })
-                if not ok and err ~= "Terminated" then logLine("ERRO " .. tostring(err)) end
+                if not ok and err ~= "Terminated" then logLine("ERROR " .. tostring(err)) end
                 pcall(sleep, 5)
             end
         end,
         function()
             if fs.exists(OLD_STARTUP) then shell.run(OLD_STARTUP) end
-            -- O CraftOS so abriria a pasta /startup depois deste programa, que nao termina
+            -- CraftOS would only open the /startup folder after this program, which never ends
             if fs.isDir("/startup") then
                 local files = fs.list("/startup")
                 table.sort(files)
@@ -747,7 +825,7 @@ local function boot(self)
         end)
 end
 
----------------------------------------------------------------- comandos
+---------------------------------------------------------------- commands
 
 local function show(v)
     if type(v) == "table" then return textutils.serialize(v) end
@@ -755,20 +833,20 @@ local function show(v)
 end
 
 local function help()
-    print("NexusNet versao " .. VERSION)
-    print("nexusnet install lab|pc    instala e liga sozinho")
-    print("nexusnet disk              grava disquete instalador")
-    print("nexusnet server            liga o LAB na tela")
-    print("nexusnet config            rede propria e senha")
-    print("nexusnet share [programa]  liga a pasta /shared")
-    print("nexusnet sync              sincroniza uma vez")
+    print(t("help_version", { version = VERSION }))
+    print("nexusnet install lab|pc    " .. t("help_install"))
+    print("nexusnet disk              " .. t("help_disk"))
+    print("nexusnet server            " .. t("help_server"))
+    print("nexusnet config            " .. t("help_config"))
+    print("nexusnet share [programa]  " .. t("help_share"))
+    print("nexusnet sync              " .. t("help_sync"))
     print("nexusnet set <chave> <valor>")
     print("nexusnet get <chave>")
     print("nexusnet del <chave>")
-    print("nexusnet keys              lista as chaves")
-    print("nexusnet devices           lista computadores")
+    print("nexusnet keys              " .. t("help_keys"))
+    print("nexusnet devices           " .. t("help_devices"))
     print("nexusnet send <nome|todos> <texto>")
-    print("nexusnet listen            mostra mensagens")
+    print("nexusnet listen            " .. t("help_listen"))
 end
 
 local function main(args)
@@ -782,7 +860,7 @@ local function main(args)
     if cmd == "server" then runServer(readTable(CFG) or autoConfig("server"), { self = self }) return end
     if cmd == "install" then
         install(self, args[2])
-        print("Reiniciando...")
+        print(t("restarting"))
         sleep(2)
         os.reboot()
         return
@@ -797,14 +875,14 @@ local function main(args)
         local log, err = syncOnce(net)
         if log then
             for _, line in ipairs(log) do print(line) end
-            print("Pasta " .. SHARED .. " em dia.")
+            print(t("folder_synced", { path = SHARED }))
         elseif cmd == "sync" then
             error(err, 0)
         else
-            print("Aviso: " .. err .. ". Vou continuar tentando.")
+            print(t("retrying_warning", { err = err }))
         end
         if cmd == "share" then
-            -- Sincroniza por tras enquanto o computador e usado normalmente
+            -- Syncs in the background while the computer is used normally
             parallel.waitForAny(
                 function() runClient(net.cfg, { self = self, quiet = true }) end,
                 function() shell.run(table.unpack(#args > 1 and args or { "", "shell" }, 2)) end)
@@ -814,7 +892,7 @@ local function main(args)
     if cmd == "listen" then
         local ok, err = net:request("hello")
         if not ok then error(err, 0) end
-        print("Ouvindo como '" .. net.cfg.name .. "'. Ctrl+T para parar.")
+        print(t("listening", { name = net.cfg.name }))
         while true do
             local from, data = net:receive()
             print("<" .. tostring(from) .. "> " .. show(data))
@@ -828,7 +906,7 @@ local function main(args)
     if not ok then error(data, 0) end
 
     if cmd == "get" then
-        print(data == nil and "(nao existe)" or show(data))
+        print(data == nil and t("not_found_value") or show(data))
     elseif cmd == "keys" then
         for _, k in ipairs(data) do print(k) end
     elseif cmd == "devices" then
@@ -836,14 +914,14 @@ local function main(args)
             print(("#%d %s %s"):format(d.id, d.name, d.online and "online" or "offline"))
         end
     elseif cmd == "send" then
-        print("Enviado para " .. data)
+        print(t("sent_to", { target = data }))
     else
         print("OK")
     end
 end
 
 local args = { ... }
--- require() chama o arquivo com (nome do modulo, caminho)
+-- require() calls the file with (module name, path)
 if #args == 2 and args[1]:match("nexusnet$") and args[2]:match("nexusnet%.lua$") then
     return { connect = connect, runServer = runServer, runClient = runClient }
 end

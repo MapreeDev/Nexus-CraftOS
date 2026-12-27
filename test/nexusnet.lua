@@ -12,6 +12,7 @@ local function start(p, src, answers, ...)
   local e=setmetatable({},{__index=_G}) e._ENV=e -- o LuaJIT nao tem _ENV; o CraftOS tem
   e.print=function(...) p.out[#p.out+1]=table.concat({...}," ") end; e.write=function() end
   e.read=function() return table.remove(answers or {},1) or "" end
+  e.settings={get=function() end}
   e.os={clock=function() return now end,getComputerID=function() return p.id end,getComputerLabel=function() end}
   e.peripheral={getNames=function() return p.modem and {"left"} or {} end,getType=function() return "modem" end}
   e.textutils={serialize=ser,unserialize=function(t) local f=load("return "..t) return f and f() end}
@@ -70,7 +71,7 @@ local srv,a,b,bad=pc(1,cfg"srv"),pc(2,cfg"a"),pc(3,cfg"b"),pc(4,cfg("mau","errad
 start(srv,SRC,nil,"server") eq(srv.err,nil,"server")
 eq(cli(a,"set","porta","aberta","agora"),"OK","set")
 eq(cli(b,"get","porta"),"aberta agora","get")
-eq(cli(b,"get","nada"),"(nao existe)","get vazio")
+eq(cli(b,"get","nada"),"(n\227o existe)","get vazio")
 eq(select(2,cli(bad,"get","porta")),"senha errada","senha")
 eq(cli(a,"keys"),"porta","keys")
 -- nome e operacao enormes (mesmo sem a senha) nao enchem a tela nem o log do LAB
@@ -81,20 +82,20 @@ start(b,SRC,nil,"listen") run(200)
 eq(cli(a,"send","b","oi"),"Enviado para 1","send")
 eq(b.out[2],"<a> oi","listen depois de 200s")
 eq(cli(a,"send","todos","ola"),"Enviado para 1","todos") eq(b.out[3],"<a> ola","todos recebido")
-assert(select(2,cli(a,"send","zz","oi")):find("ninguem ouvindo")) n=n+1
+assert(select(2,cli(a,"send","zz","oi")):find("ningu\233m ouvindo")) n=n+1
 failWrite=true assert(select(2,cli(a,"set","porta","x")):find("disco cheio")) failWrite=false
 eq(cli(a,"get","porta"),"aberta agora","rollback")
 assert(srv.co) -- reinicio
-hosts={} srv.co=nil eq(select(2,cli(a,"get","porta")),"LAB nao encontrado (rede 'casa')","sem servidor")
+hosts={} srv.co=nil eq(select(2,cli(a,"get","porta")),"LAB n\227o encontrado (rede 'casa')","sem servidor")
 start(srv,SRC,nil,"server") eq(cli(a,"get","porta"),"aberta agora","persistencia")
-srv.co=nil eq(select(2,cli(a,"get","porta")),"LAB nao respondeu","timeout")
+srv.co=nil eq(select(2,cli(a,"get","porta")),"LAB n\227o respondeu","timeout")
 srv.files["/nexusnet.db.tmp"]=srv.files["/nexusnet.db"] srv.files["/nexusnet.db"]=nil
 start(srv,SRC,nil,"server") eq(cli(a,"get","porta"),"aberta agora","recupera tmp")
 local r={} a.after=function(lib) local c=lib.connect() r.set=c:set("t",{x=1,ok=false}) r.t=c:get("t") c:set("f",false) r.f=c:get("f") r.dev=c:devices() r.from,r.data=c:receive(5) end
 start(a,SRC,nil,"/nexusnet","/nexusnet.lua") run(1) eq(a.err,nil,"lib")
 eq(r.set,true,"lib set") eq(r.t.x,1,"tabela") eq(r.t.ok,false,"tabela false") eq(r.f,false,"false") eq(type(r.dev),"table","devices")
 a.after=nil eq(cli(b,"send","a","oi lib"),"Enviado para 1","send lib") eq(r.data,"oi lib","lib receive")
-eq(cli(a,"del","porta"),"OK","del") eq(cli(a,"get","porta"),"(nao existe)","del get")
+eq(cli(a,"del","porta"),"OK","del") eq(cli(a,"get","porta"),"(n\227o existe)","del get")
 assert(cli(a,"set","k"):find("nexusnet server")) assert(cli(a):find("nexusnet server"))
 a.modem=false assert(select(2,cli(a,"keys")):find("Nenhum modem"))
 
@@ -143,16 +144,16 @@ assert(a.co,"falhou: disco cheio derrubou o cliente: "..tostring(a.err))
 for k in pairs(a.files) do assert(not k:find("%.tmp$") and not k:find("%.part$"),"falhou: sobrou "..k) end
 a.full=false run(12) eq(a.files[W.."cheio"],"1","falhou: com espaco volta a sincronizar")
 s.full=true wr(b,"mais","2") run(12) assert(s.co,"falhou: disco cheio derrubou o LAB: "..tostring(s.err))
-local c=pc(4,cfg"c") assert(select(2,cli(c,"set","k","v")):find("sem espaco"),"falhou: set sem motivo")
+local c=pc(4,cfg"c") assert(select(2,cli(c,"set","k","v")):find("sem espa\231o"),"falhou: set sem motivo")
 s.full=false run(12) eq(s.files[W.."mais"],"2","LAB volta a receber")
 local d=pc(5) d.full=true d.prog="server/nexusnet.lua" start(d,SRC,nil,"install","pc") run(5)
-assert(tostring(d.err):find("sem espaco"),"falhou: instalar sem motivo: "..tostring(d.err)) eq(d.rebooted,nil,"nao reinicia")
-local i=pc(6) i.full=true WEB=SRC i.noblock=true i.prog="wget.lua" start(i,INSTALL,nil,"pc") assert(tostring(i.err):find("sem espaco"),"falhou: instalador: "..tostring(i.err)) WEB=nil
+assert(tostring(d.err):find("sem espa\231o"),"falhou: instalar sem motivo: "..tostring(d.err)) eq(d.rebooted,nil,"nao reinicia")
+local i=pc(6) i.full=true WEB=SRC i.noblock=true i.prog="wget.lua" start(i,INSTALL,nil,"pc") assert(tostring(i.err):find("sem espa\231o"),"falhou: instalador: "..tostring(i.err)) WEB=nil
 for k in pairs(i.files) do assert(k=="/wget.lua","falhou: ficou "..k) end
 -- o LAB que roda em segundo plano (boot) registra no log, e o log cheio nao o derruba
 pcs={} hosts={} local s,a=pc(1,{["/nexusnet.cfg"]=ser{network="casa",name="srv",pass="x",role="server"}}),pc(2,cfg"a")
 s.prog="server/nexusnet.lua" start(s,SRC,nil,"boot") run(3) s.full=true
-assert(select(2,cli(a,"set","k","v")):find("sem espaco")) assert(s.co,"falhou: "..tostring(s.err))
+assert(select(2,cli(a,"set","k","v")):find("sem espa\231o")) assert(s.co,"falhou: "..tostring(s.err))
 eq(cli(a,"keys"),"","LAB segue atendendo")
 
 -- ===== atualizacao =====
@@ -197,7 +198,7 @@ eq(m.runs and m.runs[1],"/startup/aa.lua","pasta startup") eq(m.runs[2],"/startu
 local d=pc(6) d.prog="server/nexusnet.lua" start(d,SRC,nil,"install","pc") run(5) eq(d.err,nil,"install pc") eq(d.rebooted,true,"pc reinicia") boot(d) run(8)
 eq(d.files[W.."funcionou.txt"],"funcionou","PC acha o LAB sozinho") assert(d.dirs["/shared"])
 -- so existe um LAB; a recusa nao mexe em nada
-local cfgd=d.files["/nexusnet.cfg"] assert(select(2,cli(d,"install","lab")):find("ja e o LAB")) eq(d.files["/nexusnet.cfg"],cfgd,"recusa nao altera")
+local cfgd=d.files["/nexusnet.cfg"] assert(select(2,cli(d,"install","lab")):find("j\225 \233 o LAB")) eq(d.files["/nexusnet.cfg"],cfgd,"recusa nao altera")
 -- troca de LAB: os outros acompanham sem mexer neles
 s.co=nil hosts={} start(s,SRC,nil,"install","pc") run(5) eq(s.err,nil,"LAB vira pc") start(d,SRC,nil,"install","lab") run(5) eq(d.err,nil,"pc vira LAB")
 boot(d) boot(s) run(20) wr(d,"novo","1") run(20) eq(s.files[W.."novo"],"1","antigo LAB segue o novo") eq(a.files[W.."novo"],"1","terceiro PC segue o novo LAB sozinho")

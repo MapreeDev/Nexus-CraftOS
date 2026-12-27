@@ -1,11 +1,25 @@
 'use strict';
-// Servidor do Zap. Protocolo: JSON no WebSocket, campo t. Nada do que o cliente manda diz quem ele e.
+// Zap server. Protocol: JSON over WebSocket, field t. Nothing the client sends says who it is.
 
-const MAXFILE = 32768; // por copia do historico; sao duas
-const MAXLOG = 8192; // anexo com o que veio depois da ultima copia
+const MAXFILE = 32768; // per history copy; there are two
+const MAXLOG = 8192; // journal: what came after the last copy
 const MAXFRAME = 4096, MAXTEXT = 500, MAXUSERS = 64, MAXGROUPS = 20, MAXSOCKETS = 24, MAXTOKENS = 3;
 const CODE_MS = 120000, RING_MS = 30000, ABC = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const PAGES = { '/': ['client.html', 'text/html'], '/client.js': ['client.js', 'text/javascript'] };
+// texts the player reads in the server's terminal; the client gets codes instead
+const TEXT = {
+  en: {
+    one_person: 'Zap: leave only one person with the screen open to see a code.',
+    login_code: 'Zap: code for {name}: {code} (valid 2 min, do not pass it on)',
+    login_hint: 'Zap: to sign in, open the screen of this computer and type the code in your Zap.',
+  },
+  pt: {
+    one_person: 'Zap: deixe só uma pessoa com a tela aberta para ver um código.',
+    login_code: 'Zap: código de {name}: {code} (vale 2 min, não passe a ninguem)',
+    login_hint: 'Zap: para entrar, abra a tela deste computador e digite o código no seu Zap.',
+  },
+};
+const fill = (s, args) => s.replace(/\{(\w+)\}/g, (_, k) => args[k]);
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const clean = (s, max) => {
@@ -14,10 +28,11 @@ const clean = (s, max) => {
 };
 const count = n => Number.isInteger(n) && n >= 0;
 
-function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.now, random = Math.random,
+function createApp({ http, WebSocketServer, fs, path, players, dir, lang = 'en', now = Date.now, random = Math.random,
   log = console.log, setTimeout: after = setTimeout, clearTimeout: stop = clearTimeout }) {
-  // ===== disco: duas copias alternadas; um desligamento no meio so estraga a que estava sendo escrita.
-  // Mensagem nova e marca de lido vao para um anexo: as copias so sao regravadas quando ele enche =====
+  const ui = TEXT[has(TEXT, lang) ? lang : 'en'];
+  // ===== disk: two alternating copies; a power cut in the middle only damages the one being written.
+  // New messages and read marks go to a journal: the copies are rewritten only when it fills up =====
   const journal = path.join(dir, 'zap.log');
   const slot = n => path.join(dir, n % 2 ? 'zap-b.json' : 'zap-a.json');
   let db = { n: 0, seq: 0, gn: 0, users: {}, groups: {}, msgs: [] };
@@ -26,10 +41,10 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     try {
       const d = JSON.parse(String(fs.readFileSync(slot(i))));
       if (d.n > db.n) db = d;
-    } catch (e) { /* copia ausente ou cortada */ }
+    } catch (e) { /* copy missing or cut */ }
   }
   const members = key => has(db.groups, key) ? db.groups[key].members : key.split('|');
-  // uma linha do anexo: mensagem, {u, got} ou {u, k, read}
+  // one journal line: a message, {u, got} or {u, k, read}
   function replay(e) {
     if (e.seq) {
       if (e.seq <= db.seq || !members(e.key).every(u => has(db.users, u))) return;
@@ -47,11 +62,11 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     const text = String(fs.readFileSync(journal));
     logged = text.length;
     for (const line of text.split('\n')) {
-      try { replay(JSON.parse(line)); } catch (e) { /* linha vazia ou cortada */ }
+      try { replay(JSON.parse(line)); } catch (e) { /* empty or cut line */ }
     }
-  } catch (e) { /* sem anexo */ }
+  } catch (e) { /* no journal */ }
 
-  // so ASCII: caracteres = bytes, e o teto vale de verdade
+  // ASCII only: characters = bytes, so the size limit is real
   const encode = v => JSON.stringify(v).replace(/[\u0080-\uffff]/g, c => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
   function save() {
     db.n++;
@@ -66,18 +81,18 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
       fs.writeFileSync(slot(db.n), s);
     } catch (e) {
       db.n--;
-      log('Zap: nao gravei o historico: ' + e.message);
+      log('Zap: could not save the history: ' + e.message);
       return false;
     }
     try {
       fs.writeFileSync(journal, '');
       logged = 0;
-    } catch (e) { /* repetir o anexo nao duplica nada */ }
+    } catch (e) { /* writing the journal again duplicates nothing */ }
     return true;
   }
-  // so o fim do anexo e gravado; cheio (ou sem conseguir), regrava uma copia inteira
+  // only the journal's end is written; when it is full (or the write fails), a whole copy is rewritten
   function record(entry) {
-    const line = '\n' + encode(entry); // a quebra antes: uma linha cortada nao leva a seguinte
+    const line = '\n' + encode(entry); // the newline goes first: a cut line does not take the next one with it
     if (logged + line.length > MAXLOG) return save();
     try {
       fs.appendFileSync(journal, line);
@@ -88,7 +103,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     }
   }
 
-  // ===== quem e quem =====
+  // ===== who is who =====
   const sockets = new Set();
   let online = [];
   const to = (s, o) => s.send(JSON.stringify(o));
@@ -110,29 +125,29 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     return Array.from(ids, id => ({ id, name: nameOf(id), on: isOnline(id) }));
   }
   async function refresh() {
-    try { online = await players.list() || []; } catch (e) { online = []; log('Zap: sem jogadores: ' + (e.code || e.message)); }
+    try { online = await players.list() || []; } catch (e) { online = []; log('Zap: no players: ' + (e.code || e.message)); }
     for (const s of sockets) if (s.uuid) to(s, { t: 'people', people: people(s.uuid) });
   }
-  // o codigo so sai na tela deste computador, para a unica pessoa que esta com ela aberta
+  // the code only shows on this computer's screen, to the one person who has it open
   let pending = null;
   async function offer() {
     let here = [];
-    try { here = await players.using() || []; } catch (e) { log('Zap: sem jogadores: ' + (e.code || e.message)); }
+    try { here = await players.using() || []; } catch (e) { log('Zap: no players: ' + (e.code || e.message)); }
     pending = null;
-    if (here.length > 1) return log('Zap: deixe so uma pessoa com a tela aberta para ver um codigo.');
+    if (here.length > 1) return log(ui.one_person);
     if (!here.length) return;
     const code = ('00000' + Math.floor(random() * 1e6)).slice(-6);
     pending = { uuid: here[0].uuid, name: here[0].name, code, until: now() + CODE_MS, tries: 5 };
-    log('Zap: codigo de ' + pending.name + ': ' + code + ' (vale 2 min, nao passe a ninguem)');
+    log(fill(ui.login_code, { name: pending.name, code }));
   }
   players.on('using', offer);
   players.on('join', refresh);
   players.on('leave', refresh);
   refresh();
   offer();
-  log('Zap: para entrar, abra a tela deste computador e digite o codigo no seu Zap.');
+  log(ui.login_hint);
 
-  // ===== conversas: chave "uuid|uuid" ou "gN"; para o cliente, o outro uuid ou "gN" =====
+  // ===== conversations: key "uuid|uuid" or "gN"; for the client, the other uuid or "gN" =====
   const idFor = (key, me) => has(db.groups, key) ? key : members(key).find(u => u !== me);
   function keyOf(me, id) {
     if (typeof id !== 'string') return null;
@@ -165,25 +180,25 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     ready(s, token, count(last) ? last : 0);
   }
 
-  // um token para a pagina voltar sem provar de novo quem e
+  // a token lets the page come back without proving who it is again
   const secret = () => {
     let s = '';
     while (s.length < 24) s += ABC[Math.floor(random() * ABC.length)];
     return s;
   };
-  // uuid e nome vem sempre do jogo (codigo na tela do servidor, bilhete ou conexao verificada)
+  // uuid and name always come from the game (code on the server screen, ticket or verified connection)
   function login(s, who, last) {
     const u = user(who.uuid);
     if (!u) return fail(s, 'full');
     u.name = who.name;
-    // conexao verificada pela rede entra sozinha: sem segredo para copiarem, e os antigos caem
+    // a verified network connection signs in by itself: no secret to copy, and old tokens drop
     const token = s.player ? undefined : secret();
     u.tok = s.player ? [] : u.tok.concat(token).slice(-MAXTOKENS);
     save();
     enter(s, who.uuid, token, last);
   }
 
-  // ===== chamada: so toque e texto ao vivo, nada vai para o disco =====
+  // ===== calls: only ringing and live text, nothing goes to disk =====
   const calls = new Set();
   const callOf = uuid => Array.from(calls).find(c => c.a === uuid || c.b === uuid);
   const sides = c => [c.from].concat(c.to ? [c.to] : of(c.b));
@@ -193,9 +208,9 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     sides(c).forEach(s => { if (sockets.has(s)) to(s, { t: 'end', why }); });
   }
 
-  // ===== pedidos =====
+  // ===== requests =====
   const fail = (s, code, cid) => to(s, { t: 'error', code, cid });
-  // balde de fichas: rajada de `cap`, repoe `rate` por segundo
+  // token bucket: bursts of cap, refilled at rate per second
   function take(owner, name, cap, rate) {
     const b = owner[name] || (owner[name] = { n: cap, at: now() });
     b.n = Math.min(cap, b.n + (now() - b.at) * rate / 1000);
@@ -214,14 +229,14 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
       s.challenge = secret();
       to(s, { t: 'auth', challenge: s.challenge });
     },
-    // bilhete do jogo (players.ticket): prova quem estava com a tela do computador `from` aberta
+    // game ticket (players.ticket): proves who had the screen of computer `from` open
     ticket(s, m) {
       const challenge = s.challenge;
       s.challenge = null;
       if (!challenge || typeof m.ticket !== 'string' || m.ticket.length > 64) return fail(s, 'ticket');
       players.redeem(m.ticket).then(who => {
         if (!sockets.has(s) || s.uuid) return;
-        // o rednet deixa mentir o remetente: ao menos tem de bater com o computador do bilhete
+        // rednet lets the sender lie: at least it must match the ticket's computer
         if (who.challenge !== challenge || 'pc' + who.from !== s.from) return fail(s, 'ticket');
         login(s, who, m.after);
       }).catch(() => fail(s, 'ticket'));
@@ -251,7 +266,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
         db.msgs.push(msg);
         const me = db.users[s.uuid], before = me.read[key];
         me.read[key] = msg.seq;
-        // gente nova na lista so existe na copia inteira
+        // new people in the list only exist in the whole copy
         if (!(Object.keys(db.users).length > people_ ? save() : record(msg))) {
           db.msgs.pop();
           db.seq--;
@@ -298,10 +313,10 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     },
     call(s, m) {
       if (!known(m.to) || m.to === s.uuid) return fail(s, 'to');
-      const why = !of(m.to).length ? 'fora do Zap' : callOf(m.to) || callOf(s.uuid) ? 'ocupado' : null;
+      const why = !of(m.to).length ? 'not_on_zap' : callOf(m.to) || callOf(s.uuid) ? 'busy' : null;
       if (why) return to(s, { t: 'end', why });
       const c = { from: s, to: null, a: s.uuid, b: m.to };
-      c.timer = after(() => hang(c, 'sem resposta'), RING_MS);
+      c.timer = after(() => hang(c, 'no_answer'), RING_MS);
       calls.add(c);
       to(s, { t: 'calling', name: nameOf(m.to) });
       send(m.to, { t: 'ring', name: nameOf(s.uuid) });
@@ -309,10 +324,10 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     answer(s, m) {
       const c = callOf(s.uuid);
       if (!c || c.to || c.b !== s.uuid) return;
-      if (m.ok !== true) return hang(c, 'recusou');
+      if (m.ok !== true) return hang(c, 'declined');
       stop(c.timer);
       c.to = s;
-      of(c.b).forEach(x => { if (x !== s) to(x, { t: 'end', why: 'atendida em outra tela' }); });
+      of(c.b).forEach(x => { if (x !== s) to(x, { t: 'end', why: 'answered_elsewhere' }); });
       to(c.from, { t: 'talk', name: nameOf(c.b) });
       to(s, { t: 'talk', name: nameOf(c.a) });
     },
@@ -325,7 +340,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     },
     hang(s) {
       const c = callOf(s.uuid);
-      if (c && (c.from === s || c.to === s || (!c.to && c.b === s.uuid))) hang(c, 'desligou');
+      if (c && (c.from === s || c.to === s || (!c.to && c.b === s.uuid))) hang(c, 'hung_up');
     },
   };
 
@@ -347,7 +362,7 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
     const page = has(PAGES, req.url) && PAGES[req.url];
     if (!page) {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
-      return res.end('nao existe');
+      return res.end('not found');
     }
     res.writeHead(200, { 'Content-Type': page[1] + '; charset=utf-8' });
     res.end(fs.readFileSync(path.join(__dirname, page[0])));
@@ -360,15 +375,15 @@ function createApp({ http, WebSocketServer, fs, path, players, dir, now = Date.n
       idle.close();
     }
     sockets.add(s);
-    s.from = req.socket.remoteAddress; // "pcN", como o rednet declarou
-    s.player = req.socket.player; // quem e, quando a rede do jogo conferiu
+    s.from = req.socket.remoteAddress; // "pcN", as rednet declared it
+    s.player = req.socket.player; // who it is, once the game network checked it
     s.on('error', () => s.terminate());
     s.on('message', data => {
       try { receive(s, data); } catch (e) { log('Zap: ' + (e.stack || e)); }
     });
     s.on('close', () => {
       sockets.delete(s);
-      for (const c of Array.from(calls)) if (c.from === s || c.to === s || (!c.to && !of(c.b).length)) hang(c, 'caiu');
+      for (const c of Array.from(calls)) if (c.from === s || c.to === s || (!c.to && !of(c.b).length)) hang(c, 'dropped');
     });
   });
   return { server };
@@ -381,20 +396,21 @@ if (require.main === module) {
   const { server } = createApp({
     http: require('http'), WebSocketServer: require('ws').WebSocketServer, fs: require('fs'), path,
     players: require('craftos').players, dir: process.argv[3] || path.join(__dirname, 'dados'),
+    lang: require('craftos').settings.get('nexus.lang') === 'pt' ? 'pt' : 'en',
   });
   const port = Number(process.argv[2]) || 80;
   server.listen(port, () => {
     const { os, rednet, dns } = require('craftos');
-    console.log('Zap em http://localhost:' + port + ' (de outro computador: http://pc' + os.getComputerID() + ':' + port + ')');
-    // o nome zap.local e um conforto: se for de outro (ou o Nexus nao tiver DNS), o Zap segue por pcN
+    console.log('Zap at http://localhost:' + port + ' (from another computer: http://pc' + os.getComputerID() + ':' + port + ')');
+    // the zap.local name is a convenience: if another computer has it (or Nexus has no DNS), Zap keeps going by pcN
     dns.register('zap', port).then(
-      name => console.log('Zap tambem em http://' + name),
-      e => console.log('Zap: sem o nome zap.local (' + e.message + '); use http://pc' + os.getComputerID() + ':' + port));
+      name => console.log('Zap also at http://' + name),
+      e => console.log('Zap: no zap.local name (' + e.message + '); use http://pc' + os.getComputerID() + ':' + port));
     if (port !== 80) return;
-    // o navegador mostra o Zap na pagina inicial enquanto o servidor se anuncia
+    // the browser shows Zap on the home page while the server announces itself
     try {
       rednet.host('nexus-zap', 'pc' + os.getComputerID());
       process.on('exit', () => rednet.unhost('nexus-zap'));
-    } catch (e) { console.log('Zap: sem anuncio na rede: ' + e.message); }
+    } catch (e) { console.log('Zap: no network announcement: ' + e.message); }
   });
 }

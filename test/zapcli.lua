@@ -148,7 +148,7 @@ local script = coroutine.wrap(function()
   push('{"t":"draft","text":"oi","line":true,"mine":true}')
   see("Ana: oi") typed("tudo") see("tudo") photo("chamada")
   tap("Desligar") got('"t":"hang"')
-  push('{"t":"end","why":"desligou"}')
+  push('{"t":"end","why":"hung_up"}')
   see("desligou") see("recado numero 60")
   if not mon then tap("Voltar") end
   tap("Novo grupo") tap("[ ] Bia") see("[x] Bia") tap("Nome do grupo") typed("Mina") tap("Criar")
