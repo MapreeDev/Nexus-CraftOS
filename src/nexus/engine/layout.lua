@@ -1103,7 +1103,7 @@ local function flexRow(fr, b, x0, y0, cw, ch, hdef)
       local f, yy = it.f, it.mt
       if ks.m1 == "auto" or ks.m3 == "auto" then
         local fr2 = cross - f.h - it.mt - it.mb
-        yy = it.mt + (ks.m1 == "auto" and (ks.m3 == "auto" and fr2 / 2 or fr2) or 0)
+        yy = it.mt + (ks.m1 == "auto" and max(0, ks.m3 == "auto" and fr2 / 2 or fr2) or 0)
       elseif al == "center" then yy = (cross - f.h - it.mt - it.mb) / 2 + it.mt
       elseif al == "flex-end" or al == "end" then yy = cross - f.h - it.mb
       elseif (al == "stretch" or al == "normal") and not num(ks.h, ch) and not it.k.repl then f = stretch(it.k, f, cw, it.w, cross - it.mt - it.mb, ch) end

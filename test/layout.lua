@@ -202,3 +202,7 @@ print(fails==0 and "CENTER OK" or fails.." failures")
 do local _, q = page("<style>body{margin:0}td{padding:0}</style><table><tr><td><div style='height:21px'>a</div></td></tr><tr><td>b</td></tr></table>", 20)
 eq(q.text[2]:sub(1,1), "b", "21px row is one line") end
 print(fails==0 and "ROW21 OK" or fails.." failures")
+-- auto margins of a flex item taller than its line take no space: the top stays in view
+do local _, q = page("<style>body{margin:0}</style><div style='display:flex;height:24px;align-items:flex-start'><div style='margin:auto 0'><p style='margin:0'>one</p><p style='margin:0'>two</p><p style='margin:0'>three</p><p style='margin:0'>4</p><p style='margin:0'>5</p><p style='margin:0'>6</p></div></div>", 20)
+eq(q.text[1]:sub(1,3), "one", "tall item with auto margins") end
+print(fails==0 and "AUTOMARGIN OK" or fails.." failures")
