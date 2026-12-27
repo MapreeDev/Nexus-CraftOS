@@ -194,6 +194,9 @@ final class GpuTest {
         // o tipo do objeto e conferido: um buffer no lugar de um pipeline
         a = batch("", c("submit", c(c(pass(new Ref(4), c(c("pipeline", new Ref(10))))))));
         check(a.errors.toString().contains("objeto"), "tipo errado: " + a.errors);
+        // o Lua manda o conteudo ausente como null
+        a = batch("", c("buffer", 40, m("size", 16, "usage", 8), null));
+        check(a.errors.isEmpty(), "buffer sem conteudo: " + a.errors);
         a = batch("", c("write", new Ref(999), 0, new byte[4]), c("lixo"), c("buffer"), c("buffer", 31, m("size", -1, "usage", 8)));
         check(a.errors.size() >= 3, "comandos ruins: " + a.errors);
         // validacao da placa (uso errado) volta como texto, e o processo continua

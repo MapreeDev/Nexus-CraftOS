@@ -281,7 +281,7 @@ final class WgpuDevice implements GpuBackend {
                 long size = whole(d.get("size"));
                 if (size > MAX_BUFFER) throw new IllegalArgumentException("buffer grande demais (" + (MAX_BUFFER >> 20) + " MB)");
                 room(c.get(1), size);
-                var data = c.size() > 3 ? bytes(c.get(3)) : null;
+                var data = c.size() > 3 && c.get(3) != null ? bytes(c.get(3)) : null;
                 d.put("mappedAtCreation", data != null);
                 if (data != null && (data.length > size || size % 4 != 0)) throw Marshal.invalid("mappedAtCreation");
                 var pointer = (MemorySegment) abi.call("wgpuDeviceCreateBuffer", device, m.build("WGPUBufferDescriptor", d));
