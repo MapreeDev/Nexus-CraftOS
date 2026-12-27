@@ -379,7 +379,7 @@ function M.paint(root, cols, T0, T1, getimg)
       bg[y][x], bits[y][x], bc[y][x], corner[y][x] = d[3], d[5], d[4], d[4]
     end
   end
-  -- caixa pequena com texto no meio (botao, selo, campo): o arredondamento por letra nao pode descentrar
+  -- caixa pequena com texto no meio (botao, selo, campo): o texto nao sai da linha (os vizinhos estao nela); o fundo se ajeita em volta dele
   local function centre(f, y, y1, y2)
     local first, last, top, bot, seen = nil, nil, 1e9, -1e9, 0
     local function scan(g, gy)
@@ -397,11 +397,11 @@ function M.paint(root, cols, T0, T1, getimg)
       end
     end
     scan(f, y)
-    if seen > 8 or not first or math.abs(top - (f.h - bot)) > CW then return 0, y2 end
+    if seen > 8 or not first or math.abs(top - (f.h - bot)) > CW then return y1, y2 end
     local spare = y2 - y1 - (last - first + 1)
-    if spare < 0 then return 0, y2 end
-    if spare % 2 == 1 and (spare > 1 or y2 - y1 == 2) then y2, spare = y2 - 1, spare - 1 end
-    return y1 + floor(spare / 2) - first, y2
+    if spare < 0 or spare == 1 and y2 - y1 > 2 and first >= y1 and last < y2 then return y1, y2 end
+    local around = floor(spare / 2)
+    return first - around, last + 1 + around
   end
   local context
   local function one(f, x, y, clip, op, list)
@@ -411,10 +411,10 @@ function M.paint(root, cols, T0, T1, getimg)
     if x2 == x1 and f.w * Z >= 3 then x2 = x1 + 1 end
     if y2 == y1 and f.h * Z >= 6 then y2 = y1 + 1 end
     if f.b.repl and f.h * Z >= 6 and f.h * Z <= 20 then y1 = floor((y + f.h / 2) / CH) y2 = y1 + 1 end -- na linha do meio dele
-    local dy, field = 0, false
+    local field = false
     if not s.hid then
       local boxed = s.bg or s.grad or s.b1 > 0 and s.b3 > 0
-      if boxed and not f.b.root and y2 - y1 >= 2 and y2 - y1 <= 6 then dy, y2 = centre(f, y, y1, y2) end
+      if boxed and not f.b.root and y2 - y1 >= 2 and y2 - y1 <= 6 then y1, y2 = centre(f, y, y1, y2) end
       -- numa linha so, borda em cima e embaixo risca o texto: vira fundo
       field = y2 - y1 == 1 and (f.b.field or s.out == "atom" and s.b1 > 0 and s.b3 > 0)
       local bgc = s.bg or field and s.bc1 and {s.bc1[1], s.bc1[2], s.bc1[3], s.bc1[4] * 0.3}
@@ -453,7 +453,7 @@ function M.paint(root, cols, T0, T1, getimg)
           local tw, th
           if w <= f.w + 1 and h <= f.h + 1 and not (bi.s.fit == "cover") then -- cabe na caixa: ponto exato
             pad = 1
-            GX, GY, tw, th = place(x + (f.w - w) * bi.pos[1] + bi.pos[3], y + dy * CH + (f.h - h) * bi.pos[2] + bi.pos[4], w, h, x1, y1, x2, y2)
+            GX, GY, tw, th = place(x + (f.w - w) * bi.pos[1] + bi.pos[3], y + (f.h - h) * bi.pos[2] + bi.pos[4], w, h, x1, y1, x2, y2)
           else pad, GX, GY, tw, th = 0, X * 2, Y * 3, (X9 - X) * 2, (Y9 - Y) * 3 end
           im = getimg(bi, w, h, tw, th)
         end
@@ -536,7 +536,6 @@ function M.paint(root, cols, T0, T1, getimg)
     end
     if s.clip then clip = {max(clip[1], x1), max(clip[2], y1), min(clip[3], x2), min(clip[4], y2)} end
     if clip[1] >= clip[3] or clip[2] >= clip[4] then return end
-    y = y + dy * CH
     for _, k in ipairs(f.kids) do
       if k.f.b.s.z and k.f.b.s.z < 0 then context(k.f, x + k.x, y + k.y, clip, op) end
     end

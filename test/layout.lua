@@ -139,3 +139,8 @@ eq(q.text[3]:sub(1,6),"quatro","1fr com minimo 0 nao alarga o pai")
 _, q = page([[<style>body{margin:0}p{margin:0}</style><div style='display:grid;grid-template-columns:minmax(0,600px)'><p>um dois tres quatro</p></div>]], 12)
 eq(q.text[2]:sub(1,6),"quatro","minmax(0,600px) encolhe ate a tela") end
 print(fails==0 and "MINMAX OK" or fails.." falhas")
+-- contador (pilula de 18px) fica na linha do texto da aba, sem subir
+do local _, q = page([[<style>body{margin:0}</style><div style='height:128px'></div><div style='display:flex;align-items:center;height:32px'><span>Issues </span><span style='display:inline-block;font-size:12px;line-height:12px;padding:2px 6px;border:1px solid red;border-radius:9px;background:#ddd'>118</span></div>]], 30)
+local a, b for y, t in ipairs(q.text) do if t:find("Issues") then a = y end if t:find("118") then b = y end end
+eq(b, a, "contador na linha da aba") eq(q.bg[a]:find("[^"..q.bg[a]:sub(30,30).."]") ~= nil, true, "fundo da pilula na linha do texto") end
+print(fails==0 and "PILULA OK" or fails.." falhas")
