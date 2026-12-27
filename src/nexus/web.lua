@@ -1316,6 +1316,7 @@ local function click(v, x, y)
   if hit == "browser:update" and pg.home then alive = false return end
   if type(hit) ~= "string" then return end
   if hit == "browser:nexusnet" and pg.home then go("local/nexusnet") return end
+  if hit == "browser:doom" and pg.home then video = {doom = true} os.queueEvent("web_tv") return end
   if hit == "browser:arquivos" and pg.home then go("local/arquivos") return end
   -- so as paginas do proprio explorador alcancam o disco
   local file = pg.files and hit:match("^browser:file:(.*)$")
@@ -1388,12 +1389,15 @@ local function ui()
     elseif k == "web_play" then nav.play(parsed and parsed.media and parsed.media:first())
     elseif k == "web_tv" and video then
       local playing = video
-      local why = tv.play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode})
+      local why
+      if playing.doom then why = nav.mod("doom").run()
+      else why = tv.play({relay = playing.relay, query = playing.query, views = function() return views end, detect = detect, decode = W.decode}) end
       video = nil
       if not playing.leave then -- a pagina segue ali, na mesma rolagem
         if parsed and parsed.media then parsed.media.note = why end
         drawAll()
         if not (views[1].page and views[#views].page) then redraw() end
+        if playing.doom and why then setStatus(why) end
       elseif #back > 0 then goBack() else go("local/home", true) end
     elseif k == "mouse_click" then click(main, e[3], e[4])
     elseif k == "mouse_up" then release()

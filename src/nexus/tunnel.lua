@@ -5,20 +5,20 @@ local PADRAO = "http://craft-tv:8791"
 local count = 0
 
 -- um relay tem send(caminho, corpo) -> marca; read(evento, esperadas) -> marca, status, corpo
-local function mod(api)
+local function mod(api, event)
   return {
     send = api.request,
     read = function(e, waiting)
-      if e[1] == "nexus_tunnel_response" and waiting[e[2]] then return e[2], e[3], e[4] end
+      if e[1] == event and waiting[e[2]] then return e[2], e[3], e[4] end
     end,
   }
 end
 local function web(base)
-  local id = "&id=" .. os.getComputerID()
+  local id = "id=" .. os.getComputerID()
   return {
     send = function(path, body)
       count = count + 1
-      local url = base .. path .. id .. "&n=" .. count
+      local url = base .. path .. (path:find("?", 1, true) and "&" or "?") .. id .. "&n=" .. count
       http.request({url = url, body = body, method = body and "POST" or "GET", binary = true, timeout = 40})
       return url
     end,
@@ -33,8 +33,9 @@ local function web(base)
   }
 end
 -- como em tv.lua: o mod; senão nexus.tv; senão o endereço padrão, se responder
-local function find()
-  if nexus_tunnel then return mod(nexus_tunnel) end
+-- name: o canal ("tunnel" ou "doom"); api: o global nexus_NOME do mod, se houver
+local function find(name, api)
+  if api then return mod(api, "nexus_" .. name .. "_response") end
   local url = settings.get("nexus.tv")
   if url then return web(url) end
   local r = http.get({url = PADRAO .. "/ok", timeout = 3})
@@ -72,7 +73,7 @@ local function encode(headers)
 end
 
 local function open(o)
-  local relay = find()
+  local relay = find("tunnel", nexus_tunnel)
   if not relay then return nil, "túnel precisa do nexus-relay.jar (no servidor ou em nexus.tv)" end
   local waiting = {} -- marca do pedido -> tipo
   local key, closed, sent, replies = nil, false, false, 0
@@ -153,4 +154,4 @@ local function open(o)
   return t
 end
 
-return {open = open}
+return {open = open, find = find}

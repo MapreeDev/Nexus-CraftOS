@@ -23,8 +23,10 @@ jobs:
       - name: Gerar o jar da versão e o SHA-256
         run: |
           sh relay/build.sh "${GITHUB_REF_NAME#v}"
-          cd relay/build && sha256sum nexus-relay.jar > nexus-relay.jar.sha256
+          sh relay/doom/build.sh "${GITHUB_REF_NAME#v}"
+          (cd relay/build && sha256sum nexus-relay.jar > nexus-relay.jar.sha256)
+          cd relay/doom/build && sha256sum nexus-doom.jar nexus-doom-sources.jar > nexus-doom.sha256
       - name: Publicar a release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" relay/build/nexus-relay.jar relay/build/nexus-relay.jar.sha256 --verify-tag --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" relay/build/nexus-relay.jar relay/build/nexus-relay.jar.sha256 relay/doom/build/nexus-doom.jar relay/doom/build/nexus-doom-sources.jar relay/doom/build/nexus-doom.sha256 --verify-tag --generate-notes

@@ -49,6 +49,10 @@ Em "Arquivos" abrem páginas `.html`, texto, imagens, `.dfpwm` (no speaker), `.b
 
 Um computador pode publicar um servidor HTTP na internet pelo `nexus-relay.jar` e pelo `cloudflared` instalado no servidor do jogo. Vem **desligado**: o dono liga com `tunnel.enabled=true` em `config/nexus-relay.properties` e desliga apagando a linha. Qualquer pessoa com o endereço acessa, sem senha. Configuração, limites e riscos em [`relay/README.md`](relay/README.md#túnel-servidor-do-jogo-aberto-para-fora).
 
+## Doom
+
+`doom` abre o Doom clássico no monitor avançado e no computador, se o dono do servidor ligar (segundo jar, `nexus-doom.jar`, e um WAD, como o Freedoom). Setas andam, Ctrl ou F atira, Backspace abre o menu, Q segurado sai. Instalação e teclas em [`relay/README.md`](relay/README.md#doom).
+
 ## Jogadores
 
 Com o jar como mod no servidor, um programa pode saber quem está online, quem está perto e quem está com a tela daquele computador aberta (só nome e uuid, somente leitura). Vem ligado; `players.enabled=false` desliga. Detalhes em [`relay/README.md`](relay/README.md#jogadores-só-no-mod).

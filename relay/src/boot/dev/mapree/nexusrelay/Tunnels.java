@@ -237,8 +237,8 @@ public final class Tunnels implements AutoCloseable {
         stopping.clear();
     }
 
-    /** o lado do computador por HTTP, na porta do relay (sem o mod); o id e o que ele declara */
-    void control(HttpExchange x) throws IOException {
+    /** o lado do computador por HTTP, na porta do relay (sem o mod); o id e o que ele declara. Publico: o Relay vem de outro carregador de classes */
+    public void control(HttpExchange x) throws IOException {
         var target = target(x);
         var id = query(String.valueOf(x.getRequestURI().getRawQuery())).getOrDefault("id", "");
         var body = x.getRequestBody().readNBytes(config.maxBody() + MAX_HEADER_BYTES + 2);

@@ -12,7 +12,8 @@ import java.util.concurrent.*;
  * Pedido: "id caminho\n". Resposta: "id status tamanho\n" + bytes.
  */
 public final class Child implements AutoCloseable {
-    private final Path jar, cache;
+    private final List<String> command;
+    private final String name;
     private final long idleMillis;
     private final Map<Long, CompletableFuture<Reply>> waiting = new HashMap<>();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> daemon(r, "nexus-relay-idle"));
@@ -24,8 +25,15 @@ public final class Child implements AutoCloseable {
     }
 
     Child(Path jar, Path cache, long idleMillis) {
-        this.jar = jar;
-        this.cache = cache;
+        this(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Xmx320m", "-Xss1m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=4",
+                "-Dnexusrelay.cache=" + cache, "-cp", jar.toString(), Boot.class.getName(), "--pipe"), idleMillis, "conversor de v\u00eddeo");
+    }
+
+    /** qualquer processo Java que fale o mesmo cano (o do Doom tambem) */
+    Child(List<String> command, long idleMillis, String name) {
+        this.command = command;
+        this.name = name;
         this.idleMillis = idleMillis;
         long every = Math.max(100, idleMillis / 10);
         timer.scheduleWithFixedDelay(this::reap, every, every, TimeUnit.MILLISECONDS);
@@ -42,7 +50,7 @@ public final class Child implements AutoCloseable {
             out.write((id + " " + path + "\n").getBytes(StandardCharsets.UTF_8));
             out.flush();
         } catch (IOException e) {
-            f.complete(Reply.text(502, "O conversor de v\u00eddeo n\u00e3o iniciou: " + e.getMessage()));
+            f.complete(Reply.text(502, "O " + name + " n\u00e3o iniciou: " + e.getMessage()));
         }
         return f;
     }
@@ -55,9 +63,7 @@ public final class Child implements AutoCloseable {
         boolean windows = System.getProperty("os.name").startsWith("Windows");
         List<String> cmd = new ArrayList<>();
         if (!windows && Files.isExecutable(Path.of("/usr/bin/nice"))) cmd.addAll(List.of("/usr/bin/nice", "-n", "10"));
-        cmd.addAll(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Xmx320m", "-Xss1m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=4",
-                "-Dnexusrelay.cache=" + cache, "-cp", jar.toString(), Boot.class.getName(), "--pipe"));
+        cmd.addAll(command);
         var p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.INHERIT).start();
         if (windows) {
             new ProcessBuilder("powershell", "-NoProfile", "-Command",
@@ -94,7 +100,7 @@ public final class Child implements AutoCloseable {
                 lost = new ArrayList<>(waiting.values());
                 waiting.clear();
             }
-            lost.forEach(f -> f.complete(Reply.text(502, "O conversor de v\u00eddeo parou")));
+            lost.forEach(f -> f.complete(Reply.text(502, "O " + name + " parou")));
         }
     }
 

@@ -14,8 +14,11 @@ public final class NexusRelayMod {
         ComputerCraftAPI.registerAPIFactory(computer -> new RelayApi(computer, child));
         Runtime.getRuntime().addShutdownHook(new Thread(child::close));
         var tunnels = new Tunnels(TunnelConfig.load(TunnelConfig.FILE), System.out::println);
-        ComputerCraftAPI.registerAPIFactory(computer -> new TunnelApi(computer::getID, computer::queueEvent, tunnels));
+        ComputerCraftAPI.registerAPIFactory(computer -> ChannelApi.tunnel(computer::getID, computer::queueEvent, tunnels));
         Runtime.getRuntime().addShutdownHook(new Thread(tunnels::close));
+        var doom = new Doom(DoomConfig.load(TunnelConfig.FILE), System.out::println);
+        ComputerCraftAPI.registerAPIFactory(computer -> ChannelApi.doom(computer::getID, computer::queueEvent, doom));
+        Runtime.getRuntime().addShutdownHook(new Thread(doom::close));
         boolean players = PlayersApi.enabled(TunnelConfig.FILE);
         var tickets = new Tickets(System::currentTimeMillis);
         ComputerCraftAPI.registerAPIFactory(computer -> new PlayersApi(computer, computer::queueEvent, players, tickets));

@@ -414,7 +414,7 @@ public final class TunnelTest {
         };
         var cf = fake("mod", "exec sleep 60");
         try (var t = tunnels(config(cf, ""), 2000, 60_000, 200)) {
-            var api = new TunnelApi(() -> 9, queue, t);
+            var api = ChannelApi.tunnel(() -> 9, queue, t);
             check(api.getNames()[0].equals("nexus_tunnel"), "nome do global");
             long id = api.send("/tunnel/open?p=80&id=1", null);
             await(() -> !events.isEmpty(), "sem evento");

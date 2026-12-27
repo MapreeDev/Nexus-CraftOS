@@ -59,6 +59,45 @@ tunnel.rps=20
 
 **Desligar:** tire `tunnel.enabled=true` e reinicie. Parar o relay ou o servidor encerra os processos `cloudflared`.
 
+## Doom
+
+`doom` no computador abre o Doom clássico no monitor avançado e no próprio computador, com som se houver alto-falante. O jogo roda no servidor, num processo Java por computador, com um segundo jar (`nexus-doom.jar`); o computador só recebe as letras que mudaram e manda as teclas.
+
+**Vem desligado.** O dono do servidor baixa `nexus-doom.jar` da release, põe um arquivo de jogo (WAD) onde quiser e configura `config/nexus-relay.properties` (o mesmo do túnel), depois reinicia:
+
+```properties
+doom.enabled=true
+# fora da pasta mods: não é um mod
+doom.jar=/srv/minecraft/nexus-doom.jar
+doom.wad=/srv/minecraft/freedoom1.wad
+# valores padrão: partidas ao mesmo tempo e heap de cada uma, em MB
+doom.sessions=2
+doom.memory=96
+```
+
+WAD: o relay não baixa nada. Use o [Freedoom](https://github.com/freedoom/freedoom/releases/tag/v0.13.0) (livre, BSD; `freedoom-0.13.0.zip`, arquivo `freedoom1.wad`) ou o seu Doom (registrado ou shareware).
+
+| tecla | ação |
+|---|---|
+| setas, W S | andar e virar (nos menus, escolher) |
+| A D | andar de lado |
+| Ctrl ou F | atirar |
+| espaço ou E | usar (portas) |
+| Shift | correr |
+| 1 a 7 | armas |
+| Enter, Y, N | confirmar |
+| Backspace | menu (o CC: Tweaked não entrega o Esc: ele fecha a tela do computador) |
+| Tab | mapa |
+| Q segurado, ou Ctrl+T | sair |
+
+Com o Ctrl apertado, prefira as setas: segurar Ctrl+S desliga o computador e Ctrl+R reinicia (é do CC: Tweaked). No monitor, o toque vale por área, numa grade de 3x3: Esc, frente, Enter; virar, atirar, virar; usar, trás, próxima arma.
+
+A imagem sai em 4:3 (num monitor de 164x52, 104x52 letras), com 15 cores da cena mais o preto, até 20 quadros por segundo. Tem os efeitos sonoros, sem música. Jogo salvo dura só a partida. A partida fecha quando o programa sai, o computador é desligado ou fica 15 s sem pedir quadro; uma por computador, e um computador não vê nem controla a de outro (sem o mod, o id é o que o computador declara).
+
+Medido com Freedoom 0.13.0 na E1M1, monitor 164x52 e computador ao mesmo tempo: 26% de um núcleo, cerca de 240 MB de memória do processo (`doom.memory=64` também funciona), 21 quadros por segundo girando, 20 a 50 ms da tecla ao quadro na mesma máquina.
+
+**Por que um jar à parte:** um erro ou estouro de memória do jogo não derruba o servidor, e o mod não cresce para quem não usa. O motor é o [doomgeneric](https://github.com/ozkl/doomgeneric) (código do Doom, GPL) compilado para WebAssembly e rodado pelo [Chicory](https://github.com/dylibso/chicory) (Java puro, Apache-2.0): sem código nativo e sem AWT. O código dele não está neste repositório: `doom/build.sh` baixa as versões fixadas em `doom/deps.txt` (conferindo o SHA-256), junta a adaptação de `doom/c` e `doom/java` (GPL-3.0-or-later, `doom/LICENSE`) e gera `doom/build/nexus-doom.jar` e `nexus-doom-sources.jar`, os dois publicados na release. Precisa de Linux x86_64 (o compilador wasi-sdk, cerca de 200 MB); o jar gerado roda em qualquer plataforma.
+
 ## Jogadores (só no mod)
 
 Com o jar na pasta `mods`, `src/nexus/players.lua` mostra quem está no jogo. Somente leitura:
@@ -138,6 +177,7 @@ Os filmes livres são da Blender Foundation (CC BY).
 
 ## Desenvolver
 
+- `doom/build.sh [versão]`: o jar do Doom (acima). Os testes usam um Doom falso e não precisam dele nem de WAD. Para ver o que o monitor mostraria com o jogo de verdade: relay rodando com o Doom ligado e, na raiz, `mkdir -p test/out && luajit test/doom_e2e.lua http://127.0.0.1:8791 fotos` (PNGs em `test/out`).
 - `./build.sh [versão]`: baixa as dependências de `deps.txt` (conferindo o SHA-256) e gera `build/nexus-relay.jar`. Sem Gradle.
 - `./test.sh`: compila e testa; com LuaJIT instalado, roda também o navegador contra um relay e um servidor de mídia locais (`test/e2e.lua`).
 - `luajit test/tv.lua play` (na raiz, com o relay rodando na porta 8791): o player do Nexus contra o relay. O site da Blender responde 429 se os testes forem repetidos em sequência; espere um minuto.
