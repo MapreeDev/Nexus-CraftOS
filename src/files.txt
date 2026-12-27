@@ -19,6 +19,7 @@ nexus/js/lex.lua
 nexus/js/lib.lua
 nexus/js/lib2.lua
 nexus/js/parse.lua
+nexus/js/webapi.lua
 nexus/tv.lua
 nexus/version.lua
 nexus/web.lua

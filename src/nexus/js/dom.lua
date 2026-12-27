@@ -4,6 +4,7 @@
 return function(R, o)
 local NULL, unpack = R.NULL, table.unpack or unpack
 local C = o.css
+local X = o.dom -- engine/dom.lua: leitor e escritor de HTML/SVG
 local root = o.root
 local D = {}
 local wrap, dispatch
@@ -26,8 +27,9 @@ local custom = setmetatable({}, {__mode = "k"}) -- no -> prototipo da classe reg
 local function protoFor(n, doc)
   if doc then return protos.Document end
   if n.text then return protos.Text end
+  if n.comment then return protos.Comment end
   if n.tag == "#fragment" then return protos.DocumentFragment end
-  return custom[n] or n.svg and protos.SVGElement or protos[n.tag] or protos.HTMLElement
+  return custom[n] or (n.svg or n.ns) and protos.SVGElement or protos[n.tag] or protos.HTMLElement
 end
 
 local function str(v) if v == nil then return "undefined" elseif v == NULL then return "null" end return R.TOS and R.TOS(v) or tostring(v) end
@@ -44,7 +46,7 @@ local function obj(t)
   for k, v in pairs(t or {}) do R.S(x, k, v) end
   return x
 end
-local function changed() o.changed() end
+local function changed() o.changed() if D.onchange then D.onchange() end end -- webapi.lua: MutationObserver
 
 -- ===== arvore =====
 local nodes = setmetatable({}, {__mode = "k"}) -- objeto JS -> no
@@ -56,7 +58,15 @@ local function index(n)
   if not p then return end
   for i, c in ipairs(p.children) do if c == n then return i, p end end
 end
+-- mudou algo dentro de um <svg>: o texto dele sera refeito antes do proximo desenho
+local function touch(n)
+  while n do
+    if n.tag == "svg" and n.ns then n.stale = true end
+    n = n.parent
+  end
+end
 local function detach(n)
+  touch(n.parent)
   local i, p = index(n)
   if i then table.remove(p.children, i) end
   n.parent, n.sib, n.idx = nil, nil, nil
@@ -70,6 +80,7 @@ local function classes(n)
   else n.cls = nil end
 end
 local function setAttr(n, k, v)
+  touch(n)
   n.attrs[k] = v
   if k == "class" then classes(n)
   elseif k == "value" then n.val, n.cur = nil, nil
@@ -93,17 +104,20 @@ end
 local function element(tag) return {tag = tag, attrs = {}, children = {}} end
 local function textOf(n, out)
   if n.text then out[#out + 1] = n.text return end
-  if n.code then out[#out + 1] = n.code end
+  if n.code and not n.ghost then out[#out + 1] = n.code end
   for _, c in ipairs(n.children or {}) do textOf(c, out) end
 end
 local function text(n) local out = {} textOf(n, out) return table.concat(out) end
 local function clone(n, deep)
   if n.text then return {text = n.text} end
+  if n.comment then return {comment = n.comment} end
   local c = element(n.tag)
+  c.ns, c.ghost = n.ns, n.ghost
   for k, v in pairs(n.attrs) do c.attrs[k] = v end
   c.code, c.svg, c.val, c.on, c.sel = n.code, n.svg, n.val, n.on, n.sel
   classes(c)
-  if deep then for i, k in ipairs(n.children) do local d = clone(k, true) d.parent = c c.children[i] = d end end
+  if deep then for i, k in ipairs(n.children) do local d = clone(k, true) d.parent = c c.children[i] = d end
+  elseif c.svg then c.svg, c.stale = "", true end
   return c
 end
 -- nos a inserir: fragmento entrega os filhos; texto vira no
@@ -127,11 +141,14 @@ local function insert(p, list, before)
     table.insert(p.children, at, c)
     c.parent = p
   end
+  touch(p)
   changed()
 end
-local function fromHtml(s)
+local function fromHtml(s, ctx)
   -- aspa sobrando depois de um valor (class="x"") faz o leitor de HTML engolir o resto
-  local r = o.parse((s:gsub('(="[^"<>]*")"+([%s/>])', "%1%2")))
+  s = s:gsub('(="[^"<>]*")"+([%s/>])', "%1%2")
+  if ctx and ctx.ns then return X.xml(s, o.entities, {tag = "#fragment", attrs = {}, children = {}}).children end
+  local r = o.parse(s)
   local out = {}
   local function body(n)
     for _, c in ipairs(n.children) do
@@ -141,19 +158,7 @@ local function fromHtml(s)
   body(r)
   return out
 end
-local VOID = {area = 1, base = 1, br = 1, col = 1, embed = 1, hr = 1, img = 1, input = 1, link = 1, meta = 1, source = 1, track = 1, wbr = 1}
-local function esc(s) return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
-local function html(n, out)
-  if n.text then out[#out + 1] = esc(n.text) return end
-  if n.svg then out[#out + 1] = n.svg return end
-  out[#out + 1] = "<" .. n.tag
-  for k, v in pairs(n.attrs) do out[#out + 1] = " " .. k .. '="' .. esc(v):gsub('"', "&quot;") .. '"' end
-  out[#out + 1] = ">"
-  if VOID[n.tag] then return end
-  if n.code then out[#out + 1] = n.code end
-  for _, c in ipairs(n.children) do html(c, out) end
-  out[#out + 1] = "</" .. n.tag .. ">"
-end
+local html = X.serialize
 local function inner(n) if n.code then return n.code end local out = {} for _, c in ipairs(n.children) do html(c, out) end return table.concat(out) end -- script e style: o texto fica em code
 
 -- ===== seletores (o casador do css.lua) =====
@@ -471,13 +476,18 @@ method("getElementsByName", 1, function(n, s) return list(query(n, '[name="' .. 
 method("createElement", 1, function(_, t) return wrap(element(str(t):lower())) end)
 method("createElementNS", 2, function(_, ns, t)
   local n = element(str(t):lower())
-  if str(ns):find("svg", 1, true) then custom[n] = protos.SVGElement end
+  if str(ns):find("svg", 1, true) then
+    n.ns = "svg"
+    if n.tag == "svg" then n.svg, n.stale = "", true end
+  end
   return wrap(n)
 end)
 method("createTextNode", 1, function(_, s) return wrap({text = str(s)}) end)
-method("createComment", 1, function() return wrap({text = ""}) end)
+method("createComment", 1, function(_, s) return wrap({comment = str(s)}) end)
 method("createDocumentFragment", 0, function() return wrap(element("#fragment")) end)
 method("getAttribute", 1, function(n, k) return n.attrs[str(k):lower()] or NULL end)
+method("setAttributeNS", 3, function(n, _, k, v) setAttr(n, str(k):lower(), str(v)) end)
+method("removeAttributeNS", 2, function(n, _, k) setAttr(n, str(k):lower(), nil) end)
 method("setAttribute", 2, function(n, k, v) setAttr(n, str(k):lower(), str(v)) end)
 method("removeAttribute", 1, function(n, k) setAttr(n, str(k):lower(), nil) end)
 method("hasAttribute", 1, function(n, k) return n.attrs[str(k):lower()] ~= nil end)
@@ -501,6 +511,19 @@ method("before", 1, function(n, ...) local p = n.parent if p then insert(p, many
 method("after", 1, function(n, ...) local i, p = index(n) if i then insert(p, many(...), p.children[i + 1]) end end)
 method("cloneNode", 0, function(n, deep) return wrap(clone(n, truthy(deep))) end)
 method("contains", 1, function(n, c) local x = node(c) while x do if x == n then return true end x = x.parent end return false end)
+local function equal(a, b)
+  if a == b then return true end
+  if a.tag ~= b.tag or a.text ~= b.text or a.comment ~= b.comment or a.code ~= b.code then return false end
+  if not a.attrs then return true end
+  for k, v in pairs(a.attrs) do if b.attrs[k] ~= v then return false end end
+  for k in pairs(b.attrs) do if a.attrs[k] == nil then return false end end
+  local x, y = a.children, b.children
+  if #x ~= #y then return false end
+  for i = 1, #x do if not equal(x[i], y[i]) then return false end end
+  return true
+end
+method("isEqualNode", 1, function(n, o) local x = node(o) return x ~= nil and equal(n, x) end)
+method("isSameNode", 1, function(n, o) return node(o) == n end)
 method("hasChildNodes", 0, function(n) return #(n.children or {}) > 0 end)
 method("matches", 1, function(n, s) return matches(n, str(s)) end)
 method("closest", 1, function(n, s)
@@ -521,12 +544,12 @@ method("insertAdjacentElement", 2, function(n, w, c) adjacent(n, w, incoming(c))
 method("insertAdjacentText", 2, function(n, w, s) adjacent(n, w, {{text = str(s)}}) end)
 method("getBoundingClientRect", 0, function(n)
   local x, y, w, h = 0, 0, 0, 0
-  if o.rect then x, y, w, h = o.rect(n) end
+  if o.rect then x, y, w, h = o.rect(n) y = y - (o.scrollPos and o.scrollPos() or 0) end
   return obj{x = x, y = y, left = x, top = y, width = w, height = h, right = x + w, bottom = y + h}
 end)
 method("focus", 0, function(n) if o.focus then o.focus(n) end end)
 method("blur", 0, function() if o.focus then o.focus() end end)
-method("scrollIntoView", 0, function(n) if o.focus then o.focus(n, true) end end)
+method("scrollIntoView", 0, function(n) if o.scroll then o.scroll(n) end end)
 method("click", 0, function(n) D.click(n) end)
 method("submit", 0, function(n) if o.submit then o.submit(n) end end)
 method("requestSubmit", 0, function(n) if dispatch(n, makeEvent("submit", {bubbles = true, cancelable = true})) and o.submit then o.submit(n) end end)
@@ -536,8 +559,9 @@ local REFLECT = {id = "id", className = "class", name = "name", placeholder = "p
 local URLS = {href = "href", src = "src", action = "action"}
 local BOOL = {disabled = "disabled", hidden = "hidden", required = "required", readOnly = "readonly", multiple = "multiple", open = "open"}
 local NODE_GET = {
-  nodeType = function(n) return n.text and 3 or n == root and 9 or n.tag == "#fragment" and 11 or 1 end,
-  nodeName = function(n) return n.text and "#text" or n == root and "#document" or n.tag:upper() end,
+  nodeType = function(n) return n.text and 3 or n.comment and 8 or n == root and 9 or n.tag == "#fragment" and 11 or 1 end,
+  nodeName = function(n) return n.text and "#text" or n.comment and "#comment" or n == root and "#document" or n.ns and (X.CASE[n.tag] or n.tag) or n.tag:upper() end,
+  namespaceURI = function(n) if n.text or n.comment then return nil end return n.ns and "http://www.w3.org/2000/svg" or "http://www.w3.org/1999/xhtml" end,
   parentNode = function(n) return opt(n.parent) end,
   parentElement = function(n) return n.parent and n.parent ~= root and wrap(n.parent) or NULL end,
   childNodes = function(n) local out = {} for i, c in ipairs(n.children or {}) do out[i] = c end return list(out) end,
@@ -551,14 +575,14 @@ local NODE_GET = {
   previousSibling = function(n) return sibling(n, -1) end,
   nextElementSibling = function(n) return sibling(n, 1, true) end,
   previousElementSibling = function(n) return sibling(n, -1, true) end,
-  textContent = text,
-  nodeValue = function(n) return n.text or NULL end,
-  data = function(n) return n.text end,
+  textContent = function(n) return n.comment or text(n) end,
+  nodeValue = function(n) return n.text or n.comment or NULL end,
+  data = function(n) return n.text or n.comment end,
   isConnected = function(n) while n.parent do n = n.parent end return n == root end,
   ownerDocument = function() return wrap(root) end,
 }
 local EL_GET = {
-  tagName = function(n) return n.tag:upper() end, localName = function(n) return n.tag end,
+  tagName = function(n) return n.ns and (X.CASE[n.tag] or n.tag) or n.tag:upper() end, localName = function(n) return n.tag end,
   innerText = text, innerHTML = inner,
   outerHTML = function(n) local out = {} html(n, out) return table.concat(out) end,
   style = styleObj, classList = classList, dataset = dataset,
@@ -573,7 +597,10 @@ local EL_GET = {
 }
 for _, k in ipairs{"offsetWidth", "clientWidth", "scrollWidth"} do EL_GET[k] = function(n) if o.rect then local _, _, w = o.rect(n) return w end return 0 end end
 for _, k in ipairs{"offsetHeight", "clientHeight", "scrollHeight"} do EL_GET[k] = function(n) if o.rect then local _, _, _, h = o.rect(n) return h end return 0 end end
-for _, k in ipairs{"offsetTop", "offsetLeft", "scrollTop", "scrollLeft"} do EL_GET[k] = function() return 0 end end
+EL_GET.offsetLeft = function(n) if o.rect then return (o.rect(n)) end return 0 end
+EL_GET.offsetTop = function(n) if o.rect then local _, y = o.rect(n) return y end return 0 end
+EL_GET.scrollLeft = function() return 0 end
+EL_GET.scrollTop = function(n) return (n.tag == "html" or n.tag == "body") and o.scrollPos and o.scrollPos() or 0 end
 
 local DOC_GET = {
   documentElement = function() return opt(walk(root, function(c) return c.tag == "html" end)) end,
@@ -592,18 +619,21 @@ local DOC_GET = {
 D.cookies = o.cookies or {}
 
 local function setter(n, k, v)
-  if n.text then
-    if k == "textContent" or k == "data" or k == "nodeValue" then n.text = str(v) changed() return true end
+  if n.text or n.comment then
+    if k == "textContent" or k == "data" or k == "nodeValue" then
+      if n.comment then n.comment = str(v) else n.text = str(v) end
+      touch(n.parent) changed() return true
+    end
     return
   end
   if k == "textContent" or k == "innerText" then
     for i = #n.children, 1, -1 do detach(n.children[i]) end
     n.val = nil
     local s = v == NULL and "" or str(v)
-    if n.code then n.code = s elseif s ~= "" then insert(n, {{text = s}}) else changed() end
+    if n.code then n.code = s elseif s ~= "" then insert(n, {{text = s}}) else touch(n) changed() end
   elseif k == "innerHTML" then
     for i = #n.children, 1, -1 do detach(n.children[i]) end
-    insert(n, fromHtml(str(v)))
+    insert(n, fromHtml(str(v), n))
   elseif k == "outerHTML" then local p = n.parent if p then insert(p, fromHtml(str(v)), n) detach(n) end
   elseif REFLECT[k] then setAttr(n, REFLECT[k], str(v))
   elseif URLS[k] then setAttr(n, URLS[k], str(v))
@@ -629,10 +659,11 @@ function wrap(n)
   local doc = n == root
   x = host(function(k)
     if type(k) ~= "string" then return end
+    local e = D.ext and D.ext[k] if e then local v = e(n, doc) if v ~= nil then return v end end -- webapi.lua
     if M[k] then return M[k] end
     if doc and DOC_GET[k] then return DOC_GET[k]() end
     if NODE_GET[k] then return NODE_GET[k](n) end
-    if n.text then return end
+    if n.text or n.comment then return end
     if CACHED[k] then
       cache[n] = cache[n] or {}
       cache[n][k] = cache[n][k] or EL_GET[k](n)
@@ -654,7 +685,7 @@ function wrap(n)
   end)
   getmetatable(x).proto = protoFor(n, doc)
   -- "onclick" lido sem valor devolve null, mas a atribuicao precisa vencer
-  if not doc and not n.text then
+  if not doc and not n.text and not n.comment then
     local mt = getmetatable(x)
     local idx, new, own = mt.__index, mt.__newindex, {}
     mt.__index = function(t, k) if own[k] ~= nil then return own[k] end return idx(t, k) end
@@ -684,10 +715,13 @@ function D.click(n)
   n.on = old
   return go_on
 end
-function D.hash(u)
+-- voltar, avancar ou #ancora na mesma pagina; state: o que history.pushState guardou
+function D.pop(u, state, hash)
   D.url = u
-  dispatch(WIN, makeEvent("popstate", {}))
-  dispatch(WIN, makeEvent("hashchange", {}))
+  if state == nil then state = NULL end
+  R.S(R.P(R.global, "history"), "state", state)
+  dispatch(WIN, makeEvent("popstate", {state = state}))
+  if hash then dispatch(WIN, makeEvent("hashchange", {})) end
 end
 function D.loaded()
   D.ready = "interactive"
@@ -717,13 +751,22 @@ for _, k in ipairs{"window", "self", "globalThis", "top", "parent"} do global(k,
 for _, k in ipairs{"addEventListener", "removeEventListener", "dispatchEvent"} do global(k, M[k]) end
 local W, H = o.size()
 global("innerWidth", W) global("innerHeight", H) global("devicePixelRatio", 1)
-global("scrollX", 0) global("scrollY", 0)
 global("onhashchange", NULL) global("onpopstate", NULL) -- bibliotecas testam se existem
 global("navigator", obj{userAgent = "Mozilla/5.0 (compatible; Nexus; CC: Tweaked)", platform = "Linux x86_64", vendor = "", maxTouchPoints = 1, hardwareConcurrency = 1, cookieEnabled = true, language = "pt-BR", languages = array{"pt-BR", "pt", "en"}, onLine = true})
 global("alert", fn("alert", 1, function(_, s) o.status(s == nil and "" or str(s)) end))
 global("confirm", fn("confirm", 1, function(_, s) o.status(str(s)) return false end))
 global("prompt", fn("prompt", 1, function(_, s) o.status(str(s)) return NULL end))
-global("scrollTo", fn("scrollTo", 2, function() end))
+do
+  local function pos() return o.scrollPos and o.scrollPos() or 0 end
+  local function to(add) return function(_, x, y)
+    if type(x) == "table" then y = x.top end
+    y = tonumber(y)
+    if y and o.scroll then o.scroll(nil, math.max(0, y + (add and pos() or 0))) end
+  end end
+  for _, k in ipairs{"scrollTo", "scroll"} do global(k, fn(k, 2, to(false))) end
+  global("scrollBy", fn("scrollBy", 2, to(true)))
+  global("__pos", fn("pos", 0, pos))
+end
 global("getComputedStyle", fn("getComputedStyle", 1, function(_, el)
   local n = node(el)
   if not n then return obj{} end
@@ -741,6 +784,11 @@ global("matchMedia", fn("matchMedia", 1, function(_, q)
 end))
 global("__resolve", fn("resolve", 1, function(_, u) return o.resolve(str(u)) or str(u) end))
 global("__go", fn("go", 1, function(_, u) local t = o.resolve(str(u)) if t then o.navigate(t) end end))
+global("__push", fn("push", 2, function(_, u, old)
+  local t = o.resolve(str(u))
+  if t then D.url = t if o.address then o.address(t, true, old) end end
+end))
+global("__hist", fn("hist", 1, function(_, n) if o.history then o.history(tonumber(n) or 0) end end))
 global("__url", fn("url", 1, function(_, u)
   if u ~= nil and u ~= NULL then D.url = o.resolve(str(u)) or D.url if o.address then o.address(D.url) end end
   return D.url or o.url
@@ -772,7 +820,7 @@ global("sessionStorage", storage("session"))
 local PRELUDE = [==[
 // dentro de classe o motor analisa tudo de uma vez (sem corpo preguicoso)
 (class { static run(g){
-var http = g.__http, go = g.__go, url = g.__url, resolve = g.__resolve;
+var http = g.__http, go = g.__go, url = g.__url, resolve = g.__resolve, push = g.__push, hist = g.__hist;
 function parts(u){ var m = /^(\w+:)\/\/([^\/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/.exec(u) || [];
   var host = m[2] || "", p = host.split(":");
   return {href: u, protocol: m[1] || "", host: host, hostname: p[0] || "", port: p[1] || "", pathname: m[3] || "/", search: m[4] || "", hash: m[5] || "", origin: (m[1] || "") + "//" + host} }
@@ -787,9 +835,12 @@ var location = {assign: function(u){ go(u) }, replace: function(u){ go(u) }, rel
     setTimeout(function(){ g.dispatchEvent(new g.Event("hashchange")) }, 0) }, enumerable: true}) });
 Object.defineProperty(g, "location", {get: function(){ return location }, set: function(v){ go(v) }});
 var history = {state: null, length: 1,
-  pushState: function(s, t, u){ this.state = s; if (u != null) url(u) },
+  pushState: function(s, t, u){ var old = this.state; this.state = s; push(u == null ? url() : u, old) },
   replaceState: function(s, t, u){ this.state = s; if (u != null) url(u) },
-  back: function(){}, forward: function(){}, go: function(){}};
+  back: function(){ hist(-1) }, forward: function(){ hist(1) }, go: function(n){ hist(n || 0) }};
+var pos = g.__pos;
+["scrollY", "pageYOffset"].forEach(function(k){ Object.defineProperty(g, k, {get: function(){ return pos() }, configurable: true}) });
+g.scrollX = g.pageXOffset = 0;
 g.history = history;
 g.fetch = function(input, init){
   var opt = init || {};

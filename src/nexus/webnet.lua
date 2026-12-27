@@ -173,6 +173,6 @@ function M.get(url, post)
   return body, kind, code, url
 end
 
-M.cp = cp
+M.cp, M.urldecode = cp, urldecode
 M.decode, M.entities, M.urlencode = decode, entities, urlencode
 return M

@@ -11,7 +11,7 @@ local C = use("css")(V)
 local L = use("layout")(V, C)
 local P = use("paint")(V)
 local UA = use("ua")
-local M = {V = V, C = C}
+local M = {V = V, C = C, D = D}
 -- janela e tamanho da letra em px de CSS; o zoom divide os dois (164 letras a 150% = 875 px)
 function M.viewport(cols, rows, zoom)
   V.zoom, V.cw, V.ch = zoom, 8 / zoom, 12 / zoom
@@ -35,7 +35,7 @@ function M.parse(o)
   local p = {}
   p.root, p.sheets, p.title, p.classes, p.ids = D.parse(o.html, o.entities, o.tick, o.js)
   p.tags = {html = true, body = true}
-  local function walk(n) for _, c in ipairs(n.children) do if c.tag then p.tags[c.tag] = true walk(c) end end end
+  local function walk(n) for _, c in ipairs(n.children) do if c.tag then p.tags[c.tag] = true if c.tag ~= "svg" then walk(c) end end end end
   walk(p.root)
   local want = {}
   for _, s in ipairs(p.sheets) do if s.href then want[#want + 1] = s.href end end
@@ -57,7 +57,8 @@ function M.rescan(p)
         tags[c.tag] = true
         if c.attrs.id then ids[c.attrs.id] = true end
         for w in pairs(c.cls or {}) do classes[w] = true end
-        walk(c)
+        if c.stale then D.redraw(c) end
+        if c.tag ~= "svg" then walk(c) end
       end
     end
   end
@@ -110,7 +111,7 @@ function snapshot(p)
         if c.tag == "input" or c.tag == "textarea" or c.tag == "option" then
           out[#out + 1], c.uck, c.uev = c, C.checkedNow(c), C.emptyNow(c)
         end
-        walk(c)
+        if c.tag ~= "svg" then walk(c) end
       end
     end
   end
@@ -171,7 +172,7 @@ local function styles(pg, roots)
   local function walk(n, pd, pv)
     local d, v = C.compute(bk, n, pd, pv)
     out[n] = {d, bk.pe.before and C.compute(bk, n, d, v, "before") or false, bk.pe.after and C.compute(bk, n, d, v, "after") or false}
-    if d.display ~= "none" then for _, c in ipairs(number(n)) do walk(c, d, v) end end
+    if d.display ~= "none" and n.tag ~= "svg" then for _, c in ipairs(number(n)) do walk(c, d, v) end end
   end
   local function covered(r)
     local n = r.parent

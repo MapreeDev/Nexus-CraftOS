@@ -118,6 +118,123 @@ local function flatten(d, step)
   end
   return polys
 end
+-- icones que todo site usa: reconhecidos pela geometria (contorno perto das linhas do modelo, e o modelo todo coberto)
+-- e desenhados ponto a ponto. Linhas em 0..1 da caixa do desenho.
+local function ringAt(c, r) local t = {} for i = 0, 16 do t[#t + 1] = c + r * cos(i * math.pi / 8) t[#t + 1] = c + r * sin(i * math.pi / 8) end return t end
+local ICONS = {
+  {"x", {{0, 0, 1, 1}, {1, 0, 0, 1}}, {"#.#/.#./#.#", "#...#/.#.#./..#../.#.#./#...#"}},
+  {"plus", {{.5, 0, .5, 1}, {0, .5, 1, .5}}, {".#./###/.#.", "..#../..#../#####/..#../..#.."}},
+  {"check", {{0, .55, .33, 1, 1, 0}}, {"..#/#.#/.#.", "...#/#.#./.#..", "....#/...#./#.#../.#..."}, 1.3},
+  {"down", {{0, 0, .5, 1, 1, 0}}, {"#.#/.#.", "#..#/.##.", "#...#/.#.#./..#.."}, 2},
+  {"up", {{0, 1, .5, 0, 1, 1}}, {".#./#.#", ".##./#..#", "..#../.#.#./#...#"}, 2},
+  {"right", {{0, 0, 1, .5, 0, 1}}, {"#./.#/#.", "#../.#./..#/.#./#.."}, .5},
+  {"left", {{1, 0, 0, .5, 1, 1}}, {".#/#./.#", "..#/.#./#../.#./..#"}, .5},
+  {"menu", {{0, 0, 1, 0}, {0, .5, 1, .5}, {0, 1, 1, 1}}, {"####/..../####", "#####/...../#####/...../#####"}, 1.3},
+  {"arrow-right", {{0, .5, 1, .5}, {.5, 0, 1, .5, .5, 1}}, {"..#./####/..#.", "..#../...#./#####/...#./..#.."}},
+  {"arrow-left", {{0, .5, 1, .5}, {.5, 0, 0, .5, .5, 1}}, {".#../####/.#..", "..#../.#.../#####/.#.../..#.."}},
+  {"arrow-down", {{.5, 0, .5, 1}, {0, .5, .5, 1, 1, .5}}, {".#./.#./###/.#.", "..#../..#../#.#.#/.###./..#.."}},
+  {"arrow-up", {{.5, 0, .5, 1}, {0, .5, .5, 0, 1, .5}}, {".#./###/.#./.#.", "..#../.###./#.#.#/..#../..#.."}},
+  {"arrow-up-right", {{0, 1, 1, 0}, {.25, 0, 1, 0, 1, .75}}, {"####/..##/.#.#/#...", "#####/...##/..#.#/.#..#/#...."}},
+  {"search", {ringAt(.43, .43), {.74, .74, 1, 1}}, {"###./#.#./###./...#", ".##../#..#./#..#./.##../....#", ".###../#...#./#...#./#...#./.###../.....#"}},
+}
+local function near(x, y, segs, tol)
+  for i = 1, #segs, 4 do
+    local ax, ay, bx, by = segs[i], segs[i + 1], segs[i + 2], segs[i + 3]
+    local dx, dy = bx - ax, by - ay
+    local l = dx * dx + dy * dy
+    local t = l > 0 and max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / l)) or 0
+    local ex, ey = x - ax - t * dx, y - ay - t * dy
+    if ex * ex + ey * ey <= tol then return true end
+  end
+  return false
+end
+local function sample(segs, step, out)
+  for i = 1, #segs, 4 do
+    local ax, ay, dx, dy = segs[i], segs[i + 1], segs[i + 2] - segs[i], segs[i + 3] - segs[i + 1]
+    local k = math.ceil(math.sqrt(dx * dx + dy * dy) / step)
+    for j = 0, k do local t = k > 0 and j / k or 0 out[#out + 1] = ax + dx * t out[#out + 1] = ay + dy * t end
+  end
+  return out
+end
+-- segs: contorno em pontos, {x1,y1,x2,y2,...}; devolve o desenho proprio e a caixa dele, ou nil
+local function known(segs, tw, th)
+  local x1, x2, y1, y2 = 1e9, -1e9, 1e9, -1e9
+  for i = 1, #segs, 2 do x1, x2, y1, y2 = min(x1, segs[i]), max(x2, segs[i]), min(y1, segs[i + 1]), max(y2, segs[i + 1]) end
+  local w, h = x2 - x1, y2 - y1
+  local m = max(w, h)
+  if m < 1.5 or h < 0.5 then return nil end
+  local ink = sample(segs, m / 20, {})
+  if #ink > 1600 then return nil end -- desenho cheio de detalhe: nao e icone simples
+  for _, ic in ipairs(ICONS) do
+    local r = w / h
+    if not ic[4] and r > 0.7 and r < 1.45 or ic[4] and r > ic[4] * 0.6 and r < ic[4] * 1.6 then
+      local t = {}
+      for _, l in ipairs(ic[2]) do
+        for k = 1, #l - 3, 2 do t[#t + 1] = x1 + l[k] * w t[#t + 1] = y1 + l[k + 1] * h t[#t + 1] = x1 + l[k + 2] * w t[#t + 1] = y1 + l[k + 3] * h end
+      end
+      local tol, ok = (m * 0.12) ^ 2, true
+      for i = 1, #ink, 2 do if not near(ink[i], ink[i + 1], t, tol) then ok = false break end end
+      if ok then
+        local model = sample(t, m / 12, {})
+        for i = 1, #model, 2 do if not near(model[i], model[i + 1], segs, tol * 1.2) then ok = false break end end
+      end
+      if ok then
+        local pick
+        for _, v in ipairs(ic[3]) do
+          local gw, gh = v:find("/") - 1, select(2, v:gsub("/", "")) + 1
+          if gw <= tw and gh <= th and (not pick or gw <= w + 2.1 and gh <= h + 3) then pick = {v, gw, gh} end
+        end
+        if pick then return pick[1], pick[2], pick[3], (x1 + x2) / 2, (y1 + y2) / 2 end
+        return nil
+      end
+    end
+  end
+end
+-- <use href="#id"> do proprio desenho vira o que ele aponta (symbol com viewBox: escala para o tamanho do use)
+local function expand(s)
+  if not s:find("<use", 1, true) then return s end
+  local function element(id)
+    local at = s:find("%sid=[\"']" .. id:gsub("%p", "%%%0") .. "[\"']")
+    if not at then return nil end
+    local a = at
+    while a > 1 and s:sub(a, a) ~= "<" do a = a - 1 end
+    local tag, attrs, z = s:match("^<([%a][%w:]*)([^>]*)>()", a)
+    if not tag then return nil end
+    if attrs:sub(-1) == "/" then return tag, attrs:sub(1, -2), "" end
+    local depth, p = 1, z
+    while true do
+      local i, j, close, rest = s:find("<(/?)" .. tag .. "([^>]*)>", p)
+      if not i then return nil end
+      if close == "/" then depth = depth - 1 elseif rest:sub(-1) ~= "/" then depth = depth + 1 end
+      if depth == 0 then return tag, attrs, s:sub(z, i - 1) end
+      p = j + 1
+    end
+  end
+  local n = 0
+  return (s:gsub("<use([^>]-)/?>", function(raw)
+    n = n + 1
+    local id = raw:match("href%s*=%s*[\"']#([^\"']+)[\"']")
+    if not id or n > 40 then return "" end
+    local tag, attrs, body = element(id)
+    if not tag then return "" end
+    local function num(a, k) return tonumber((a:match("%s" .. k .. "%s*=%s*[\"']([%+%-]?[%d%.]+)[\"']"))) end
+    local move = ("translate(%s %s)"):format(num(raw, "x") or 0, num(raw, "y") or 0)
+    if tag == "symbol" then
+      local vb = nums(attrs:match("viewBox%s*=%s*[\"']([^\"']*)") or "")
+      local head = s:match("<svg[^>]*>") or ""
+      local outer = nums(head:match("viewBox%s*=%s*[\"']([^\"']*)") or "")
+      local w, h = num(raw, "width") or outer[3] or vb[3], num(raw, "height") or outer[4] or vb[4]
+      if #vb == 4 and vb[3] > 0 and vb[4] > 0 then
+        local k = min(w / vb[3], h / vb[4])
+        move = move .. (" translate(%f %f) scale(%f) translate(%f %f)"):format((w - vb[3] * k) / 2, (h - vb[4] * k) / 2, k, -vb[1], -vb[2])
+      end
+    else body = "<" .. tag .. attrs .. ">" .. body .. "</" .. tag .. ">" end
+    local keep = raw:gsub("%s[%w:]*href%s*=%s*[\"'][^\"']*[\"']", ""):gsub("%stransform%s*=%s*[\"'][^\"']*[\"']", "")
+    local own = raw:match("%stransform%s*=%s*[\"']([^\"']*)[\"']") or ""
+    local inner = tag == "symbol" and "<g" .. attrs .. ">" .. body .. "</g>" or body
+    return "<g" .. keep .. ' transform="' .. own .. " " .. move .. '">' .. inner .. "</g>"
+  end))
+end
 local SKIP = {defs = true, clippath = true, mask = true, symbol = true, lineargradient = true, radialgradient = true, pattern = true, filter = true, style = true, title = true, desc = true, metadata = true, marker = true, text = true}
 local PROPS = {"fill", "stroke", "stroke-width", "fill-rule", "opacity", "fill-opacity", "stroke-opacity", "display"}
 
@@ -125,7 +242,7 @@ local PROPS = {"fill", "stroke", "stroke-width", "fill-rule", "opacity", "fill-o
 function M.draw(s, cw, ch, tw, th, color, tick)
   tick = tick or function() end
   if #s > 400000 or tw < 1 or th < 1 then return nil, "SVG grande demais" end
-  s = s:gsub("<!%-%-.-%-%->", "")
+  s = expand((s:gsub("<!%-%-.-%-%->", "")))
   local head = s:match("<svg([^>]*)>") or ""
   local at0 = D.attributes("<" .. head, function(x) return x end)
   local vb = nums(at0.viewbox or "")
@@ -228,18 +345,16 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       end
     end
   end
-  local function shape(polys, st)
+  local small = tw <= 12 and th <= 12
+  local list = {} -- formas ja em pontos, pintadas depois que o desenho todo foi visto
+  local cx, cy -- meio dos eixos que tem linha bem no centro de uma grade par
+  local function shape(sh)
+    local pts, st = sh.pts, sh.st
     local m = st.m
     local fc, fo = paintOf(st.fill, st.op * st.fo)
     local sc, so = paintOf(st.stroke, st.op * st.so)
     local thin
     if not fc and not sc then return end
-    local pts = {}
-    for i, p in ipairs(polys) do
-      local t = {closed = p.closed}
-      for k = 1, #p - 1, 2 do t[k], t[k + 1] = m[1] * p[k] + m[3] * p[k + 1] + m[5], m[2] * p[k] + m[4] * p[k + 1] + m[6] end
-      pts[i] = t
-    end
     if fc then
       local e = {}
       for _, p in ipairs(pts) do
@@ -270,7 +385,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     end
     if sc then
       local k = math.sqrt(abs(m[1] * m[4] / SS - m[2] * m[3] / SS))
-      local hw = thin or max(st.sw * k, 0.9) / 2
+      local hw = thin or sh.one and 0.5 or max(st.sw * k, 0.9) / 2
       local e = {}
       local function side(x1, y1, x2, y2) if y2 > y1 then e[#e + 1] = {x1, y1, x2, y2, 1} elseif y2 < y1 then e[#e + 1] = {x2, y2, x1, y1, -1} end end
       for _, p in ipairs(pts) do
@@ -291,6 +406,102 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       end
       fill(e, sc, so, false)
     end
+  end
+  local function add(polys, st, round)
+    local m, pts = st.m, {}
+    for i, p in ipairs(polys) do
+      local t = {closed = p.closed}
+      for k = 1, #p - 1, 2 do t[k], t[k + 1] = m[1] * p[k] + m[3] * p[k + 1] + m[5], m[2] * p[k] + m[4] * p[k + 1] + m[6] end
+      pts[i] = t
+    end
+    local one = small and not round and paintOf(st.stroke, 1) and st.sw * math.sqrt(abs(m[1] * m[4] / SS - m[2] * m[3] / SS)) < 1.5
+    local sh = {pts = pts, st = st, one = one}
+    if small then list[#list + 1] = sh else shape(sh) end -- grande: pinta na hora (entre um tick e outro)
+  end
+  -- cada segmento de reta: fn(poligono, indice do comeco, indice do fim)
+  local function segments(sh, fn)
+    for _, p in ipairs(sh.pts) do
+      local n = #p
+      for q = 3, n - 1, 2 do fn(p, q - 2, q) end
+      if p.closed and n > 4 then fn(p, n - 1, 1) end
+    end
+  end
+  -- traco fino em desenho pequeno: um ponto de largura, com as retas no meio dos pontos (espelhadas em torno do centro)
+  local function snap()
+    local any
+    for _, sh in ipairs(list) do
+      if sh.one then
+        any = true
+        segments(sh, function(p, a, b)
+          local x, y, u, v = p[a], p[a + 1] / SS, p[b], p[b + 1] / SS
+          if abs(y - v) < 0.05 and abs(u - x) > 1 and th % 2 == 0 and abs(y - th / 2) < 0.3 then cy = th / 2 - 0.5 end
+          if abs(x - u) < 0.05 and abs(v - y) > 1 and tw % 2 == 0 and abs(x - tw / 2) < 0.3 then cx = tw / 2 - 0.5 end
+        end)
+      end
+    end
+    if not any then return end
+    for _, sh in ipairs(list) do
+      for _, p in ipairs(sh.pts) do
+        for k = 1, #p - 1, 2 do
+          if cx then p[k] = cx + (p[k] - tw / 2) * (tw - 1) / tw end
+          if cy then p[k + 1] = (cy + (p[k + 1] / SS - th / 2) * (th - 1) / th) * SS end
+        end
+      end
+    end
+    local function fit(v, c)
+      local off = c % 1 == 0 and 0.5 or 0
+      local d = v - c
+      return c + (d < 0 and -1 or 1) * (floor(abs(d) - off + 0.5 + 1e-6) + off)
+    end
+    for _, sh in ipairs(list) do
+      if sh.one then
+        local sx, sy = {}, {}
+        segments(sh, function(p, a, b)
+          local x, y, u, v = p[a], p[a + 1] / SS, p[b], p[b + 1] / SS
+          if abs(y - v) < 0.05 and abs(u - x) > 1 then local n = fit(y, cy or th / 2) * SS sy[#sy + 1] = {p, a + 1, n} sy[#sy + 1] = {p, b + 1, n} end
+          if abs(x - u) < 0.05 and abs(v - y) > 1 then local n = fit(x, cx or tw / 2) sx[#sx + 1] = {p, a, n} sx[#sx + 1] = {p, b, n} end
+        end)
+        for _, t in ipairs{sx, sy} do for _, e in ipairs(t) do e[1][e[2]] = e[3] end end
+      end
+    end
+  end
+  -- o desenho inteiro e um icone conhecido, de uma cor so: devolve a imagem pronta
+  local function icon()
+    if tw > 8 or th > 8 or tw < 3 or th < 3 or #list == 0 or #list > 8 then return nil end
+    local segs, c, a = {}, nil, nil
+    for _, sh in ipairs(list) do
+      local st = sh.st
+      local fc, fo = paintOf(st.fill, st.op * st.fo)
+      local sc, so = paintOf(st.stroke, st.op * st.so)
+      local col = sc or fc
+      if col then
+        if c and abs(c[1] - col[1]) + abs(c[2] - col[2]) + abs(c[3] - col[3]) > 0.1 then return nil end
+        c, a = col, so or fo
+        segments(sh, function(p, i, j)
+          local n = #segs
+          segs[n + 1], segs[n + 2], segs[n + 3], segs[n + 4] = p[i], p[i + 1] / SS, p[j], p[j + 1] / SS
+        end)
+        if not sc then -- preenchimento aberto fecha sozinho
+          for _, p in ipairs(sh.pts) do
+            local n, k = #p, #segs
+            if not p.closed and n > 4 then segs[k + 1], segs[k + 2], segs[k + 3], segs[k + 4] = p[n - 1], p[n] / SS, p[1], p[2] / SS end
+          end
+        end
+      end
+    end
+    if not c or #segs == 0 or #segs > 800 then return nil end
+    local bits, gw, gh, mx, my = known(segs, tw, th)
+    if not bits then return nil end
+    local x0, y0 = max(0, min(tw - gw, floor(mx - gw / 2 + 0.5))), max(0, min(th - gh, floor(my - gh / 2 + 0.5)))
+    local rgb = floor(c[1] * 255 + 0.5) * 65536 + floor(c[2] * 255 + 0.5) * 256 + floor(c[3] * 255 + 0.5)
+    local px, al = {}, {}
+    for i = 1, tw * th do px[i], al[i] = 0, 0 end
+    local y = y0
+    for row in bits:gmatch("[^/]+") do
+      for x = 1, #row do if row:sub(x, x) == "#" then px[y * tw + x0 + x], al[y * tw + x0 + x] = rgb, a end end
+      y = y + 1
+    end
+    return {w = tw, h = th, px = px, a = al, exact = true, words = false}
   end
   local top = {m = base, fill = "#000", stroke = "none", sw = 1, op = 1, fo = 1, so = 1}
   local stack, skip, count = {top}, 0, 0
@@ -368,11 +579,17 @@ function M.draw(s, cw, ch, tw, th, color, tick)
             p = {t}
           elseif name == "polygon" or name == "polyline" then p = {nums(at.points or "")} p[1].closed = name == "polygon"
           elseif name == "line" then p = {{N("x1"), N("y1"), N("x2"), N("y2")}} end
-          if p and #p > 0 then shape(p, st) end
+          if p and #p > 0 then add(p, st, name == "circle" or name == "ellipse") end
         end
       end
     end
   end
+  if not s:find("<text[ >]") then
+    local im = icon()
+    if im then return im end
+  end
+  if small then snap() end
+  for _, sh in ipairs(list) do shape(sh) end
   local px, any = {}, false
   for i = 1, tw * th do
     local a = A[i]

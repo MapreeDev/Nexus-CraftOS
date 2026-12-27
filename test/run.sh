@@ -2,11 +2,10 @@
 # roda os testes; o primeiro uso baixa as paginas para test/cache
 cd "$(dirname "$0")/.." && mkdir -p test/out/js && st=0
 for f in $(find src install.lua -name '*.lua'); do luajit -bl "$f" >/dev/null || st=1; done
-T="install webnet html js/errors js/quotes js/named js/theme js/page image webp webpl ratio bgimg svgfit imgq css js/lib js/lib2 js/dom js/locals js/modules js/apps layout forms states app update zoom"
-# todos ao mesmo tempo; cada um deixa a saida em test/out/NOME.log
-for t in $T; do (luajit test/$t.lua >test/out/$t.log 2>&1; echo $? >test/out/$t.st) & done
+T="install webnet html js/errors js/quotes js/prop js/named js/theme js/samelink js/page image imgwait webp webpl ratio bgimg svgfit icons imgq css js/lib js/lib2 js/dom js/webapi js/locals js/modules js/apps layout forms states app anchor update zoom"
+# um por nucleo (alguns testes medem tempo); cada um deixa a saida em test/out/NOME.log
+echo $T | tr ' ' '\n' | xargs -P "$(nproc 2>/dev/null || echo 2)" -I{} sh -c 'luajit test/{}.lua >test/out/{}.log 2>&1; echo $? >test/out/{}.st'
 luajit test/box/run.lua >test/out/box.log 2>&1; b=$?
-wait
 for t in $T; do
   [ "$(cat test/out/$t.st)" = 0 ] && grep -q OK test/out/$t.log && ! grep -qi falh test/out/$t.log && echo "ok    $t" || { echo "FALHA $t"; tail -5 test/out/$t.log; st=1; }
 done

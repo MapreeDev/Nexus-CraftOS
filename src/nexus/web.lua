@@ -56,6 +56,8 @@ local url, status = "local/home", ""
 local key = url                        -- chave da pagina atual em "saved"
 local parsed                           -- pagina lida (serve para redesenhar em outro tamanho)
 local back, fwd = {}, {}
+-- navegacao dentro da mesma pagina (#ancora, pushState): nav.doc identifica o documento aberto
+local nav = {doc = {}}
 local gen, job, alive = 0, nil, true
 local running                          -- job que o worker esta fazendo (para cancelar)
 local video, relay                     -- id do video no player: enquanto isso, a pagina nao e desenhada
@@ -258,7 +260,7 @@ function wantImg(b, w, h, tw, th)
   return p.img
 end
 local function imager()
-  local inbox = {}
+  local n0, again = 0, false
   local function take(e)
     local u = e[2]
     if (e[1] == "http_success" or e[1] == "http_failure") and flying[u] then
@@ -270,9 +272,9 @@ local function imager()
       note(e[1] .. " " .. u:sub(-50) .. " " .. #s)
       bytes[u] = s
       byteSize = byteSize + #s
+      again = true -- pode ter chegado no meio de uma decodificacao: a fila tem de ser vista de novo
     end
   end
-  local n0, again = 0, false
   local function itick()
     local now = os.epoch("utc")
     if now - n0 < 40 then return end
@@ -485,15 +487,25 @@ local function emit(n, type_, init)
   fire("keyup", k())
   return go_on
 end
+-- endereco completo, com o #fragmento
+function nav.resolve(u)
+  local base, frag = u:match("^([^#]*)(#.*)$")
+  if base == "" then return (url:gsub("#.*", "")) .. frag end
+  local t = W.resolve(url, base or u)
+  return t and t:gsub("#.*", "") .. (frag or "")
+end
 -- so o fragmento mudou: a pagina fica e o script recebe "hashchange"
 local function hashOnly(u)
-  if not (js and js.D and u) then return false end
-  if u:sub(1, 1) == "#" then u = url:gsub("#.*", "") .. u end
+  if not u or url == "local/home" then return false end
+  u = nav.resolve(u) or u
   if not (u:find("#", 1, true) and u:gsub("#.*", "") == url:gsub("#.*", "")) then return false end
-  url, key, js.url = u, u, u
-  local s = js
-  s.tasks[#s.tasks + 1] = function() guard(s.D.hash, u) end
-  os.queueEvent("web_js")
+  if u ~= url then nav.push(u) end
+  if js then
+    local s = js
+    s.tasks[#s.tasks + 1] = function() if s.D then guard(s.D.pop, u, nil, true) end end
+    os.queueEvent("web_js")
+  end
+  nav.toHash()
   drawBars()
   return true
 end
@@ -502,7 +514,7 @@ local function hasScript(n)
     if c.tag then
       if c.tag == "script" then if JSTYPE[(c.attrs.type or ""):lower()] then return true end end
       for k in pairs(c.attrs) do if k:sub(1, 2) == "on" then return true end end
-      if hasScript(c) then return true end
+      if c.tag ~= "svg" and hasScript(c) then return true end
     end
   end
   return false
@@ -529,23 +541,12 @@ local function nodeAt(pg, px, py)
   local href
   for _, l in ipairs(pg.strip and pg.strip.links[py] or {}) do if px >= l[1] and px <= l[2] then href = l[3] end end
   if type(href) == "table" then return href end
-  if href and (js or parsed) then
-    local function find(n)
-      for _, c in ipairs(n.children) do
-        if c.tag == "a" and c.attrs.href == href then return c end
-        local r = c.tag and find(c)
-        if r then return r end
-      end
-    end
-    local n = find((js and js.p or parsed).root)
-    if n then return n end
-  end
   local cw, ch = 8 / pg.zoom, 12 / pg.zoom
   local X, Y, hit = (px - 0.5) * cw, (py - 0.5) * ch, nil
   local function inside(x, y, w, h) return X >= x and X < x + w and Y >= y and Y < y + h end
   local function walk(fr, x, y, n)
     for _, q in ipairs(fr.runs or {}) do
-      if inside(x + q.x, y + q.y - ch / 6, #q.t * cw, ch * 7 / 6) then hit = q.b and q.b.n or n end
+      if inside(x + q.x, y + q.y - ch / 6, #q.t * cw, ch * 7 / 6) then hit = q.b and (q.b.by or q.b.n) or n end
     end
     for _, k in ipairs(fr.kids or {}) do
       local own = k.f.b.n or n
@@ -555,6 +556,19 @@ local function nodeAt(pg, px, py)
   end
   walk(pg.fr, 0, 0)
   while hit and not (hit.tag and hit.parent) do hit = hit.parent end
+  if href then
+    -- o ponto tocado pode cair fora da caixa do link desenhado ali: vale o primeiro com esse endereco
+    local a = hit
+    while a and not (a.tag == "a" and a.attrs.href == href) do a = a.parent end
+    local function find(n)
+      for _, c in ipairs(n.children) do
+        if c.tag == "a" and c.attrs.href == href then return c end
+        local r = c.tag and find(c)
+        if r then return r end
+      end
+    end
+    if not a and (js or parsed) then return find((js and js.p or parsed).root) or hit end
+  end
   return hit
 end
 local function request(u, method, body, headers, cb)
@@ -647,9 +661,9 @@ local function boot(s)
   storage[origin], cookies[origin] = storage[origin] or {}, cookies[origin] or {}
   local ok2, D = guard(function()
     return assert(loadfile(DIR .. "/js/dom.lua", nil, _ENV))()(R, {
-      root = s.p.root, title = s.p.title, url = s.url, css = E.C, sheets = s.p.sheets, storage = storage[origin], cookies = cookies[origin],
+      root = s.p.root, title = s.p.title, url = s.url, css = E.C, dom = E.D, entities = W.entities, sheets = s.p.sheets, storage = storage[origin], cookies = cookies[origin],
       parse = function(h) return E.fragment(h, W.entities) end,
-      changed = function() if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
+      changed = function() s.moves = (s.moves or 0) + 1 if not s.dirty then s.dirty = true os.queueEvent("web_js") end end,
       resolve = function(u)
         local base, frag = u:match("^([^#]*)(#.*)$")
         local t
@@ -657,7 +671,15 @@ local function boot(s)
         return t and t:match("^https?://") and t .. (frag or "")
       end,
       navigate = function(u) if hashOnly(u) then return end s.tasks[#s.tasks + 1] = function() go(u) end os.queueEvent("web_js") end,
-      address = function(u) if u:sub(1, #origin) == origin then url, key, s.url = u, u, u drawBars() end end,
+      -- old: estado que history.pushState deixou para tras
+      address = function(u, push, old)
+        if s ~= js or u:sub(1, #origin) ~= origin then return end
+        if push then nav.push(u, old) else url, s.url = u, u end
+        drawBars()
+      end,
+      history = function(d) s.tasks[#s.tasks + 1] = function() nav.go(d) end os.queueEvent("web_js") end,
+      scroll = function(n, y) nav.jump(n, y) end,
+      scrollPos = function() local v = views[1] return v.page and floor(v.scroll * 12 / v.page.zoom) or 0 end,
       http = request, status = setStatus, rect = rect,
       size = function()
         local v = views[1]
@@ -670,17 +692,18 @@ local function boot(s)
   end)
   if not ok2 then return end
   s.D = D
+  guard(function() assert(loadfile(DIR .. "/js/webapi.lua", nil, _ENV))()(R, D) end)
   -- scripts na ordem; defer, async e module no fim
   local now, late = {}, {}
   local function walk(n)
     for _, c in ipairs(n.children) do
       local type_ = c.tag == "script" and (c.attrs.type or ""):lower()
-      if type_ and JSTYPE[type_] then
+      if type_ and JSTYPE[type_] and not c.attrs.nomodule then
         local a = c.attrs
         local l = (a.defer or a.async or type_ == "module") and late or now
         local u = a.src and W.resolve(s.url, a.src)
         l[#l + 1] = {n = c, url = u, code = not a.src and c.code or nil, module = type_ == "module"}
-      elseif c.tag then walk(c) end
+      elseif c.tag and c.tag ~= "svg" then walk(c) end
     end
   end
   walk(s.p.root)
@@ -829,6 +852,7 @@ local function work(j)
     parsed = p
     for _, v in ipairs(views) do v.scroll = 0 end
     render(p, done)
+    if url:find("#", 1, true) then nav.toHash() end
     if settings.get("nexus.js", true) and not p.home and hasScript(p.root) then
       -- pagina com script nao e guardada: voltar roda tudo de novo
       js = {p = p, url = j.url, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
@@ -854,7 +878,8 @@ function start(j)
 end
 -- post: corpo de um formulario; k: chave da pagina guardada (voltar e avancar)
 function go(u, keep, cached, post, k)
-  if not keep and (u ~= url or post) then back[#back + 1] = {url, key} fwd = {} end
+  if not keep and (u ~= url or post) then back[#back + 1] = nav.here() fwd = {} end
+  nav.doc, nav.state = {}, nil
   local old = saved[key .. "|" .. sizes()]
   if old then for i, v in ipairs(views) do old.s[i] = v.scroll end end
   -- o resultado de um POST tem chave propria: voltar e recarregar nunca reenviam
@@ -919,12 +944,108 @@ local function zoom(v, d)
 end
 local function step(from, to)
   if #from == 0 then return end
-  to[#to + 1] = {url, key}
+  to[#to + 1] = nav.here()
   local e = table.remove(from)
+  if e.doc == nav.doc then -- a pagina e a mesma: so muda o endereco e a rolagem
+    local hash = e[1]:gsub("#.*", "") == url:gsub("#.*", "")
+    url, nav.state = e[1], e.state
+    for i, v in ipairs(views) do v.scroll = e.s[i] or v.scroll end
+    onAll(body)
+    drawBars()
+    local s = js
+    if s then
+      s.url = url
+      s.tasks[#s.tasks + 1] = function() if s.D then guard(s.D.pop, url, e.state, hash) end end
+      os.queueEvent("web_js")
+    end
+    return
+  end
   go(e[1], true, true, nil, e[2])
 end
 local function goBack() step(back, fwd) end
 local function goFwd() step(fwd, back) end
+function nav.go(d) if d < 0 then goBack() elseif d > 0 then goFwd() else go(url, true) end end
+function nav.here()
+  local s = {}
+  for i, v in ipairs(views) do s[i] = v.scroll end
+  return {url, key, doc = nav.doc, state = nav.state, s = s}
+end
+function nav.push(u, state)
+  if state ~= nil then nav.state = state end
+  back[#back + 1], fwd = nav.here(), {}
+  url, nav.state = u, nil
+  if js then js.url = u end
+end
+-- altura do no na pagina, em px; ancora vazia vale o que vem depois dela, ou a caixa em volta
+function nav.top(pg, n)
+  local at = {}
+  local function walk(fr, y)
+    local b = fr.b.n
+    if b and (not at[b] or y < at[b]) then at[b] = y end
+    for _, k in ipairs(fr.kids) do walk(k.f, y + k.y) end
+  end
+  walk(pg.fr, 0)
+  local function inside(m)
+    if at[m] then return at[m] end
+    for _, c in ipairs(m.children or {}) do local y = inside(c) if y then return y end end
+  end
+  local y = inside(n)
+  while not y and n.parent do
+    local past = false
+    for _, c in ipairs(n.parent.children) do
+      if past and c.tag then y = inside(c) if y then break end end
+      if c == n then past = true end
+    end
+    n = n.parent
+    y = y or at[n]
+  end
+  return y
+end
+-- leva as telas ate o no, ou ate y px
+function nav.jump(n, y)
+  for _, v in ipairs(views) do
+    local pg = v.page
+    local to = pg and (y or nav.top(pg, n))
+    if to then
+      v.scroll = max(0, min(pg.h - v.h + 2, floor(to * pg.zoom / 12 + 0.01)))
+      pcall(body, v) pcall(chrome, v)
+    end
+  end
+end
+function nav.toHash()
+  local frag = url:match("#(.*)$")
+  if not frag or not parsed then return end
+  local plain = W.decode(W.urldecode(frag))
+  local function find(m)
+    for _, c in ipairs(m.children) do
+      if c.tag then
+        local a = c.attrs
+        if a.id and (a.id == frag or a.id == plain) or c.tag == "a" and a.name and (a.name == frag or a.name == plain) then return c end
+        local r = find(c)
+        if r then return r end
+      end
+    end
+  end
+  local n = frag ~= "" and find(parsed.root)
+  if n then nav.jump(n) elseif frag == "" or frag == "top" then nav.jump(nil, 0) end
+end
+-- o script segurou o clique de um link (roteador): se em 3 s nada mudou, o navegador segue o link
+function nav.guard(n, moves)
+  while n and not (n.tag == "a" and n.attrs.href) do n = n.parent end
+  local u = n and nav.resolve(n.attrs.href)
+  if u and u:find("^https?://") and u ~= url and not n.attrs.href:find("^#") then
+    nav.held = {timer = os.startTimer(3), u = u, url = url, js = js, moves = moves, tries = 0}
+  end
+end
+function nav.timer(id)
+  local h = nav.held
+  if not h or id ~= h.timer then return false end
+  nav.held = nil
+  if h.js ~= js or h.url ~= url or h.moves ~= js.moves then return true end
+  if next(js.wait) and h.tries < 3 then h.tries, h.timer, nav.held = h.tries + 1, os.startTimer(3), h return true end
+  go(h.u)
+  return true
+end
 F = assert(loadfile(DIR .. "/engine/forms.lua", nil, _ENV))(W, {
   show = E.show, views = function() return views end, redraw = function(v) body(v) chrome(v) end, status = setStatus,
   url = function() return url end, go = function(u, post) go(u, false, false, post) end, emit = emit, scripted = function() return js and js.D end,
@@ -997,8 +1118,9 @@ local function click(v, x, y)
   end
   if js and js.D and not v.pop then
     if n then
+      local moves = js.moves
       local ok, go_on = guard(js.D.click, n)
-      if ok and go_on == false then return end
+      if ok and go_on == false then nav.guard(n, moves) return end
     end
   end
   if F.click(v, x, y, st) then return end
@@ -1017,7 +1139,7 @@ local function click(v, x, y)
   if typed then F.open(typed .. " ")
   elseif hit then
     if hashOnly(hit) then return end
-    local u = W.resolve(url, hit)
+    local u = nav.resolve(hit)
     if u then go(u) end
   end
 end
@@ -1031,7 +1153,7 @@ local function ui()
     local e = {os.pullEvent()}
     local k, main = e[1], views[#views]
     if (k == "key" or k == "key_up") and (e[2] == keys.leftCtrl or e[2] == keys.rightCtrl) then ctrl = k == "key" end
-    if versionReply(e) then -- aviso de versao nova
+    if versionReply(e) or k == "timer" and nav.timer(e[2]) then -- aviso de versao nova; link segurado pelo script
     elseif ctrl and k == "key" and ZKEY[e[2]] then zoom(views[1], ZKEY[e[2]])
     elseif F.event(e) then -- o campo com foco ou a barra usou
     elseif k == "char" or k == "paste" then F.open(e[2])

@@ -1,0 +1,57 @@
+-- APIs web (src/nexus/js/webapi.lua): cada caso roda num <script> da pagina simulada
+-- e avisa o resultado pelo endereco que pede; "ok" quando se comporta como um navegador
+_ENV = _ENV or _G
+if jit then jit.off() end
+dofile("test/sim.lua")
+local cases = {
+  {"performance marks", "performance.mark('a');performance.mark('b');const m=performance.measure('m','a','b');t(m.entryType==='measure'&&performance.getEntriesByName('a')[0].entryType==='mark'&&performance.getEntriesByType('mark').length===2&&performance.getEntries().length===3&&performance.timing.navigationStart>0&&(performance.clearMarks(),performance.getEntriesByType('mark').length===0)&&performance.now()>=0)"},
+  {"url em <a>", "const a=document.createElement('a');a.href='https://u@H.test:8/p/q?x=1#h';t([a.protocol,a.host,a.hostname,a.port,a.pathname,a.search,a.hash,a.origin].join()==='https:,h.test:8,h.test,8,/p/q,?x=1,#h,https://h.test:8');"},
+  {"url relativa em <a>", "const a=document.createElement('a');a.href='/x?q=1#h';t(a.pathname==='/x'&&a.hostname==='exemplo.test'&&a.search==='?q=1'&&a.hash==='#h')"},
+  {"document", "const d=document;t(d.visibilityState==='visible'&&d.hidden===false&&d.referrer===''&&d.domain==='exemplo.test'&&d.hasFocus()&&typeof d.readyState==='string'&&d.createElement('p').hidden===false)"},
+  {"janela", "print();stop();t(getSelection().toString()===''&&getSelection().rangeCount===0&&typeof open==='function')"},
+  {"DOMException", "const e=new DOMException('x','AbortError');reportError(e);t(e.name==='AbortError'&&e.message==='x'&&e.code===20&&e instanceof Error&&e instanceof DOMException&&DOMException.ABORT_ERR===20)"},
+  {"Image", "const i=new Image(3,4);t(i.tagName==='IMG'&&i.getAttribute('width')==='3'&&i instanceof HTMLImageElement)"},
+  {"attributes", "const d=document.createElement('div');d.id='a';d.className='b';t(d.attributes.length===2&&d.attributes[1].name==='id'&&d.attributes.getNamedItem('class').value==='b'&&d.getAttributeNames().join()==='class,id'&&d.namespaceURI==='http://www.w3.org/1999/xhtml'&&d.getRootNode()===d&&!d.isConnected&&document.body.isConnected&&d.ownerDocument===document&&document.body.getRootNode()===document)"},
+  {"Blob", "const b=new Blob(['ab',new Blob(['c'])],{type:'text/plain'});b.slice(1).text().then(s=>t(b.size===3&&s==='bc'&&b.type==='text/plain'))"},
+  {"FileReader", "const r=new FileReader();r.onload=()=>t(r.result==='data:text/plain;base64,YWI=');r.readAsDataURL(new Blob(['ab'],{type:'text/plain'}))"},
+  {"FormData", "const f=new FormData();f.append('a','1');f.append('a','2');f.set('a','3');const h=document.createElement('form');h.innerHTML='<input name=q value=v><input type=checkbox name=c><input type=submit name=s>';t(f.getAll('a').join()==='3'&&JSON.stringify([...new FormData(h)])==='[[\"q\",\"v\"]]')"},
+  {"Response", "const r=new Response('{\"a\":1}',{status:201});r.clone().json().then(o=>t(o.a===1&&r.ok&&r.status===201&&r.headers.get('content-type').startsWith('text/plain')))"},
+  {"fetch por partes", "fetch('https://exemplo.test/grande?x#f').then(async r=>{const head=r.headers.get('content-type')==='text/html'&&r.url.endsWith('/grande?x#f')===false&&r.url.includes('/grande')&&r.redirected===false&&r instanceof Response;const rd=r.body.getReader(),d=new TextDecoder();let s='',n=0,p;while(!(p=await rd.read()).done){n++;s+=d.decode(p.value,{stream:true})}t(head&&n===3&&s.length===40000&&r.bodyUsed)}).catch(e=>say(String(e)))"},
+  {"ReadableStream", "(async()=>{let n=0,why;const s=new ReadableStream({pull(c){c.enqueue(++n);if(n===3)c.close()}});const [a,b]=s.tee();let x='',y='';for await(const v of a)x+=v;for await(const v of b)y+=v;const c=new ReadableStream({cancel(r){why=r}});const rd=c.getReader();await rd.cancel('z');const e=new ReadableStream({start(c){c.error(new Error('ruim'))}});let m;try{await e.getReader().read()}catch(err){m=err.message}t(x==='123'&&y==='123'&&why==='z'&&(await rd.read()).done&&m==='ruim')})().catch(e=>say(String(e)))"},
+  {"TransformStream", "(async()=>{const src=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('ab'));c.enqueue(new TextEncoder().encode('cd'));c.close()}});const up=new TransformStream({transform(v,c){c.enqueue(v.toUpperCase())},flush(c){c.enqueue('!')}});let s='';for await(const v of src.pipeThrough(new TextDecoderStream()).pipeThrough(up))s+=v;const r=new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('{\"a\":1}'));c.close()}}));t(s==='ABCD!'&&(await r.json()).a===1)})().catch(e=>say(String(e)))"},
+  {"createEvent", "let n=0;document.addEventListener('x',e=>{n=e.detail});const e=document.createEvent('CustomEvent');e.initCustomEvent('x',true,false,7);document.dispatchEvent(e);const f=document.createEvent('Events');f.initEvent('y',true,true);t(n===7&&f.type==='y'&&f.cancelable)"},
+  {"TreeWalker", "const d=document.createElement('div');d.innerHTML='<p>a<b>c</b></p><i>d</i>';const w=document.createTreeWalker(d,NodeFilter.SHOW_ELEMENT);const s=[];while(w.nextNode())s.push(w.currentNode.tagName);const x=document.createNodeIterator(d,NodeFilter.SHOW_TEXT);let u='',n;while(n=x.nextNode())u+=n.data;const r=document.createTreeWalker(d,1,{acceptNode:e=>e.tagName==='P'?NodeFilter.FILTER_REJECT:1});t(s.join()==='P,B,I'&&u==='acd'&&r.nextNode().tagName==='I')"},
+  {"MutationObserver", "const d=document.createElement('div');document.body.append(d);let got=[];const m=new MutationObserver(r=>got.push(...r));m.observe(d,{childList:true,attributes:true,characterData:true,subtree:true,attributeOldValue:true});const p=document.createElement('p');p.textContent='a';d.append(p);d.id='z';queueMicrotask(()=>queueMicrotask(()=>{p.firstChild.data='b';setTimeout(()=>{const k=got.map(r=>r.type).sort().join();m.disconnect();d.id='w';setTimeout(()=>t(k==='attributes,characterData,childList'&&got.length===3&&got.find(r=>r.type==='childList').addedNodes[0]===p),0)},0)}))"},
+  {"IntersectionObserver", "new IntersectionObserver((e,o)=>{o.disconnect();t(e[0].isIntersecting&&e[0].target===document.body)}).observe(document.body)"},
+  {"ResizeObserver", "new ResizeObserver(e=>t(typeof e[0].contentRect.width==='number')).observe(document.body)"},
+  {"idle, XHR, WeakRef", "const o={};const id=requestIdleCallback(()=>{});cancelIdleCallback(id);new FinalizationRegistry(()=>{}).register(o,1);new PerformanceObserver(()=>{}).observe({});const x=new XMLHttpRequest();let sync=true;x.onload=()=>t(!sync&&x.readyState===XMLHttpRequest.DONE&&new WeakRef(o).deref()===o);x.open('GET','https://exemplo.test/a');x.send();sync=false"},
+  {"Iterator", "function*g(){yield 1;yield 2;yield 3};t([1,2].values().map(x=>x*2).toArray().join()==='2,4'&&g().filter(x=>x>1).take(1).toArray().join()==='2'&&g().drop(1).flatMap(x=>[x,x]).toArray().join()==='2,2,3,3'&&g().some(x=>x===2)&&g().every(x=>x>0)&&g().find(x=>x>1)===2&&g().reduce((a,b)=>a+b)===6&&Iterator.from([4]).toArray()[0]===4&&new Set([1]).values().map(x=>x+1).toArray()[0]===2&&(()=>{let s=0;g().forEach(x=>s+=x);return s===6})()&&g() instanceof Iterator)"},
+  {"eval", "window.zz=1;const i=eval;t(eval('1+2')===3&&i('var yy=zz+1; yy')===2&&window.yy===2&&eval('({a:1})').a===1&&eval(5)===5&&eval('if(1){}')===undefined&&(()=>{try{eval('(')}catch(e){return e instanceof SyntaxError}})())"},
+  {"sob demanda nao adianta microtarefas", "let o='';Promise.resolve().then(()=>o+='m');new Blob([]);o+='s';setTimeout(()=>t(o==='sm'),0)"},
+  {"open navega", "setTimeout(()=>open('/nova'),2000);t(true)"},
+}
+local html, got = {"<body><p>x</p>"}, {}
+for i, c in ipairs(cases) do
+  html[#html + 1] = "<script>(()=>{const say=(s)=>fetch('https://r.test/" .. i .. "/'+encodeURIComponent(s));" ..
+    "const t=(v)=>say(v?'ok':'errado');try{" .. c[2] .. "}catch(e){say(String(e))}})()</script>"
+end
+local went
+http.get = function(o)
+  local i, s = o.url:match("^https://r%.test/(%d+)/(.*)")
+  if i then got[tonumber(i)] = s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end) end
+  if o.url:find("/nova") then went = true end
+  local b = o.url:find("/grande") and ("x"):rep(40000) or (i or o.url ~= "https://exemplo.test/") and "" or table.concat(html)
+  return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end, readAll = function() return b end,
+    getResponseCode = function() return 200 end, close = function() end}
+end
+MON, MONS.right = nil, nil
+local n = 0
+function IDLE() if #Q > 0 then return table.remove(Q, 1) end n = n + 1 if n < 800 then return {"nada"} end end
+assert(loadfile("/nexus/web.lua"))("https://exemplo.test/")
+local bad = 0
+for i, c in ipairs(cases) do
+  if got[i] ~= "ok" then bad = bad + 1 print("FALHA " .. c[1] .. ": " .. tostring(got[i])) end
+end
+if not went then bad = bad + 1 print("FALHA open: nao navegou") end
+assert(bad == 0, bad .. " falhas")
+print("WEBAPI OK")

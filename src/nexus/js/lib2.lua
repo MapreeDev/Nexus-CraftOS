@@ -343,6 +343,27 @@ local function letter(c)
   return #s == 1 and s or "?", c
 end
 
+-- \p{...}: so o que existe em Latin-1
+local PROP = {}
+local function prop(names, f) for k in names:gmatch("%S+") do PROP[k] = f end end
+prop("White_Space space", CLASS.s)
+prop("Pattern_White_Space", function(b) return b == 32 or b >= 9 and b <= 13 or b == 133 end)
+local function sign(b) return b >= 33 and b <= 47 or b >= 58 and b <= 64 or b >= 91 and b <= 94 or b == 96 or b >= 123 and b <= 126 end
+prop("Pattern_Syntax Pat_Syn", function(b)
+  return sign(b) or b >= 145 and b <= 148 or b >= 161 and b <= 167 or b == 169 or b == 171 or b == 172 or b == 174 or b == 176 or b == 177 or b == 182 or b == 187 or b == 191 or b == 215 or b == 247
+end)
+local SYM = {[36] = true, [43] = true, [60] = true, [61] = true, [62] = true, [94] = true, [96] = true, [124] = true, [126] = true}
+prop("S Symbol", function(b) return SYM[b] or b >= 162 and b <= 166 or b == 168 or b == 169 or b == 172 or b >= 174 and b <= 177 or b == 180 or b == 184 or b == 215 or b == 247 or false end)
+prop("P Punctuation punct", function(b) return (sign(b) or b == 95) and not SYM[b] or b >= 145 and b <= 148 or b == 161 or b == 167 or b == 171 or b == 182 or b == 183 or b == 187 or b == 191 end)
+prop("Alphabetic Alpha ID_Start XID_Start IDS", function(b) return b >= 65 and b <= 90 or b >= 97 and b <= 122 or b == 170 or b == 181 or b == 186 or b >= 192 and b ~= 215 and b ~= 247 end)
+prop("ID_Continue XID_Continue IDC", function(b) return PROP.ID_Start(b) or b >= 48 and b <= 57 or b == 95 or b == 183 end)
+prop("M Mark Mn Extended_Pictographic Emoji_Presentation Emoji_Modifier Script=Han Script=Hiragana Script=Katakana Script=Hangul Script=Arabic Script=Hebrew Script=Cyrillic Script=Thai", function() return false end)
+prop("L Letter Script=Latin", PROP.ID_Start)
+prop("Lu Uppercase_Letter Uppercase", function(b) return b >= 65 and b <= 90 or b >= 192 and b <= 222 and b ~= 215 end)
+prop("Ll Lowercase_Letter Lowercase", function(b) return b >= 97 and b <= 122 or b == 181 or b >= 223 and b ~= 247 end)
+prop("N Nd Number Decimal_Number", CLASS.d)
+prop("Any", function() return true end)
+prop("ASCII", function(b) return b < 128 end)
 local function compile(src, flags)
   local icase, multi, dotall = find(flags, "i"), find(flags, "m"), find(flags, "s")
   local p, ncap, names, backnames = 1, 0, {}, {}
@@ -393,11 +414,7 @@ local function compile(src, flags)
       local name = src:match("^([^}]*)}", p) or bad("invalid property")
       p = p + #name + 1
       local f
-      if name == "L" or name == "Letter" then f = function(b) return b >= 128 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) end
-      elseif name == "N" or name == "Nd" then f = CLASS.d
-      elseif name == "Lu" then f = function(b) return b >= 65 and b <= 90 end
-      elseif name == "Ll" then f = function(b) return b >= 97 and b <= 122 end
-      else bad("unsupported property") end
+      f = PROP[name:gsub("^General_Category=", ""):gsub("^gc=", ""):gsub("^sc=", "Script=")] or bad("unsupported property")
       if ch == "P" then local g = f f = function(b) return not g(b) end end
       return f
     end
@@ -1047,6 +1064,193 @@ hidden(global, "performance", perf)
 method(perf, "now", 0, function() return R.now() - start end)
 
 end
+---------------------------------------------------------------- eval, Iterator, WeakRef
+do
+local function nop() end
+local function obj(t) local o = newobj(R.ObjectProto) for k, v in pairs(t or {}) do S(o, k, v) end return o end
+local function arr(t) return R.newarr(t, #t) end
+-- ===== eval indireto (sempre no escopo global) =====
+method(global, "eval", 1, function(_, src)
+  if type(src) ~= "string" then return src end
+  local function try(code) local ok, f = pcall(R.compile, code, "eval") if ok then return f end return nil, f end
+  -- valor do eval: a fonte inteira como expressao, ou o que vem depois do ultimo ";"
+  local main
+  if not src:find("^%s*{") and not src:find("^%s*function%f[%W]") then
+    main = try("globalThis.__eval = (" .. src:gsub("[;%s]+$", "") .. "\n)")
+  end
+  if not main then
+    local body = src:gsub("[;%s]+$", "")
+    local head, tail = body:match("^(.*;)(.*)$")
+    if head and not tail:find("^%s*[%a_$][%w_$]*%s*:") then main = try(head .. "\nglobalThis.__eval = (" .. tail .. "\n)") end
+  end
+  if not main then
+    local err
+    main, err = try(src)
+    if not main then error(err, 0) end
+  end
+  R.DEL(global, "__eval")
+  main()
+  local v = G(global, "__eval")
+  R.DEL(global, "__eval")
+  return v
+end)
+
+-- ===== Iterator e auxiliares =====
+local IP = R.IteratorProto
+local Helper = newobj(IP)
+local function stepper(it)
+  if not R.isobj(it) then R.typeError("not an object") end
+  local nx = G(it, "next")
+  return function()
+    local r = call(nx, it)
+    if not R.isobj(r) then R.typeError("iterator result is not an object") end
+    if R.T(G(r, "done")) then return true end
+    return false, G(r, "value")
+  end
+end
+local function close(it) local r = G(it, "return") if R.isfn(r) then call(r, it) end end
+local function helper(src, pull)
+  local o = newobj(Helper)
+  local done = false
+  method(o, "next", 0, function()
+    if not done then
+      local d, v = pull()
+      if not d then return obj{value = v, done = false} end
+      done = true
+    end
+    return obj{done = true}
+  end)
+  method(o, "return", 0, function() if not done then done = true close(src) end return obj{done = true} end)
+  return o
+end
+local function checkfn(f, it) if not R.isfn(f) then close(it) R.typeError("argument is not a function") end end
+local function lazily(name, make)
+  method(IP, name, 1, function(this, f)
+    local step = stepper(this)
+    checkfn(f, this)
+    return helper(this, make(step, f, this))
+  end)
+end
+lazily("map", function(step, f)
+  local i = -1
+  return function() local d, v = step() if d then return true end i = i + 1 return false, call(f, nil, v, i) end
+end)
+lazily("filter", function(step, f)
+  local i = -1
+  return function()
+    while true do
+      local d, v = step()
+      if d then return true end
+      i = i + 1
+      if R.T(call(f, nil, v, i)) then return false, v end
+    end
+  end
+end)
+lazily("flatMap", function(step, f)
+  local i, inner = -1, nil
+  return function()
+    while true do
+      if inner then
+        local d, v = inner()
+        if not d then return false, v end
+        inner = nil
+      end
+      local d, v = step()
+      if d then return true end
+      i = i + 1
+      local r = call(f, nil, v, i)
+      local iter = R.isobj(r) and G(r, R.symIterator)
+      inner = stepper(iter and call(iter, r) or r)
+    end
+  end
+end)
+local function limit(name, make)
+  method(IP, name, 1, function(this, n)
+    local step = stepper(this)
+    local k = R.TN(n)
+    if k ~= k or k < 0 then close(this) R.throw("RangeError", "limit must be a positive number") end
+    return helper(this, make(step, math.floor(k), this))
+  end)
+end
+limit("take", function(step, k, src)
+  return function()
+    if k <= 0 then close(src) return true end
+    k = k - 1
+    return step()
+  end
+end)
+limit("drop", function(step, k)
+  return function()
+    while k > 0 do k = k - 1 if step() then return true end end
+    return step()
+  end
+end)
+method(IP, "toArray", 0, function(this)
+  local step, out = stepper(this), {}
+  while true do local d, v = step() if d then return arr(out) end out[#out + 1] = v end
+end)
+-- percorre ate test devolver algo
+local function each(name, test, last)
+  method(IP, name, 1, function(this, f)
+    local step = stepper(this)
+    checkfn(f, this)
+    local i = 0
+    while true do
+      local d, v = step()
+      if d then return last end
+      local hit, r = test(call(f, nil, v, i), v)
+      if hit then close(this) return r end
+      i = i + 1
+    end
+  end)
+end
+each("forEach", nop, nil)
+each("some", function(x) if R.T(x) then return true, true end end, false)
+each("every", function(x) if not R.T(x) then return true, false end end, true)
+each("find", function(x, v) if R.T(x) then return true, v end end, nil)
+method(IP, "reduce", 1, function(this, f, ...)
+  local step = stepper(this)
+  checkfn(f, this)
+  local acc, i = ..., 0
+  if select("#", ...) == 0 then
+    local d, v = step()
+    if d then R.typeError("Reduce of empty iterator with no initial value") end
+    acc, i = v, 1
+  end
+  while true do
+    local d, v = step()
+    if d then return acc end
+    acc, i = call(f, nil, acc, v, i), i + 1
+  end
+end)
+local Iterator = FN(function() R.typeError("Constructor Iterator requires 'new'") end, "Iterator", 0)
+rawset(Iterator, R.CT, function(nt) return create(nt, IP) end)
+hidden(Iterator, "prototype", IP)
+method(Iterator, "from", 1, function(_, x)
+  local f = (R.isobj(x) or type(x) == "string") and R.P(x, R.symIterator)
+  local it = f and call(f, x) or x
+  local p = R.protoOf(it)
+  while p do if p == IP then return it end p = R.protoOf(p) end
+  local step = stepper(it)
+  return helper(it, step)
+end)
+hidden(global, "Iterator", Iterator)
+
+-- sem estado fraco no Lua: a referencia e forte e o finalizador nunca roda (a norma permite)
+class("WeakRef", 1, function(nt, v)
+  if not isobj(v) then R.typeError("WeakRef: invalid target") end
+  local o = create(nt, R.ObjectProto)
+  method(o, "deref", 0, function() return v end)
+  return o
+end)
+local _, registry = class("FinalizationRegistry", 1, function(nt, f)
+  if not isfn(f) then R.typeError("FinalizationRegistry: cleanup must be callable") end
+  return create(nt, R.ObjectProto)
+end)
+method(registry, "register", 2, nop)
+method(registry, "unregister", 1, function() return false end)
+end
+
 ---------------------------------------------------------------- Reflect e Proxy
 local function need(o) if not isobj(o) then R.typeError("Reflect method called on non-object") end return o end
 local function descObj(v, a, e)

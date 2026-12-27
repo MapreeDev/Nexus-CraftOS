@@ -79,7 +79,7 @@ function F.page(r, again)
           c.ff, c.off = form, off or c.attrs.disabled ~= nil
           list[#list + 1] = c
         end
-        walk(c, tag == "form" and c or form, off or tag == "fieldset" and c.attrs.disabled ~= nil)
+        if tag ~= "svg" then walk(c, tag == "form" and c or form, off or tag == "fieldset" and c.attrs.disabled ~= nil) end
       end
     end
   end

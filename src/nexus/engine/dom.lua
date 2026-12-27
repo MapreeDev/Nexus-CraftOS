@@ -64,13 +64,99 @@ local function attributes(s, ent, js)
 end
 
 M.attributes = attributes
+
+-- ===== SVG: com JavaScript o interior vira nos, so quando alguem olha os filhos =====
+local CASE = {}
+for w in ([[viewBox preserveAspectRatio gradientUnits gradientTransform patternUnits patternTransform patternContentUnits
+clipPathUnits maskUnits maskContentUnits spreadMethod pathLength stdDeviation textLength lengthAdjust markerWidth markerHeight
+markerUnits refX refY startOffset baseFrequency numOctaves linearGradient radialGradient clipPath foreignObject textPath]]):gmatch("%a+") do
+  CASE[w:lower()] = w
+end
+M.CASE = CASE
+local function inXml(p, n) n.parent = p p.children[#p.children + 1] = n end
+-- XML: "<x/>" fecha sozinho e nada e omitido
+local function xml(s, ent, top)
+  local cur, i = top, 1
+  local function str(t) return t:find("&", 1, true) and ent(t) or t end
+  while true do
+    local a = s:find("<", i, true)
+    if (a or #s + 1) > i then inXml(cur, {text = str(s:sub(i, (a or 0) - 1))}) end
+    if not a then break end
+    if s:sub(a + 1, a + 3) == "!--" then
+      local z = s:find("-->", a + 4, true)
+      if not z then break end
+      inXml(cur, {comment = s:sub(a + 4, z - 1)}) i = z + 3
+    else
+      local close, name, p = s:match("^<(/?)([%a][%w:%-]*)()", a)
+      local e = name and tagEnd(s, p) or s:find(">", a, true)
+      if not e then break end
+      i = e + 1
+      if close == "/" then
+        local n = cur
+        while n ~= top and n.tag ~= name:lower() do n = n.parent end
+        if n ~= top then cur = n.parent end
+      elseif name then
+        local raw = s:sub(p, e - 1)
+        local at = attributes(raw, ent, true)
+        local n = {tag = name:lower(), attrs = at, children = {}, ns = "svg"}
+        if at.class then
+          n.cls = {}
+          for w in at.class:gmatch("%S+") do n.cls[w] = true end
+        end
+        inXml(cur, n)
+        if raw:sub(-1) ~= "/" then cur = n end
+      end
+    end
+  end
+  return top
+end
+M.xml = xml
+local function lazy(node, body, ent)
+  node.ns, node.children = "svg", nil
+  return setmetatable(node, {__index = function(n, k)
+    if k ~= "children" then return nil end
+    rawset(n, "children", {})
+    xml(body, ent, n)
+    return rawget(n, "children")
+  end})
+end
+
+-- ===== de volta para HTML =====
+local function esc(s) return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
+local function serialize(n, out)
+  if n.text then out[#out + 1] = esc(n.text) return end
+  if n.comment then out[#out + 1] = "<!--" .. n.comment .. "-->" return end
+  if n.svg and not n.stale then out[#out + 1] = n.svg return end
+  local svg = n.ns == "svg"
+  local tag = svg and CASE[n.tag] or n.tag
+  out[#out + 1] = "<" .. tag
+  for k, v in pairs(n.attrs) do out[#out + 1] = " " .. (svg and CASE[k] or k) .. '="' .. esc(v):gsub('"', "&quot;") .. '"' end
+  out[#out + 1] = ">"
+  if VOID[n.tag] then return end
+  if n.code then out[#out + 1] = n.code end
+  for _, c in ipairs(n.children) do serialize(c, out) end
+  out[#out + 1] = "</" .. tag .. ">"
+end
+M.serialize = serialize
+-- o script mexeu dentro do <svg>: refaz o texto que o desenho usa
+function M.redraw(n)
+  local out = {}
+  n.stale, n.svg = true, nil
+  serialize(n, out)
+  n.stale, n.svg = nil, table.concat(out)
+end
 -- devolve raiz, lista de folhas de estilo {css=..}|{href=..}, titulo, classes usadas, ids usados
 -- js: guarda os scripts e os atributos on*
 function M.parse(html, ent, tick, js)
   local root = {tag = "#root", attrs = {}, children = {}}
   local cur, sheets, title = root, {}, nil
   local classes, ids, count = {}, {}, 0
-  local function add(n) n.parent = cur cur.children[#cur.children + 1] = n end
+  local function add(n)
+    local last = js and n.text and cur.children[#cur.children]
+    if last and last.text then last.text = last.text .. n.text return end
+    n.parent = cur cur.children[#cur.children + 1] = n
+  end
+  if js and html:find("\r", 1, true) then html = html:gsub("\r\n?", "\n") end
   local i, lower = 1, nil
   while true do
     local a = html:find("<", i, true)
@@ -84,6 +170,7 @@ function M.parse(html, ent, tick, js)
     if html:sub(a + 1, a + 3) == "!--" then
       local _, e = html:find("-->", a + 4, true)
       if not e then break end
+      if js then add({comment = html:sub(a + 4, e - 3)}) end
       i = e + 1
     else
       local close, name, p = html:match("^<(/?)([%a][%w:%-]*)()", a)
@@ -121,7 +208,7 @@ function M.parse(html, ent, tick, js)
             node.cls = c
           end
           if at.id then ids[at.id] = true end
-          if name == "script" or name == "style" or name == "template" or name == "svg" or name == "title" or name == "textarea" or name == "iframe" or name == "math" then
+          if name == "script" or name == "style" or name == "template" or name == "svg" or name == "title" or name == "textarea" or name == "iframe" or name == "math" or name == "noscript" and js then
             local z, z2
             if raw:sub(-1) ~= "/" then
               local q = i
@@ -132,20 +219,35 @@ function M.parse(html, ent, tick, js)
                 q = c2 + 1
               end
               local body = html:sub(i, z - 1)
+              if js and (name == "style" or name == "title" or name == "noscript") then node.body = body end
               i = z2 + 1
-              if name == "svg" then node.svg = html:sub(a, z2) end
+              if name == "svg" then
+                node.svg = html:sub(a, z2)
+                if js then lazy(node, body, ent) end
+              end
               if name == "style" then
                 if not at.media or at.media ~= "print" then sheets[#sheets + 1] = {css = body, media = at.media} end
               elseif name == "title" and not title then title = ent(body):gsub("%s+", " ")
               elseif name == "textarea" then node.children[1] = {text = ent(body), parent = node}
               elseif name == "script" and js then node.code = body end
             end
-            if name == "svg" or name == "textarea" or name == "script" and js then add(node) end
+            if name == "svg" or name == "textarea" or name == "script" and js then add(node)
+            elseif js then
+              -- o React conta estes nos ao hidratar; o desenho os ignora
+              node.ghost = true
+              local body = node.body
+              if name == "style" then node.code = body
+              elseif (name == "title" or name == "noscript") and body then node.children[1] = {text = ent(body), parent = node} end
+              node.body = nil
+              add(node)
+            end
           elseif name == "link" then
+            if js then node.ghost = true add(node) end
             if at.rel and at.rel:lower():find("stylesheet") and at.href and not at.rel:find("alternate") and at.media ~= "print" then
               sheets[#sheets + 1] = {href = at.href, media = at.media}
             end
           elseif name == "base" or name == "meta" then
+            if js then node.ghost = true add(node) end
           else
             add(node)
             if not VOID[name] then cur = node end
@@ -168,6 +270,7 @@ function M.parse(html, ent, tick, js)
   end
   local h = child(root, "html") or wrap(root, "html")
   if not child(h, "body") and not child(h, "frameset") then wrap(h, "body", "head") end
+  if js and not child(h, "head") then table.insert(h.children, 1, {tag = "head", attrs = {}, children = {}, parent = h}) end
   return root, sheets, title, classes, ids
 end
 

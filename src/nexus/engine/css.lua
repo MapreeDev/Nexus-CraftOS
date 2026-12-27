@@ -315,7 +315,9 @@ local function simple(n, c)
       elseif k == "first-child" then ok = n.idx == 1
       elseif k == "last-child" then ok = n.idx == #n.sib
       elseif k == "only-child" then ok = #n.sib == 1
-      elseif k == "empty" then ok = #n.children == 0
+      elseif k == "empty" then
+        ok = true
+        for _, x in ipairs(n.children) do if not x.comment then ok = false break end end
       elseif k == "nth-child" then ok = an(p[2], p[3], n.idx)
       elseif k == "nth-last-child" then ok = an(p[2], p[3], #n.sib - n.idx + 1)
       elseif k == "first-of-type" then ok = countType(n, -1) == 1
