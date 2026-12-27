@@ -36,6 +36,7 @@ function M.wrap(term)
     local ops = log
     log = nil
     if not ops or equal(ops, last) then return end
+    last = nil -- a replay cut short leaves the screen unknown
     for _, op in ipairs(ops) do op[0](unpack(op, 1, op.n)) end
     last = ops
   end
