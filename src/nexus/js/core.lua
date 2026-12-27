@@ -55,10 +55,86 @@ function R.at(chunk, n, msg)
   local line, col = R.jsline(chunk, n)
   local name = R.chunkNames[chunk] or chunk
   if not line then return tostring(name) end
-  local key = msg and (msg:match("reading '(.-)'%)") or msg:match("setting '(.-)'%)"))
+  local key = msg and (msg:match("reading '(.-)'%)") or msg:match("setting '(.-)'%)") or msg:match("([%w_$]+) is not a "))
   local js = R.jssrc[chunk]
   if key and js then col = column(js, line, col, key) end
   return name .. ":" .. line .. ":" .. col
+end
+-- nome de quem foi chamado, lido do Lua gerado (so no caminho do erro)
+local function demangle(n)
+  if n:find("^j_") then n = n:sub(3):gsub("_S", "$"):gsub("__", "_") end
+  return (n:gsub("\\(%d%d%d)", function(d) return string.char(tonumber(d)) end))
+end
+-- inicio da expressao que termina na posicao e
+local function exprStart(s, e)
+  local i, depth = e, 0
+  while i > 0 do
+    local ch = sub(s, i, i)
+    if ch == '"' then i = i - 1 while i > 1 and sub(s, i, i) ~= '"' do i = i - 1 end
+    elseif ch == ")" or ch == "]" then depth = depth + 1
+    elseif ch == "(" or ch == "[" then if depth == 0 then break end depth = depth - 1
+    elseif depth == 0 and not ch:find("^[%w_%.]") then break end
+    i = i - 1
+  end
+  return i + 1
+end
+-- expressao Lua -> como estava no JS; raw = o nome que a mensagem do Lua usaria
+local function pretty(x, c, n, depth)
+  if depth > 8 then return nil end
+  while x:find("^%b()$") do x = x:sub(2, -2) end
+  local g = x:match('^GO%.([%w_]+) or GG%(') or x:match('^GO%["(.-)"%] or GG%(')
+  if g then return demangle(g), nil end
+  local inner = x:match('^TY%((.-)%) == "table" and ')
+  if inner then return pretty(inner, c, n, depth + 1) end
+  local function of(o) return pretty(o, c, n, depth + 1) or "(intermediate value)" end
+  local function keyed(o, k)
+    local str = k:match('^"(.*)"$')
+    if str then str = demangle(str) end
+    local base = of(o)
+    if str and str:find("^[%a_$][%w_$]*$") then return base .. "." .. str, str end
+    return base .. "[" .. (str and "'" .. str .. "'" or (k:find("^%-?%d") and k or of(k))) .. "]", str
+  end
+  local head, a = x:match("^([%u][%u%d]*)%((.*)%)$")
+  if head == "G" or head == "P" then
+    local o, k = a:match("^(.+), (.-)$")
+    if o then
+      local name = keyed(o, k)
+      return name, nil
+    end
+  elseif head == "SUPG" then return "super." .. demangle(a:match('"([^"]*)"') or "?"), nil end
+  if x:sub(-1) == "]" then
+    local open = x:find("%b[]$")
+    if open and open > 1 then return keyed(x:sub(1, open - 1), x:sub(open + 1, -2)) end
+  end
+  local o, name = x:match("^(.+)%.([%a_][%w_]*)$")
+  if o then
+    if o == "GO" or o:find("^B%d+$") then return demangle(name), name end
+    return of(o) .. "." .. demangle(name), name
+  end
+  if x:find("^t%d+$") then
+    local def, i = nil, 0
+    for text in R.sources[c]:gmatch("([^\n]*)\n?") do
+      i = i + 1
+      if i >= n then break end
+      def = text:match("^local " .. x .. " = (.*)$") or text:match("^" .. x .. " = (.*)$") or def
+    end
+    return def and pretty((def:gsub(" %-%-L%d+:%d+$", "")), c, n, depth + 1), x
+  end
+  if x:find('^"') then return x, nil end
+  if x:find("^[%a_][%w_]*$") then return demangle(x), x end
+end
+-- chamada na linha n que falhou: var = nome citado pela mensagem do Lua (ou nil)
+local function callee(c, n, var)
+  local _, _, code = R.jsline(c, n)
+  local from = 1
+  while code do
+    local at = code:find("[true](", from, true)
+    if not at then return nil end
+    local x = code:sub(exprStart(code, at - 1), at - 1)
+    local name, raw = pretty(x, c, n, 0)
+    if raw == var then return name or "(intermediate value)" end
+    from = at + 1
+  end
 end
 -- a mensagem do Lua nao diz a propriedade: acha no codigo gerado
 local function luaAccess(c, n, msg)
@@ -111,11 +187,13 @@ function R.CATCH(e)
   if not c then msg = s:match("^[^:]*:%d+: (.*)$") or s end
   local class = "Error"
   if msg:find("attempt to index") then
-    class, msg = "TypeError", c and luaAccess(c, tonumber(n), msg) or "Cannot read properties of undefined"
+    class = "TypeError"
+    local f = c and callee(c, tonumber(n), msg:match("'(.-)'"))
+    msg = f and f .. " is not a function" or c and luaAccess(c, tonumber(n), msg) or "Cannot read properties of undefined"
   elseif msg:find("attempt to call") then
-    local name = msg:match("call %a+ '([%w_]+)'")
-    name = name and name ~= "?" and not name:find("^t%d+$") and name:gsub("^j_", "") or "value"
-    class, msg = "TypeError", name .. " is not a function"
+    local var = msg:match("call %a+ '([%w_]+)'")
+    local name = var and not var:find("^t%d+$") and demangle(var)
+    class, msg = "TypeError", (c and callee(c, tonumber(n), var) or c and callee(c, tonumber(n), nil) or name or "value") .. " is not a function"
   elseif msg:find("attempt to") then class = "TypeError"
   elseif msg:find("stack overflow") then class, msg = "RangeError", "Maximum call stack size exceeded"
   elseif msg:find("memory") or msg:find("overflow") then class = "RangeError" end
@@ -998,7 +1076,7 @@ local function isobj(v) return type(v) == "table" and v ~= NULL and not getmetat
 R.isobj = isobj
 -- constroi f com o new.target nt
 function R.construct(f, nt, ...)
-  if type(f) ~= "table" or not rawget(f, true) then typeError(R.inspect(f) .. " is not a constructor") end
+  if type(f) ~= "table" or not rawget(f, true) then typeError(R.newName(f) .. " is not a constructor") end
   local c = rawget(f, CT)
   if c then return c(nt, ...) end
   local b = rawget(f, R.BOUND)
@@ -1013,6 +1091,14 @@ function R.construct(f, nt, ...)
   local r = f[true](o, ...)
   if isobj(r) then return r end
   return o
+end
+function R.newName(f)
+  local c, n = R.curline()
+  local _, _, code = R.jsline(c, n or 0)
+  local args = code and code:match("NEW(%b())")
+  -- so o primeiro argumento
+  local x = args and (args:sub(2, -2):match("^[%w_]*%b()") or args:match("^%(([^,%)]+)"))
+  return x and pretty(x, c, n, 0) or R.inspect(f)
 end
 function R.NEW(f, ...)
   local c = type(f) == "table" and rawget(f, CT)
