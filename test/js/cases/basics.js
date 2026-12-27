@@ -14,3 +14,6 @@ console.log(void 0, (1, 2), "abc"[1], "abc".length);
 const obj = {p: 1}; console.log(delete obj.p, "p" in obj, obj.p);
 console.log(parseInt("42px"), parseFloat("3.5e1"), parseInt("ff", 16), Number("12.50"), (255).toString(16), (3.14159).toFixed(2), (1234.5678).toPrecision(6));
 console.log(Number.isInteger(5), isNaN("a"), Number.MAX_SAFE_INTEGER, isFinite("5"), Math.round(-2.5), Math.round(2.5), Math.trunc(-1.7), Math.sign(-3), Math.max(1,5,3), Math.min(), Math.hypot(3,4), Math.cbrt(27), Math.clz32(1), Math.imul(3, 4), Math.fround(1.5), Math.log2(8));
+const o = { x: 1 }, f = v => v
+for (var aa = f?.('x' in o), bb = new Array('x' in o); false;) {}
+console.log(aa, bb[0])
