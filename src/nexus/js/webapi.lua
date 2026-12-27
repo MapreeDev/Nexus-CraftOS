@@ -77,22 +77,62 @@ ext.namespaceURI = function(n, doc)
   while p do if p.tag == "svg" or p.svg then return "http://www.w3.org/2000/svg" end p = p.parent end
   return "http://www.w3.org/1999/xhtml"
 end
-ext.attributes = function(n)
-  if n.text or not n.attrs then return NULL end
-  local keys = {}
+local function attrNode(n, k)
+  local v = n.attrs[k]
+  if v == nil then return NULL end
+  return obj{name = k, localName = k, nodeName = k, value = v, nodeValue = v, specified = true, nodeType = 2, ownerElement = wrap(n)}
+end
+-- a lista e viva: quem a guardou ve cada mudanca (o React esvazia <html> e <body> assim)
+local lists = setmetatable({}, {__mode = "k"})
+local function refill(n)
+  local a, keys = lists[n], {}
   for k in pairs(n.attrs) do keys[#keys + 1] = k end
   table.sort(keys)
-  local list, by = {}, {}
-  for i, k in ipairs(keys) do
-    local v = n.attrs[k]
-    list[i] = obj{name = k, localName = k, nodeName = k, value = v, nodeValue = v, specified = true, ownerElement = wrap(n)}
-    by[k] = list[i]
+  S(a, "length", 0)
+  for i, k in ipairs(keys) do S(a, i - 1, attrNode(n, k)) end
+end
+D.onattr = function(n) if lists[n] then refill(n) end end
+ext.attributes = function(n)
+  if n.text or not n.attrs then return NULL end
+  local a = lists[n]
+  if not a then
+    a = arr{}
+    lists[n] = a
+    method(a, "getNamedItem", 1, function(_, k) return attrNode(n, str(k):lower()) end)
+    method(a, "item", 1, function(_, i) local v = G(a, i) if v == nil then return NULL end return v end)
+    refill(n)
   end
-  local a = arr(list)
-  method(a, "getNamedItem", 1, function(_, k) return by[str(k):lower()] or NULL end)
-  method(a, "item", 1, function(_, i) return list[i + 1] or NULL end)
   return a
 end
+method(P.Element, "getAttributeNode", 1, function(this, k) return attrNode(node(this), str(k):lower()) end)
+method(P.Element, "removeAttributeNode", 1, function(this, a) call(G(this, "removeAttribute"), this, G(a, "name")) return a end)
+method(P.Element, "setAttributeNode", 1, function(this, a)
+  local old = attrNode(node(this), str(G(a, "name")):lower())
+  call(G(this, "setAttribute"), this, G(a, "name"), G(a, "value"))
+  return old
+end)
+method(P.Document, "createAttribute", 1, function(_, k) k = str(k):lower() return obj{name = k, localName = k, nodeName = k, value = "", nodeType = 2} end)
+-- ===== medida de um traco SVG =====
+local function trace(n, at)
+  local len, last = 0, nil
+  for _, p in ipairs(D.flatten(n.attrs.d or "", 1)) do
+    local k = #p
+    if p.closed then p[k + 1], p[k + 2] = p[1], p[2] end
+    last = last or {p[1], p[2]}
+    for i = 3, #p, 2 do
+      local dx, dy = p[i] - p[i - 2], p[i + 1] - p[i - 1]
+      local l = math.sqrt(dx * dx + dy * dy)
+      if at and len + l >= at then local t = l > 0 and (at - len) / l or 0 return len, {p[i - 2] + dx * t, p[i - 1] + dy * t} end
+      len, last = len + l, {p[i], p[i + 1]}
+    end
+  end
+  return len, last or {0, 0}
+end
+method(P.Element, "getTotalLength", 0, function(this) return (trace(node(this))) end)
+method(P.Element, "getPointAtLength", 1, function(this, at)
+  local _, q = trace(node(this), math.max(0, R.TN(at)))
+  return obj{x = q[1], y = q[2]}
+end)
 method(P.Element, "getAttributeNames", 0, function(this)
   local keys = {}
   for k in pairs(node(this).attrs) do keys[#keys + 1] = k end
@@ -375,20 +415,25 @@ class TextEncoderStream extends TransformStream {
 return {ReadableStream: ReadableStream, WritableStream: WritableStream, TransformStream: TransformStream, TextDecoderStream: TextDecoderStream, TextEncoderStream: TextEncoderStream}
 ]==])
 
+do
+  local b = obj()
+  for k, f in pairs(R.bytes) do hidden(b, k, FN(function(_, v) return f(v) end, k, 1)) end
+  hidden(global, "__bytes", b)
+end
 -- ===== dados: Blob, File, FileReader, FormData, Response, fetch =====
 lazy({"Blob", "File", "FileReader", "FormData", "Response", "fetch"}, [==[
-// strings sao bytes (como no TextEncoder do motor)
-var http = g.__http, resolve = g.__resolve, enc = new TextEncoder(), dec = new TextDecoder();
+// Blob e Response guardam bytes (UTF-8) numa string
+var http = g.__http, resolve = g.__resolve, raw = g.__bytes.raw, utf8 = g.__bytes.utf8, text = g.__bytes.text, pour = g.__bytes.pour;
 function bytes(p){
   if (p instanceof Blob) return p.b;
-  if (p instanceof ArrayBuffer || ArrayBuffer.isView(p)) return dec.decode(p);
-  return String(p) }
-function buffer(b){ return enc.encode(b).buffer }
+  if (p instanceof ArrayBuffer || ArrayBuffer.isView(p)) return raw(p);
+  return utf8(String(p)) }
+function buffer(b){ return pour(b).buffer }
 class Blob {
   constructor(parts, o){ this.b = Array.from(parts || []).map(bytes).join(""); this.type = String(o && o.type || "").toLowerCase() }
   get size(){ return this.b.length }
   slice(a, z, type){ var r = new Blob([], {type: type}); r.b = this.b.slice(a, z); return r }
-  text(){ return Promise.resolve(this.b) }
+  text(){ return Promise.resolve(text(this.b)) }
   arrayBuffer(){ return Promise.resolve(buffer(this.b)) }
 }
 class File extends Blob { constructor(parts, name, o){ super(parts, o); this.name = String(name); this.lastModified = o && o.lastModified || Date.now() } }
@@ -400,7 +445,7 @@ function read(r, make){ r.readyState = 1; r.dead = false; setTimeout(function(){
   if (r.dead) return;
   r.result = make(); r.readyState = 2;
   ["load","loadend"].forEach(function(t){ var e = {type: t, target: r}; if (r["on" + t]) r["on" + t](e); (r.l[t] || []).forEach(function(f){ f.call(r, e) }) }) }, 0) }
-FileReader.prototype.readAsText = function(b){ read(this, function(){ return b.b }) };
+FileReader.prototype.readAsText = function(b){ read(this, function(){ return text(b.b) }) };
 FileReader.prototype.readAsArrayBuffer = function(b){ read(this, function(){ return buffer(b.b) }) };
 FileReader.prototype.readAsBinaryString = function(b){ read(this, function(){ return b.b }) };
 FileReader.prototype.readAsDataURL = function(b){ read(this, function(){ return "data:" + (b.type || "application/octet-stream") + ";base64," + btoa(b.b) }) };
@@ -435,7 +480,7 @@ function drain(stream){
 function chunks(b){
   var at = 0;
   return new g.ReadableStream({pull: function(c){
-    if (at < b.length) { c.enqueue(enc.encode(b.slice(at, at + 16384))); at += 16384 }
+    if (at < b.length) { c.enqueue(pour(b.slice(at, at + 16384))); at += 16384 }
     if (at >= b.length) c.close() }}) }
 function hide(o, k, v){ Object.defineProperty(o, k, {value: v, writable: true}) }
 class Response {
@@ -451,13 +496,14 @@ class Response {
   }
   get body(){ if (this.st === undefined) this.st = chunks(this.b); return this.st }
   get bodyUsed(){ return this.used || !!this.st && this.st.locked }
-  text(){
+  text(){ return this.all().then(text) }
+  all(){
     if (this.bodyUsed) return Promise.reject(new TypeError("body stream already read"));
     this.used = this.st !== null;
     return this.st ? drain(this.st) : Promise.resolve(this.b) }
   json(){ return this.text().then(JSON.parse) }
-  arrayBuffer(){ return this.text().then(buffer) }
-  blob(){ var type = this.headers.get("content-type"); return this.text().then(function(b){ var r = new Blob([], {type: type}); r.b = b; return r }) }
+  arrayBuffer(){ return this.all().then(buffer) }
+  blob(){ var type = this.headers.get("content-type"); return this.all().then(function(b){ var r = new Blob([], {type: type}); r.b = b; return r }) }
   clone(){
     var r = new Response(null, this); r.url = this.url; r.redirected = this.redirected; r.type = this.type; r.b = this.b; r.st = this.st;
     if (this.st) { var two = this.st.tee(); this.st = two[0]; r.st = two[1] }
@@ -471,8 +517,8 @@ function fetch(input, init){
   return new Promise(function(ok, fail){
     if (signal && signal.aborted) return fail(signal.reason);
     headers = new g.Headers(headers);
-    if (body instanceof FormData) { body = Array.from(body).map(function(p){ return encodeURIComponent(p[0]) + "=" + encodeURIComponent(bytes(p[1])) }).join("&"); headers.set("content-type", "application/x-www-form-urlencoded") }
-    else if (body !== undefined && body !== null) body = bytes(body);
+    if (body instanceof FormData) { body = Array.from(body).map(function(p){ return encodeURIComponent(p[0]) + "=" + encodeURIComponent(p[1] instanceof Blob ? text(p[1].b) : p[1]) }).join("&"); headers.set("content-type", "application/x-www-form-urlencoded") }
+    else if (body !== undefined && body !== null) body = typeof body === "string" ? body : text(bytes(body));
     if (signal && signal.addEventListener) signal.addEventListener("abort", function(){ fail(signal.reason) });
     http(u, opt.method || from.method || "GET", body, headers.map, function(status, text, type, final){
       if (signal && signal.aborted) return fail(signal.reason);
@@ -497,6 +543,18 @@ g.__protos.Document.createEvent = function(kind){
   var f = g[k];
   if (!/Event$/.test(k) || !f) throw new g.DOMException("The provided event type is invalid", "NotSupportedError");
   return new f("") };
+// a arvore de sombra existe para o script, mas ainda nao aparece na tela
+g.__protos.Element.attachShadow = function(o){
+  if (this.shadowRoot) throw new g.DOMException("Shadow root cannot be created on a host which already hosts a shadow tree", "NotSupportedError");
+  var r = g.document.createDocumentFragment();
+  r.host = this; r.mode = o.mode;
+  if (o.mode === "open") this.shadowRoot = r;
+  return r };
+// aproximado: devolve um Number, exato so ate 2^53 (nao ha literal 1n nem typeof "bigint")
+g.BigInt = function BigInt(v){
+  var n = typeof v === "string" && !/^\s*([-+]?\d+|0[xob][\da-f]+)?\s*$/i.test(v) ? NaN : Number(v);
+  if (n !== Math.floor(n) || Math.abs(n) === Infinity) throw new (typeof v === "string" ? SyntaxError : RangeError)("Cannot convert " + v + " to a BigInt");
+  return n };
 var X = g.XMLHttpRequest;
 ["UNSENT","OPENED","HEADERS_RECEIVED","LOADING","DONE"].forEach(function(k, i){ X[k] = X.prototype[k] = i });
 g.PerformanceObserver.supportedEntryTypes = [];

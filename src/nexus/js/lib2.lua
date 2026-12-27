@@ -1647,22 +1647,58 @@ for _, n in ipairs{"Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32", "Float
   end)
 end
 
--- TextEncoder/TextDecoder: strings ja sao bytes
-local _, EncProto = class("TextEncoder", 0, function(nt) return create(nt, obj()) end)
-method(EncProto, "encode", 1, function(_, s)
-  s = s == nil and "" or TOS(s)
+-- ===== texto <-> bytes UTF-8 =====
+-- codigo de cada letra guardada fora do Latin-1: Windows-1252 e os desenhos da fonte do jogo (ver webnet.lua)
+local CODE = {[128] = 0x20AC, [133] = 0x2026, [139] = 0x2039, [145] = 0x2018, [146] = 0x2019, [147] = 0x201C, [148] = 0x201D,
+  [150] = 0x2013, [151] = 0x2014, [153] = 0x2122, [155] = 0x203A, [1] = 0x1F600, [3] = 0x2665, [4] = 0x1F539, [5] = 0x2663, [6] = 0x2660,
+  [7] = 0x2022, [14] = 0x266A, [16] = 0x25B6, [17] = 0x25C0, [24] = 0x2191, [25] = 0x2193, [26] = 0x2192, [27] = 0x2190, [30] = 0x25B2, [31] = 0x25BC}
+local SEQ = {}
+for b = 1, 255 do
+  local n = CODE[b] or b
+  if n >= 0x10000 then SEQ[char(b)] = char(240 + floor(n / 262144), 128 + floor(n / 4096) % 64, 128 + floor(n / 64) % 64, 128 + n % 64)
+  elseif n >= 0x800 then SEQ[char(b)] = char(224 + floor(n / 4096), 128 + floor(n / 64) % 64, 128 + n % 64)
+  elseif n >= 128 then SEQ[char(b)] = char(192 + floor(n / 64), 128 + n % 64) end
+end
+local function utf8(s) return (s:gsub("[\1-\7\14\16\17\24-\27\30\31\128-\255]", SEQ)) end
+local function text(s)
+  if not s:find("[\128-\255]") then return s end
+  return (s:gsub("[\194-\244][\128-\191]+", function(u)
+    local a, b, c, d = byte(u, 1, 4)
+    local want = a < 224 and 2 or a < 240 and 3 or 4
+    if #u < want then return u end
+    local n = want == 2 and (a - 192) * 64 + b - 128 or want == 3 and (a - 224) * 4096 + (b - 128) * 64 + c - 128
+      or (a - 240) * 262144 + (b - 128) * 4096 + (c - 128) * 64 + d - 128
+    return R.latin(n) .. sub(u, want + 1)
+  end))
+end
+local function pour(s)
   local o = R.construct(global.Uint8Array, global.Uint8Array, #s)
   for i = 1, #s do o[i - 1] = byte(s, i) end
   return o
-end)
-local _, DecProto = class("TextDecoder", 0, function(nt) return create(nt, obj()) end)
-method(DecProto, "decode", 1, function(_, a)
-  if a == nil then return "" end
-  local h = host(a)
-  if h.kind == "ArrayBuffer" then local t = {} for i = 1, h.n do t[i] = char(h.b[i]) end return concat(t) end
-  local t = {}
+end
+local function raw(a)
+  local h, t = host(a), {}
+  if h.kind == "ArrayBuffer" then for i = 1, h.n do t[i] = char(h.b[i]) end return concat(t) end
   for i = 1, h.len * (h.ty and h.ty.size or 1) do t[i] = char(h.b and h.b[h.off + i] or host(h.buf).b[h.off + i]) end
   return concat(t)
+end
+-- para webapi.lua: bytes numa string do Lua
+R.bytes = {utf8 = utf8, text = text, pour = pour, raw = raw}
+local _, EncProto = class("TextEncoder", 0, function(nt) return create(nt, obj()) end)
+method(EncProto, "encode", 1, function(_, s) return pour(utf8(s == nil and "" or TOS(s))) end)
+local _, DecProto = class("TextDecoder", 0, function(nt) return create(nt, obj()) end)
+local half = setmetatable({}, {__mode = "k"}) -- letra partida entre dois pedacos ({stream: true})
+method(DecProto, "decode", 1, function(this, a, o)
+  local s = (half[this] or "") .. (a == nil and "" or raw(a))
+  half[this] = nil
+  if type(o) == "table" and T(o.stream) then
+    local at, lead = s:match("()([\194-\244])[\128-\191]*$")
+    if at then
+      lead = byte(lead)
+      if #s - at + 1 < (lead < 224 and 2 or lead < 240 and 3 or 4) then half[this], s = sub(s, at), sub(s, 1, at - 1) end
+    end
+  end
+  return text(s)
 end)
 end
 end

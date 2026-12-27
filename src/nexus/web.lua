@@ -222,13 +222,19 @@ local function setStatus(s) status = s drawBars() end
 -- ===== carregar =====
 local last, light = 0, 0
 local CANCEL = {}
+local scripting    -- corrotina dos scripts: so ela pode ceder no meio do JS
+local reply
 local function tick(k)
   if k then light = light + 1 if light < 60 then return end light = 0 end
   local now = os.epoch("utc")
   if now - last > 40 then
     if running and running.gen ~= gen then error(CANCEL, 0) end
     os.queueEvent("web_tick")
-    os.pullEvent("web_tick")
+    -- na corrotina dos scripts (ela tambem remonta a tela) filtrar o evento jogaria fora as respostas
+    repeat
+      local e = {os.pullEvent()}
+      if coroutine.running() == scripting then reply(e) end
+    until e[1] == "web_tick"
     last = os.epoch("utc")
   end
 end
@@ -494,15 +500,21 @@ local go          -- definido mais abaixo
 local restate      -- idem (estados do CSS)
 local storage, cookies = {}, {}
 local LIMIT = 4000
-local scripting    -- corrotina dos scripts: so ela pode ceder no meio do JS
-local reply
 local JSTYPE = {[""] = true, ["text/javascript"] = true, ["application/javascript"] = true, module = true}
 local jslines = {}
 local function jslog(level, text)
+  if js and level == "error" then js.failed = true end
   note("js " .. level .. ": " .. tostring(text))
   jslines[#jslines + 1] = level .. ": " .. tostring(text):sub(1, 1000)
   if #jslines > 50 then table.remove(jslines, 1) end
   pcall(function() local file = fs.open("/nexus/js.log", "w") file.write(table.concat(jslines, "\n")) file.close() end)
+end
+-- letras de texto na pagina
+local function letters(n)
+  local t = n.text and #n.text:gsub("%s+", "") or 0
+  if n.tag == "script" or n.tag == "style" or n.tag == "svg" or n.tag == "head" or n.tag == "noscript" then return 0 end
+  for _, c in ipairs(n.children or {}) do t = t + letters(c) end
+  return t
 end
 -- erro nunca sai daqui; o teto de tempo e o R.budget do motor
 local function guard(fn, ...)
@@ -730,6 +742,7 @@ local function boot(s)
   end)
   if not ok2 then return end
   s.D = D
+  D.flatten = E.S.flatten
   guard(function() assert(loadfile(DIR .. "/js/webapi.lua", nil, _ENV))()(R, D) end)
   -- scripts na ordem; defer, async e module no fim
   local now, late = {}, {}
@@ -804,13 +817,19 @@ local function scripter()
         if s == js and s.dirty and os.epoch("utc") - drawn >= 200 and not video then
           s.dirty = false
           drawn = os.epoch("utc")
-          local ok, err = pcall(function()
-            E.rescan(s.p)
-            for _, v in ipairs(views) do v.strip = nil end
-            render(s.p, nil, true)
-            drawBars()
-          end)
-          if not ok then jslog("error", err) end
+          -- um erro fez o script trocar a pagina por um aviso: fica a que o servidor mandou
+          if s.failed and s.size > 200 and letters(s.p.root) < s.size * 0.2 then
+            js = nil
+            start{url = url, key = key, html = s.html, nojs = true}
+          else
+            local ok, err = pcall(function()
+              E.rescan(s.p)
+              for _, v in ipairs(views) do v.strip = nil end
+              render(s.p, nil, true)
+              drawBars()
+            end)
+            if not ok then jslog("error", err) end
+          end
         end
       end
       if s == js then
@@ -866,7 +885,7 @@ local function work(j)
     end
     pics, queue, ready, notes, born = {}, {}, {}, {}, os.epoch("utc")
     local html
-    if j.url == "local/home" then html = home() elseif j.url == "local/nexusnet" then html = netPage() else
+    if j.url == "local/home" then html = home() elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() else
       setStatus("abrindo...")
       local b, kind, code, final
       if not yt then b, kind, code, final = W.get(j.url, j.post)
@@ -891,9 +910,9 @@ local function work(j)
     for _, v in ipairs(views) do v.scroll = 0 end
     render(p, done)
     if url:find("#", 1, true) then nav.toHash() end
-    if settings.get("nexus.js", true) and not p.home and hasScript(p.root) then
+    if settings.get("nexus.js", true) and not p.home and not j.nojs and hasScript(p.root) then
       -- pagina com script nao e guardada: voltar roda tudo de novo
-      js = {p = p, url = j.url, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
+      js = {p = p, html = html, size = letters(p.root), url = j.url, wait = {}, tasks = {}, answers = setmetatable({}, {__mode = "k"})}
       os.queueEvent("web_js")
       saved[j.key .. "|" .. sizes()] = nil
       if told then drawBars() else done() end
@@ -908,6 +927,7 @@ local function work(j)
     if #savedOrder > 5 then saved[table.remove(savedOrder, 1)] = nil end
   end
   if told then drawBars() else done() end
+  if j.nojs then setStatus("O script da p\225gina falhou: mostrando sem ele") end
 end
 function start(j)
   gen = gen + 1

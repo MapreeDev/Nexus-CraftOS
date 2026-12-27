@@ -85,6 +85,7 @@ local function setAttr(n, k, v)
   if k == "class" then classes(n)
   elseif k == "value" then n.val, n.cur = nil, nil
   elseif k == "checked" then n.on = nil end
+  if D.onattr then D.onattr(n) end
   changed()
 end
 local function elements(n)

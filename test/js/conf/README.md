@@ -46,14 +46,14 @@ Cerca de 40 falhas de `module-code` (`assert is not defined`) são do meu runner
 
 | site | scripts (kB) | como está | sem teto: rodaram sem erro, tempo | primeiro erro |
 |---|---|---|---|---|
-| github | 5 (2820) | 3 rodam, 0 ok | 0/5, 0,55 s | `performance.mark` é undefined; depois mais de 60 upvalues (só LuaJIT) e import `@github/wp-runtime` (importmap) |
+| github | 5 (2820) | 3 rodam, 0 ok | 0/5, 0,55 s | `performance.mark` é undefined; depois mais de 60 upvalues (o Cobalt também) e import `@github/wp-runtime` (importmap) |
 | wikipedia | 4 (80) | 3/3 | 3/3, <0,01 s | nenhum |
 | reddit | 1 (0,4) | 1/1 | 1/1 | promessa rejeitada: lê `'0'` de undefined |
 | youtube | 39 (2111) | 0 rodam | 0 rodam | o navegador desvia para o modo TV; os 39 compilam |
 | neotrip | 70 (983) | 60/70, 0,33 s | 60/70, 0,32 s | `SyntaxError 'Seus'` (aspas tipográficas); 9 × `chunk path empty` (`document.currentScript`) |
 | g1 | 40 (2816) | 30/35, 0,36 s | 35/42, 1,19 s (não terminou em 55 s) | `eval is not defined` |
 | hn | 1 (5) | 1/1 | 1/1 | nenhum |
-| mdn | 6 (170) | 5/6, 0,19 s | 5/6, 0,18 s | mais de 60 upvalues (só LuaJIT) |
+| mdn | 6 (170) | 5/6, 0,19 s | 5/6, 0,18 s | mais de 60 upvalues (o Cobalt também) |
 | minecraft.wiki | 7 (57) | 6/6 | 6/6 | nenhum |
 | modrinth | 2 (2681) | bundle descartado | 1/2, 0,13 s | `BigInt literals are not supported` |
 | discord | 29 (8853) | 7/7 (não terminou em 55 s) | 7/7 (não terminou) | nenhum até onde rodou |
@@ -65,7 +65,7 @@ Cerca de 40 falhas de `module-code` (`assert is not defined`) são do meu runner
 
 - Os 215 scripts baixados foram compilados por inteiro (sem *lazy*) com Lua 5.5: 213 compilam. Os 2 que não: BigInt (modrinth) e um que começa com `<` (discord).
 - `luac -l` nos 60 maiores geradores: até 89 upvalues (limite 255), 206 *slots* (limite 255), 25.907 constantes. Nenhum erro de salto.
-- **Os erros "more than 60 upvalues" são do LuaJIT do simulador.** O Cobalt segue o Lua 5.2 (limite 255), mas não o executei.
+- **O limite de 60 upvalues vale também no jogo** (visto no `js.log` dentro do Minecraft). O gerador passa os ajudantes para o ambiente do chunk quando estoura (`test/js/upvalues.lua`).
 - Estouros que também ocorrem no PUC Lua: cadeia de 1000 `else if` (`C stack overflow`). No LuaJIT, além disso: array com 100 mil elementos, soma de 5000 termos, recursão de 20 mil.
 - Compilar o `g1/026.js` (311 kB) inteiro, sem *lazy*, leva 44 s; com *lazy*, 0,11 s. O custo pode reaparecer quando as funções forem chamadas.
 

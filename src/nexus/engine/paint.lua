@@ -162,7 +162,7 @@ function M.paint(root, cols, T0, T1, getimg)
     end
   end
   -- imagem ja reduzida: 2x3 pontos por letra
-  local function picture(im, gx, gy, clip, op, sharp, icon, round)
+  local function picture(im, gx, gy, clip, op, sharp, icon, round, deco)
     local iw, ih, px, al, dith = im.w, im.h, im.px, im.a, im.dith
     local X1, X2 = max(floor(gx / 2), clip[1], 0), min(math.ceil((gx + iw) / 2), clip[3], cols)
     local Y1, Y2 = max(floor(gy / 3), clip[2], T0 - 1), min(math.ceil((gy + ih) / 3), clip[4], T1)
@@ -221,7 +221,7 @@ function M.paint(root, cols, T0, T1, getimg)
           q[i + 1] = u
           R, G, U = R + r, G + g, U + b
         end
-        if hit and not (small and C[x] ~= " ") then
+        if hit and not ((small or deco) and C[x] ~= " ") and not (deco and bt[x]) then
           if small then ico[y * 1024 + x] = ico[y * 1024 + x] or base end
           S[x] = q
           B[x] = floor(R / 6) * 65536 + floor(G / 6) * 256 + floor(U / 6)
@@ -476,8 +476,10 @@ function M.paint(root, cols, T0, T1, getimg)
           end
         end
         if im then
-          picture(im, gx, gy, clip, op, sharp, f.h * Z <= 64 and (rp == "svg" or (f.b.src or ""):find("%.svg")),
-            rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH and {2 / im.w, 2 / im.h})
+          -- risco solto atras de um titulo: fica com a cor dele e nao apaga o texto que ja esta ali
+          local deco = alt == "" and s.pos == "absolute" and f.h * Z <= 64 and f.w > 4 * f.h
+          picture(im, gx, gy, clip, op, sharp, not deco and f.h * Z <= 64 and (rp == "svg" or (f.b.src or ""):find("%.svg")),
+            rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH and {2 / im.w, 2 / im.h}, deco)
           if f.b.link then for r = max(T0, y1 + 1), min(T1, by2) do links[r][#links[r] + 1] = {x1 + 1, bx2, f.b.link} end end
         elseif im == false then
         elseif rp == "svg" then
@@ -528,6 +530,18 @@ function M.paint(root, cols, T0, T1, getimg)
       elseif ks.pos ~= "static" or ks.tx or ks.op < 1 or (ks.z and (s.inner == "flex" or s.inner == "grid")) then
         list[#list + 1] = {f = k.f, x = x + k.x, y = y + k.y, clip = clip, op = op, z = ks.z or 0, o = k.f.b.ord * 1000 + #list % 1000}
       else one(k.f, x + k.x, y + k.y, clip, op, list) end
+      -- grade com vao de 1 a 3 px sobre o fundo do pai: o vao some no arredondamento e vira risco
+      if s.bg and s.inner == "grid" and not s.hid and ks.pos == "static" and ks.bg then
+        local gc, gr = type(s.gc) == "number" and s.gc or 0, type(s.gr) == "number" and s.gr or 0
+        if gc > 0 and gc < 4 or gr > 0 and gr < 4 then
+          local a, b = rnd((x + k.x) / CW), rnd((y + k.y) / CH)
+          local c, d = rnd((x + k.x + k.f.w) / CW), rnd((y + k.y + k.f.h) / CH)
+          if k.y > CH / 2 and gr > 0 or s.b1 > 0 then for p = max(a + 1, 1), min(c, cols) do edge(p, b + 1, TOP, s.bg, clip, op) end end
+          if k.x > CW / 2 and gc > 0 or s.b4 > 0 then for p = max(b + 1, T0), min(d, T1) do edge(a + 1, p, LEFT, s.bg, clip, op) end end
+          if s.b2 > 0 and k.x + k.f.w > f.w - CW / 2 then for p = max(b + 1, T0), min(d, T1) do edge(c, p, RIGHT, s.bg, clip, op) end end
+          if s.b3 > 0 and k.y + k.f.h > f.h - CH / 2 then for p = max(a + 1, 1), min(c, cols) do edge(p, d, BOT, s.bg, clip, op) end end
+        end
+      end
     end
     for _, r in ipairs(f.runs) do
       if not r.b.s.hid then (r.big and bigText or text)(x + r.x, y + r.y, r.t, r.b.s, r.b.link, clip, op * (r.b.s.out == "inline" and r.b.s.op or 1), r.big) end

@@ -601,4 +601,5 @@ function M.draw(s, cw, ch, tw, th, color, tick)
   if not any then return nil, "SVG sem desenho" end
   return {w = tw, h = th, px = px, a = A, exact = true, words = s:find("<text[ >]") ~= nil}
 end
+M.flatten = flatten
 return M

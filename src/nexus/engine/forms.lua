@@ -137,6 +137,7 @@ local function cells(c, pal)
   local fg = ink(n.off and GREY or rgb(s.color))
   local edge = w >= 3 and not BOX[k] and k ~= "range" and (ours and ink(ACCENT) or (s.b4 > 0 or s.b1 > 0) and near(pal, rgb(s.bc4 or s.bc1)))
   local inner, left = edge and w - 2 or w, edge and 1 or 0
+  local ring = edge and h >= 3 and (ours or s.b1 > 0) -- cabe a borda de cima e a de baixo
   -- recuo do site (padding-left), se sobrar espaco para o texto
   local gap = isText(n) and type(s.p4) == "number" and max(0, floor(s.p4 * c.zoom / 8) - left) or 0
   if inner - gap < 10 then gap = 0 end
@@ -153,12 +154,14 @@ local function cells(c, pal)
     if k == "textarea" then
       local lines = wrap(shown, max(1, inner - 1))
       local at = v == "" and 1 or lineOf(lines, cur)
-      n.vs = on and max(at - h, min(n.vs or 0, at - 1)) or 0
-      for r = 1, h do
+      n.top = ring and h >= 4 and 1 or 0
+      local room = h - 2 * n.top
+      n.vs = on and max(at - room, min(n.vs or 0, at - 1)) or 0
+      for r = 1, room do
         local q = lines[n.vs + r]
-        text[r - 1] = q and shown:sub(q.from + 1, q.from + q.len) or ""
+        text[r - 1 + n.top] = q and shown:sub(q.from + 1, q.from + q.len) or ""
       end
-      if on then caret = {left + (v == "" and 0 or cur - lines[at].from), at - 1 - n.vs} end
+      if on then caret = {left + (v == "" and 0 or cur - lines[at].from), at - 1 - n.vs + n.top} end
     else
       n.hs = on and v ~= "" and scrolled(n, cur, inner) or 0
       text[mid] = shown:sub(n.hs + 1)
@@ -179,7 +182,10 @@ local function cells(c, pal)
   for r = 0, h - 1 do
     local t, f, b = (" "):rep(gap) .. pad(text[r] or "", inner), fg:rep(inner + gap), bg:rep(inner + gap)
     -- \149 e a metade esquerda da letra: barra fina dos dois lados
-    if edge then t, f, b = "\149" .. t .. "\149", edge .. f .. bg, bg .. b .. edge end
+    if ring and not text[r] and (r == 0 or r == h - 1) then
+      if r == 0 then t, f, b = "\151" .. ("\131"):rep(w - 2) .. "\148", edge:rep(w - 1) .. bg, bg:rep(w - 1) .. edge
+      else t, f, b = "\138" .. ("\143"):rep(w - 2) .. "\133", bg:rep(w), edge:rep(w) end
+    elseif edge then t, f, b = "\149" .. t .. "\149", edge .. f .. bg, bg .. b .. edge end
     rows[r] = {t, f, b}
   end
   return rows, caret
@@ -465,7 +471,7 @@ local function activate(n, col, row, w)
       local x = max(0, col - (n.left or 0))
       if k == "textarea" then
         local lines = wrap(value(n), max(1, (n.iw or 2) - 1))
-        local q = lines[min(#lines, vs + row + 1)]
+        local q = lines[max(1, min(#lines, vs + row + 1 - (n.top or 0)))]
         n.cur = q.from + min(x, q.len)
       else n.cur = min(#value(n), hs + x) end
     end

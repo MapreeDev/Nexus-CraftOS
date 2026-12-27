@@ -127,7 +127,7 @@ local function varNames(s, out)
   end
 end
 
--- gera um chunk. C: {limit, parser, sites, name, module}
+-- gera um chunk. C: {limit, flat, parser, sites, name, module}; flat: ajudantes pelo ambiente, sem upvalues
 local function generator(C)
   local used, shapes = {}, {}
   local ex, test, stmt, stmts, func, class, bind, lvalue
@@ -1511,12 +1511,12 @@ local function generator(C)
     used.NZ, used.INF, used.NAN = nil, nil, nil
     for k in pairs(used) do names[#names + 1] = k end
     table.sort(names)
-    for i = 1, #names, 10 do
+    for i = 1, C.flat and 0 or #names, 10 do
       local l, r = {}, {}
       for k = i, math.min(i + 9, #names) do l[#l + 1] = names[k] r[#r + 1] = "H." .. names[k] end
       head[#head + 1] = "local " .. table.concat(l, ", ") .. " = " .. table.concat(r, ", ")
     end
-    head[#head + 1] = "local TC, NZ, INF, NAN = 0, H.NZ, H.INF, H.NAN"
+    head[#head + 1] = C.flat and "local TC = 0" or "local TC, NZ, INF, NAN = 0, H.NZ, H.INF, H.NAN"
     if #shapes > 0 then
       head[#head + 1] = "local SH = {}"
       for i, s in ipairs(shapes) do head[#head + 1] = "SH[" .. i .. "] = H.SHAPE{" .. s .. "}" end

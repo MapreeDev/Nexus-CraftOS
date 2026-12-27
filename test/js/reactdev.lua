@@ -11,6 +11,13 @@ io.stdout:setvbuf("line")
 dofile("test/sim.lua")
 if os.getenv("HOOK") then debug.sethook(function() if os.clock() > 8 then local R = {} io.write("---\n", debug.traceback():sub(1, 1500), "\n") end end, "", 3e8) end
 if os.getenv("HOOK") then debug.sethook(function() if os.clock() > 3 then io.write("---\n", debug.traceback():sub(1, 1500), "\n") end end, "", 2e8) end
+-- os temporizadores vencem de verdade (no simulador puro o aviso chega na hora e o laco nunca descansa)
+local timers, timerId, quiet, drawn, fired = {}, 0, nil, nil, 0
+os.startTimer = function(s) timerId = timerId + 1 timers[timerId] = os.clock() + s return timerId end
+os.cancelTimer = function(id) timers[id] = nil end
+-- o simulador so chama IDLE com a fila vazia: quem marca "ainda trabalhando" e o pedido de evento
+local queueEvent = os.queueEvent
+os.queueEvent = function(...) quiet = nil return queueEvent(...) end
 local base = "https://react.dev/learn/managing-state"
 http.get = function(o)
   local path = o.url:gsub("[?#].*", "")
@@ -63,13 +70,17 @@ local steps = {
   function() if light() > 100 then fail("devia escurecer: " .. light()) end tapTheme("Use Light Mode") end,
   function() if light() < 160 then fail("devia clarear: " .. light()) end end,
 }
-local n, quiet, acted = 0, nil, os.clock()
+local n, acted = 0, os.clock()
 function IDLE()
-  if #Q > 0 then return table.remove(Q, 1) end
   if not quiet then quiet = os.clock() end
-  if os.clock() - quiet < 1 then return {"nada"} end
-  if os.getenv("SHOW") then print(("--- passo %d (%.1fs) brilho %.0f"):format(n + 1, quiet - acted, light())) print((screen():gsub("\n%s*\n", "\n"))) print(table.concat(log, "\n")) end
-  times[#times + 1] = quiet - acted
+  -- so avanca com a pagina parada: sem desenho ha 3 s e sem temporizador vencido (ou 8 s, se houver um laco deles)
+  local idle = os.clock() - quiet
+  if idle < 8 then
+    for id, t in pairs(timers) do if os.clock() >= t then timers[id] = nil fired = fired + 1 return {"timer", id} end end
+    if idle < 3 then return {"nada"} end
+  end
+  if os.getenv("SHOW") then print(("--- passo %d (%.1fs, %d temporizadores) brilho %.0f"):format(n + 1, (drawn or acted) - acted, fired, light())) print((screen():gsub("\n%s*\n", "\n"))) end
+  times[#times + 1] = math.max(0, (drawn or acted) - acted)
   n = n + 1
   if not steps[n] then return nil end
   steps[n]()
@@ -85,7 +96,7 @@ loadfile = function(p, ...)
   return function(...)
     local M = f(...)
     local render = M.render
-    M.render = function(...) local a = os.clock() page = render(...) if os.getenv("SHOW") then print(("[%.1fs] desenho %.2f s"):format(a, os.clock() - a)) end return page end
+    M.render = function(...) local a = os.clock() page, quiet = render(...), nil drawn = os.clock() if os.getenv("SHOW") then print(("[%.1fs] desenho %.2f s"):format(a, os.clock() - a)) end return page end
     return M
   end
 end

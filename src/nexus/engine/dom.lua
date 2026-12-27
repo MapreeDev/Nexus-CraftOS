@@ -270,7 +270,17 @@ function M.parse(html, ent, tick, js)
   end
   local h = child(root, "html") or wrap(root, "html")
   if not child(h, "body") and not child(h, "frameset") then wrap(h, "body", "head") end
-  if js and not child(h, "head") then table.insert(h.children, 1, {tag = "head", attrs = {}, children = {}, parent = h}) end
+  if js and not child(h, "head") then
+    -- como no navegador, <title> e <meta> soltos no comeco vao para o <head>
+    local head, b = {tag = "head", attrs = {}, children = {}, parent = h}, child(h, "body")
+    local from = b and b.children or {}
+    while from[1] and (from[1].ghost and from[1].tag ~= "iframe" and from[1].tag ~= "noscript" or from[1].tag == "title") do
+      local c = table.remove(from, 1)
+      c.parent = head
+      head.children[#head.children + 1] = c
+    end
+    table.insert(h.children, 1, head)
+  end
   return root, sheets, title, classes, ids
 end
 

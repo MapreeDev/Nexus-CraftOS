@@ -418,6 +418,7 @@ local function flatten(kids, out)
     if k.br then out[#out + 1] = {br = true}
     elseif k.text then
       local t, ws = V.show(k.text), s.ws
+      if level(s.fs) then t = t:gsub("\160", " ") end
       if ws == "pre" or ws == "pre-wrap" or ws == "pre-line" or ws == "break-spaces" then
         local first = true
         for ln in (t:gsub("\r", ""):gsub("\t", "    ") .. "\n"):gmatch("(.-)\n") do

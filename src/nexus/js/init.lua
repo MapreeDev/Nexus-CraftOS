@@ -239,21 +239,22 @@ end
 
 ---------------------------------------------------------------- compilacao
 local chunks = 0
-local function load_(src, name, js)
+local function load_(src, name, js, env)
   chunks = chunks + 1
   local id = "js" .. chunks
-  local f, err = load(src, "=" .. id, "t", {})
+  local f, err = load(src, "=" .. id, "t", env or {})
   if f then R.sources[id], R.chunkNames[id], R.jssrc[id] = src, name, js end
   return f, err
 end
--- tenta com variaveis em locais; se estourar um limite do Lua, todas em tabelas
+-- tenta com variaveis em locais; se estourar um limite do Lua, todas em tabelas; se ainda assim passar
+-- de 60 upvalues, os ajudantes deixam de ser locais e vem do ambiente do chunk
 local function build(name, parser, module, emit, js)
   local err
-  for _, limit in ipairs{40, 0} do
+  for _, limit in ipairs{40, 0, -1} do
     local sites = {}
-    local src = emit(R.generator{limit = limit, parser = parser, sites = sites, name = name, module = module})
+    local src = emit(R.generator{limit = math.max(limit, 0), flat = limit < 0, parser = parser, sites = sites, name = name, module = module})
     local f
-    f, err = load_(src, name, js)
+    f, err = load_(src, name, js, limit < 0 and H or nil)
     if f then return f(H, sites) end
   end
   R.syntax("codigo grande demais para o Lua: " .. tostring(err))

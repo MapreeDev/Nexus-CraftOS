@@ -4,24 +4,24 @@ local UA = "Mozilla/5.0 (compatible; CCTextBrowser/1.0)"
 local MAX_BYTES, MAX_WORDS = 1500000, 12000
 
 -- ===== texto =====
-local ENT = {amp="&",lt="<",gt=">",quot='"',apos="'",nbsp=" ",copy="\169",reg="\174",laquo="\171",raquo="\187",
-  middot="\183",deg="\176",mdash="-",ndash="-",hellip="...",lsquo="'",rsquo="'",ldquo='"',rdquo='"',bull="\7",
-  rarr="\26",larr="\27",uarr="\24",darr="\25",check="\251",hearts="\3",times="\215",euro="EUR",trade="(TM)",
+local ENT = {amp="&",lt="<",gt=">",quot='"',apos="'",nbsp="\160",copy="\169",reg="\174",laquo="\171",raquo="\187",
+  middot="\183",deg="\176",mdash="\151",ndash="\150",hellip="\133",lsquo="'",rsquo="'",ldquo='"',rdquo='"',bull="\7",
+  rarr="\26",larr="\27",uarr="\24",darr="\25",check="\251",hearts="\3",times="\215",euro="\128",trade="\153",
   agrave="\224",aacute="\225",acirc="\226",atilde="\227",auml="\228",ccedil="\231",egrave="\232",eacute="\233",ecirc="\234",
   iacute="\237",ntilde="\241",oacute="\243",ocirc="\244",otilde="\245",ouml="\246",uacute="\250",uuml="\252",
   Aacute="\193",Acirc="\194",Atilde="\195",Agrave="\192",Ccedil="\199",Eacute="\201",Ecirc="\202",Iacute="\205",
   Oacute="\211",Ocirc="\212",Otilde="\213",Uacute="\218"}
--- aspas curvas e <> tipograficos ficam nos codigos do Windows-1252 (145-148, 139, 155) ate a hora de pintar (V.show):
+-- sinais que a fonte nao tem ficam nos codigos do Windows-1252 (aspas curvas, travessao, reticencias...) ate a hora de pintar (V.show):
 -- virar " ' < > aqui quebraria atributos, JSON e scripts
-local UNI = {[0x2013]="-",[0x2014]="-",[0x2018]="\145",[0x2019]="\146",[0x201C]="\147",[0x201D]="\148",[0x2026]="...",
-  [0x2212]="-",[0x20AC]="EUR",[0x2009]=" ",[0x202F]=" ",[0x200B]="",[0x200E]="",[0xFEFF]="",[0xA0]=" ",[0xAD]="",
+local UNI = {[0x2013]="\150",[0x2014]="\151",[0x2018]="\145",[0x2019]="\146",[0x201C]="\147",[0x201D]="\148",[0x2026]="\133",
+  [0x2212]="-",[0x20AC]="\128",[0x2009]=" ",[0x202F]=" ",[0x200B]="",[0x200E]="",[0xFEFF]="",[0xA0]="\160",[0xAD]="",
   -- desenhos que a fonte do jogo tem
   [0x2190]="\27",[0x2191]="\24",[0x2192]="\26",[0x2193]="\25",[0x2194]="\29",[0x2195]="\18",[0x21B5]="\27",[0x2197]="\26",[0x2261]="=",[0x2630]="=",
   [0x25B2]="\30",[0x25B4]="\30",[0x25BC]="\31",[0x25BE]="\31",[0x25B6]="\16",[0x25B8]="\16",[0x25BA]="\16",[0x25C0]="\17",[0x25C2]="\17",[0x25C4]="\17",
   [0x2039]="\139",[0x203A]="\155",[0x276E]="\139",[0x276F]="\155",[0x25CF]="\7",[0x25CB]="o",[0x25E6]="o",[0x25AA]="\7",[0x25A0]="\7",[0x2219]="\7",[0x22C5]="\183",
   [0x2605]="*",[0x2606]="*",[0x2B50]="*",[0x2713]="\251",[0x2714]="\251",[0x2705]="\251",[0x2715]="\215",[0x2716]="\215",[0x2717]="\215",[0x274C]="\215",
   [0x2665]="\3",[0x2764]="\3",[0x2666]="\4",[0x2663]="\5",[0x2660]="\6",[0x266A]="\14",[0x266B]="\14",[0x2010]="-",[0x2011]="-",[0x2015]="-",[0x2032]="\146",[0x2033]="\148",
-  [0x201A]=",",[0x201E]="\148",[0x2044]="/",[0x2122]="(TM)",[0x2248]="~",[0x2260]="!=",[0x2264]="<=",[0x2265]=">=",[0x2022]="\7",[0x200C]="",[0x200D]="",[0x2060]="",[0xFFFC]=""}
+  [0x201A]=",",[0x201E]="\148",[0x2044]="/",[0x2122]="\153",[0x2248]="~",[0x2260]="!=",[0x2264]="<=",[0x2265]=">=",[0x2022]="\7",[0x200C]="",[0x200D]="",[0x2060]="",[0xFFFC]=""}
 -- letras latinas estendidas (0x100-0x17F) sem o sinal
 local LATIN = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs"
 local function cp(n)
