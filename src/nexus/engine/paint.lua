@@ -9,8 +9,9 @@ local function rnd(x) return floor(x + 0.5) end
 local function pack(r, g, b) return rnd(r * 255) * 65536 + rnd(g * 255) * 256 + rnd(b * 255) end
 local function mix(c, a, under)
   if a >= 0.995 then return pack(c[1], c[2], c[3]) end
-  local ur, ug, ub = floor(under / 65536) / 255, floor(under / 256) % 256 / 255, under % 256 / 255
-  return pack(c[1] * a + ur * (1 - a), c[2] * a + ug * (1 - a), c[3] * a + ub * (1 - a))
+  local low, ub, k, z = under % 65536, under % 256, a * 255, 1 - a
+  return floor(c[1] * k + (under - low) / 65536 * z + 0.5) * 65536 + floor(c[2] * k + (low - ub) / 256 * z + 0.5) * 256
+    + floor(c[3] * k + ub * z + 0.5)
 end
 local function lum(c) return 0.3 * floor(c / 65536) + 0.59 * (floor(c / 256) % 256) + 0.11 * (c % 256) end
 -- a colour that nearly vanishes over the photo: pulls it to white or black
@@ -80,9 +81,41 @@ function M.resample(im, tw, th, fit, tick)
   local nx, ny = max(1, min(4, floor(sx + 0.5))), max(1, min(4, floor(sy + 0.5)))
   local n = nx * ny
   local P, A, any = {}, {}, false
+  -- the columns each point looks at: the same on every row
+  local cols, whole = {}, not al
+  for x = 0, tw - 1 do for xx = 0, nx - 1 do
+    local ix = floor(ox + x * sx + (xx + 0.5) * sx / nx)
+    cols[#cols + 1] = ix + 1
+    if ix < 0 or ix >= iw then whole = false end
+  end end
   for y = 0, th - 1 do
     if tick and y % 8 == 0 then tick() end
-    for x = 0, tw - 1 do
+    local rows = whole and {}
+    for yy = 0, whole and ny - 1 or -1 do
+      local iy = floor(oy + y * sy + (yy + 0.5) * sy / ny)
+      if iy < 0 or iy >= ih then rows = nil break end
+      rows[yy + 1] = iy * iw
+    end
+    if rows then -- opaque and all inside: sums the three channels without taking the colours apart
+      local at, o = 0, y * tw
+      for x = 1, tw do
+        local all, low, blue, got = 0, 0, 0, 0
+        for i = 1, ny do
+          local from = rows[i]
+          for j = at + 1, at + nx do
+            local v = px[from + cols[j]]
+            if v then all, low, blue, got = all + v, low + v % 65536, blue + v % 256, got + 1 end
+          end
+        end
+        at = at + nx
+        local r, g = (all - low) / 65536, (low - blue) / 256
+        if got > 0 then P[o + x] = (r - r % got) / got * 65536 + (g - g % got) / got * 256 + (blue - blue % got) / got
+        else P[o + x] = 0 end
+        A[o + x] = got / n
+        if got < n then any = true end
+      end
+    end
+    for x = 0, rows and -1 or tw - 1 do
       local r, g, b, a = 0, 0, 0, 0
       for yy = 0, ny - 1 do
         local iy = floor(oy + y * sy + (yy + 0.5) * sy / ny)
@@ -151,17 +184,27 @@ function M.paint(root, cols, T0, T1, getimg)
     for x = 1, cols do a[x], b[x], c[x] = " ", 0, 0xFFFFFF end
     ch[y], fg[y], bg[y], bits[y], bc[y], links[y], sub[y], corner[y] = a, b, c, {}, {}, {}, {}, {}
   end
-  local function fill(x1, y1, x2, y2, clip, fn, solid, opaque)
+  -- fn(colour below, x, y); over = the same as a table when it depends only on the colour below
+  local function fill(x1, y1, x2, y2, clip, fn, solid, opaque, over)
     x1, x2 = max(x1, clip[1]), min(x2, clip[3])
     y1, y2 = max(y1, clip[2]), min(y2, clip[4])
     for y = max(T0, y1 + 1), min(T1, y2) do
       local r, c, b, sb = bg[y], ch[y], bits[y], sub[y]
-      for x = max(1, x1 + 1), min(cols, x2) do
+      if over then for x = max(1, x1 + 1), min(cols, x2) do
+        local v, q = over[r[x]], sb[x]
+        r[x] = v
+        if q then
+          if opaque then sb[x] = nil
+          else q[1], q[2], q[3], q[4], q[5], q[6] = over[q[1]], over[q[2]], over[q[3]], over[q[4]], over[q[5]], over[q[6]] end
+        end
+        if solid then c[x] = " " b[x] = nil end
+      end
+      else for x = max(1, x1 + 1), min(cols, x2) do
         r[x] = fn(r[x], x, y)
         local q = sb[x]
         if q then if opaque then sb[x] = nil else for i = 1, 6 do q[i] = fn(q[i], x, y) end end end
         if solid then c[x] = " " b[x] = nil end
-      end
+      end end
     end
   end
   local function linked(x1, y1, x2, y2, clip, link)
@@ -203,14 +246,18 @@ function M.paint(root, cols, T0, T1, getimg)
     end
     -- letters whose 6 points are all opaque or all empty need no blending
     local solid = op == 1 and not round and not tint and not dith
+    -- the mean colour of each letter, kept with the image while it falls on the same points
+    local at = (gx % 2) + (gy % 3) * 2
+    if im.at ~= at then im.at, im.mean = at, {} end
+    local mean = im.mean
     local quick = plain or al
     for y = Y1 + 1, Y2 do
       local B, S, C, bt = bg[y], sub[y], ch[y], bits[y]
       local cy = (y - 1) * 3 - gy
       for x = X1 + 1, X2 do
-        local q, under, base = {}, S[x], B[x]
+        local q, under, base = nil, S[x], B[x]
         local line = not under and bt[x] -- edge stroke that was already there stays underneath
-        local R, G, U, hit = 0, 0, 0, false
+        local R, G, U, hit, avg = 0, 0, 0, false, nil
         local cx = (x - 1) * 2 - gx
         local inside, o = quick and cx >= 0 and cx + 1 < iw and cy >= 0 and cy + 2 < ih, cy * iw + cx + 1
         local hole = false
@@ -224,12 +271,17 @@ function M.paint(root, cols, T0, T1, getimg)
           inside = p1 and p2 and p3 and p4 and p5 and p6
           if inside then
             hit, q = true, {p1, p2, p3, p4, p5, p6}
-            for i = 1, 6 do
-              local v = q[i]
-              R, G, U = R + floor(v / 65536), G + floor(v / 256) % 256, U + v % 256
+            avg = mean[o]
+            if not avg then -- the three channels summed without taking the colours apart
+              local low = p1 % 65536 + p2 % 65536 + p3 % 65536 + p4 % 65536 + p5 % 65536 + p6 % 65536
+              U = p1 % 256 + p2 % 256 + p3 % 256 + p4 % 256 + p5 % 256 + p6 % 256
+              R, G = (p1 + p2 + p3 + p4 + p5 + p6 - low) / 65536, (low - U) / 256
+              avg = (R - R % 6) / 6 * 65536 + (G - G % 6) / 6 * 256 + (U - U % 6) / 6
+              mean[o] = avg
             end
           end
         end
+        if not inside then q = {} end
         for i = 0, (inside or hole) and -1 or 5 do
           local xx, yy = cx + i % 2, cy + floor(i / 2)
           local o = yy * iw + xx + 1
@@ -264,7 +316,7 @@ function M.paint(root, cols, T0, T1, getimg)
         if hit and not ((small or deco) and C[x] ~= " ") and not (deco and bt[x]) then
           if small then ico[y * 1024 + x] = ico[y * 1024 + x] or base end
           S[x] = q
-          B[x] = floor(R / 6) * 65536 + floor(G / 6) * 256 + floor(U / 6)
+          B[x] = avg or floor(R / 6) * 65536 + floor(G / 6) * 256 + floor(U / 6)
           C[x] = " "
           bt[x] = nil
         end
@@ -272,8 +324,9 @@ function M.paint(root, cols, T0, T1, getimg)
     end
   end
   local function flat(c, op)
-    local a, memo = c[4] * op, {}
-    return function(u) local v = memo[u] if not v then v = mix(c, a, u) memo[u] = v end return v end, a > 0.5, a >= 0.995
+    local a = c[4] * op
+    local over = setmetatable({}, {__index = function(t, u) local v = mix(c, a, u) t[u] = v return v end})
+    return function(u) return over[u] end, a > 0.5, a >= 0.995, over
   end
   local function gradient(g, x1, y1, w, hh, op)
     local rad = math.rad(g.ang)
@@ -526,13 +579,14 @@ function M.paint(root, cols, T0, T1, getimg)
             if row > clip[4] then row, set = y1, BOT end -- at the foot of a box that is cut
             for p = max(x1 + 1, 1), min(x2, cols) do edge(p, row, set, bgc, clip, op) end -- thin line made with a background
           else
-            local fn, solid, opq = flat(bgc, op)
+            local fn, solid, opq, over = flat(bgc, op)
             -- one-line field with the page colour: darkens so it shows
             if field and bgc[4] > 0.05 then
               local page = fn
+              over = nil
               fn = function(u) local v = page(u) if math.abs(lum(v) - lum(u)) < 20 then v = mix({0.5, 0.5, 0.55}, 0.25, u) end return v end
             end
-            fill(x1, y1, x2, y2, clip, fn, solid, opq)
+            fill(x1, y1, x2, y2, clip, fn, solid, opq, over)
           end
         end
         if s.grad then fill(x1, y1, x2, y2, clip, gradient(s.grad, x1, y1, x2 - x1, y2 - y1, op), s.grad.stops[1][1][4] > 0.5) end
@@ -853,11 +907,11 @@ local function tones(pg, y)
     if q and c[x] == " " then for i = 1, 6 do
       -- photo: groups similar tones
       local v = q[i]
-      local r, g, u = floor(v / 65536), floor(v / 256) % 256, v % 256
-      local k = floor(r / 16) * 256 + floor(g / 16) * 16 + floor(u / 16)
+      local low, u = v % 65536, v % 256
+      local k = v - v % 1048576 + low - low % 4096 + u - u % 16
       local e = pho[k]
-      if e then e[1], e[2], e[3], e[4] = e[1] + 1, e[2] + r, e[3] + g, e[4] + u
-      else pho[k] = {1, r, g, u} end
+      if e then e[1], e[2], e[3], e[4] = e[1] + 1, e[2] + v, e[3] + low, e[4] + u -- sums of all, green + blue, blue
+      else pho[k] = {1, v, low, u} end
     end
     else cnt[b[x]] = (cnt[b[x]] or 0) + 1 end
     if c[x] ~= " " then cnt[f[x]] = (cnt[f[x]] or 0) + 3 end
@@ -899,7 +953,7 @@ function M.quantize(pg, va, vb)
   local kept = last and next(pho) and M.keeps(last.out, cnt, pho)
   if not kept then for _, e in pairs(pho) do
     local n = e[1]
-    local c = floor(e[2] / n) * 65536 + floor(e[3] / n) * 256 + floor(e[4] / n)
+    local c = floor((e[2] - e[3]) / 65536 / n) * 65536 + floor((e[3] - e[4]) / 256 / n) * 256 + floor(e[4] / n)
     -- a vivid colour is worth more than grey: it is what the eye notices
     local r, g, u = floor(c / 65536), floor(c / 256) % 256, c % 256
     cnt[c] = (cnt[c] or 0) + n / 6 * (1 + 4 * (max(r, g, u) - min(r, g, u)) / 255)

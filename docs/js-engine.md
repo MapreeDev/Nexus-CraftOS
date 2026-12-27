@@ -16,7 +16,7 @@ Trap: the tree is walked with `pairs`, so no table field of a node may point to 
 
 | limit | value |
 |---|---|
-| script size | 400 KB each, 1 MB per page |
+| script size | 400 KB each, 1.5 MB per page |
 | run time per entry | 4 s |
 | time to fetch module imports | 20 s |
 | array method over more than 2,000,000 positions | `RangeError` |
