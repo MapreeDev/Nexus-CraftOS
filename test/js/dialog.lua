@@ -3,20 +3,22 @@
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
-local page = [[<title>t</title><p>top</p><div style="height:300px">.</div><p><button id=open>OPEN</button></p><div style="height:300px">.</div>
+local page = [[<title>t</title><p>top</p><div id=over></div><p><button id=open>OPEN</button></p><div id=under></div><div style="height:300px">.</div>
 <script>
+for (var i = 0; i < 15; i++) document.getElementById(i < 7 ? 'over' : 'under').innerHTML += '<p><button onclick="document.body.firstElementChild.textContent=\'under\'">------------------------------</button></p>'
 document.getElementById('open').onclick = function(){
   document.documentElement.style.overflow = 'hidden'
   var box = document.createElement('div'); box.tabIndex = -1
-  box.innerHTML = '<div style="position:fixed;top:0;left:0;right:0;bottom:0;background:#fff"><p>DIALOG</p><p><input id=name></p><p id=out>out</p></div>'
+  box.innerHTML = '<div style="position:fixed;top:0;left:0;right:0;bottom:0;background:#fff"><p>DIALOG</p><p><input id=name></p><p id=out>out</p><p><button id=ok>CONFIRM</button></p></div>'
   document.body.appendChild(box)
   setTimeout(function(){
     var before = scrollY
     box.focus({preventScroll: true})
     var kept = scrollY === before
-    var name = document.getElementById('name')
+    var name = document.getElementById('name'), clicked = ''
+    document.getElementById('ok').onclick = function(){ clicked = 'confirmed' }
     name.focus()
-    document.addEventListener('keydown', function(e){ if (e.key === 'Escape') { box.remove(); document.body.firstElementChild.textContent = 'closed ' + name.value + ' ' + kept } })
+    document.addEventListener('keydown', function(e){ if (e.key === 'Escape') { box.remove(); document.body.firstElementChild.textContent = 'closed ' + name.value + ' ' + kept + ' ' + clicked } })
     document.getElementById('out').textContent = 'ready'
   }, 100)
 }
@@ -30,9 +32,11 @@ local steps = {
   function() local x, y = find("OPEN") assert(x, "failed: no button: " .. screen()) Q[#Q + 1] = {"mouse_click", 1, x + 1, y} end,
   function() assert(find("DIALOG") and find("ready"), "failed: dialog not on screen: " .. screen())
     for c in ("ana"):gmatch(".") do Q[#Q + 1] = {"char", c} end end,
-  function() assert(find("ana"), "failed: typing: " .. screen()) Q[#Q + 1] = {"key", keys.escape, false} end,
+  function() assert(find("ana"), "failed: typing: " .. screen())
+    local x, y = find("CONFIRM") Q[#Q + 1] = {"mouse_click", 1, x + 1, y} end,
+  function() Q[#Q + 1] = {"key", keys.escape, false} end,
   function() for _ = 1, 20 do Q[#Q + 1] = {"mouse_scroll", -1, 5, 10} end end,
-  function() assert(find("closed ana true"), "failed: Escape or preventScroll: " .. screen()) end,
+  function() assert(find("closed ana true confirmed"), "failed: Escape or preventScroll: " .. screen()) end,
 }
 local n, t = 0, os.clock()
 function IDLE()

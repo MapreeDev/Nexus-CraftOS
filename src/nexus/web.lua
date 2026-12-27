@@ -695,16 +695,28 @@ local function sight(n, up, down)
 end
 -- element drawn at point (px, py) in page letters
 local function nodeAt(pg, px, py)
+  local cw, ch = 8 / pg.zoom, 12 / pg.zoom
+  local X, Y, hit = (px - 0.5) * cw, (py - 0.5) * ch, nil
+  local function inside(x, y, w, h) return X >= x and X < x + w and Y >= y and Y < y + h end
+  -- a modal's fixed box over the point hides what is under it
+  local modal
+  if (js or parsed) and locked((js and js.p or parsed).root) then
+    for _, k in ipairs(pg.fr.kids) do
+      if k.f.b.s.pos == "fixed" and inside(k.x, k.y, k.f.w or 0, k.f.h or 0) then modal = k end
+    end
+  end
+  local function reachable(n)
+    while modal and n and n ~= modal.f.b.n do n = n.parent end
+    return n ~= nil
+  end
   for _, c in ipairs(pg.strip and pg.strip.ctls or {}) do
-    if px >= c.a and px <= c.c and py >= c.b and py <= c.d then return c.n end
+    if px >= c.a and px <= c.c and py >= c.b and py <= c.d and reachable(c.n) then return c.n end
   end
   -- running text has no box of its own: the drawn link points to the <a> by its address
   local href
   for _, l in ipairs(pg.strip and pg.strip.links[py] or {}) do if px >= l[1] and px <= l[2] then href = l[3] end end
+  if modal and not (type(href) == "table" and reachable(href)) then href = nil end
   if type(href) == "table" then return href end
-  local cw, ch = 8 / pg.zoom, 12 / pg.zoom
-  local X, Y, hit = (px - 0.5) * cw, (py - 0.5) * ch, nil
-  local function inside(x, y, w, h) return X >= x and X < x + w and Y >= y and Y < y + h end
   local function walk(fr, x, y, n)
     for _, q in ipairs(fr.runs or {}) do
       if inside(x + q.x, y + q.y - ch / 6, #q.t * cw, ch * 7 / 6) then hit = q.b and (q.b.by or q.b.n) or n end
@@ -715,7 +727,10 @@ local function nodeAt(pg, px, py)
       walk(k.f, x + k.x, y + k.y, own)
     end
   end
-  walk(pg.fr, 0, 0)
+  if modal then
+    hit = modal.f.b.n
+    walk(modal.f, modal.x, modal.y, hit)
+  else walk(pg.fr, 0, 0) end
   while hit and not (hit.tag and hit.parent) do hit = hit.parent end
   if href then
     -- the touched point may fall outside the drawn link's box: the first one with that address counts
