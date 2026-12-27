@@ -1549,7 +1549,14 @@ local function view(proto, ty, bufobj, off, len)
     end
   end, __newindex = function(t, k, v)
     local i = index(k)
-    if i then if i >= 0 and i < len and i % 1 == 0 then store(b, off + i * ty.size, ty, v) end return end
+    if i then
+      if i >= 0 and i < len and i % 1 == 0 then
+        -- a byte in range is stored as is by every one-byte type
+        if ty.size == 1 and type(v) == "number" and v >= 0 and v < 256 and v % 1 == 0 then b[off + i + 1] = v
+        else store(b, off + i * ty.size, ty, v) end
+      end
+      return
+    end
     R.newkey(t, k, v)
   end})
 end

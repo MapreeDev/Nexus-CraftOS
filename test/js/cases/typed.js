@@ -6,3 +6,10 @@ const f = new Float64Array([1.25, -0.1]); console.log(f[1], f.length, new DataVi
 console.log(a.subarray(1).length, Array.from(a).join(), [...a].length, a.map(x => x + 1).join(), a.reduce((s, x) => s + x, 0), ArrayBuffer.isView(a), a instanceof Uint8Array);
 const dv = new DataView(new ArrayBuffer(4)); dv.setUint16(0, 258); console.log(dv.getUint8(0), dv.getUint8(1), dv.getUint16(0, true));
 console.log(new Uint8Array(3).fill(7).join(), new TextEncoder().encode("hi").join(), new TextDecoder().decode(new Uint8Array([104, 105])));
+// in-range and out-of-range byte stores of every one-byte type
+for (const T of [Uint8Array, Int8Array, Uint8ClampedArray]) {
+  const u = new T(9)
+  ;[0, 127, 200, 255, 256, -1, 1.5, '7', NaN].forEach((v, i) => { u[i] = v })
+  u[20] = 1
+  console.log(u.join())
+}
