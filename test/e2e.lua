@@ -12,7 +12,7 @@ fs = {open = function(path, mode)
     return {readAll = function() return data end, close = function() end}
   end
   return {write = function() end, close = function() end}
-end}
+end, exists = function() return false end}
 if movie then
   page = "local/arquivos"
   fs.list = function() return {"video.mp4"} end
