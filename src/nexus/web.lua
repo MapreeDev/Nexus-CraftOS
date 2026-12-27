@@ -650,6 +650,18 @@ local function hasScript(n)
   end
   return false
 end
+-- lays out and draws what a script changed
+local function repaint(s)
+  E.rescan(s.p)
+  -- player created by a script on a page that declared none
+  if not s.p.media and (s.p.tags.video or s.p.tags.iframe) then s.p.media = nav.mod("media").page("", s.url) end
+  -- most script changes are not visible here: an identical repaint is not sent again
+  nav.frame.still(views, function()
+    for _, v in ipairs(views) do v.strip = nil end
+    render(s.p, nil, true)
+    drawBars()
+  end)
+end
 -- node box in the last layout (pixels)
 -- node -> {x, y, width, height} in px, once per page layout
 local function boxes(pg)
@@ -678,6 +690,14 @@ end
 local function rect(n)
   local pg = views[1] and views[1].page
   local b = pg and boxOf(boxes(pg), n)
+  -- just inserted and not drawn yet: as in a browser, it is measured laid out
+  if not b and pg and js and js.dirty and not video and js.D.connected(n) then
+    js.dirty = false
+    local ok, err = pcall(repaint, js)
+    if not ok then jslog("error", err) end
+    pg = views[1].page
+    b = pg and boxOf(boxes(pg), n)
+  end
   if b then return b[1], b[2], b[3], b[4] end
   return 0, 0, 0, 0
 end
@@ -1045,17 +1065,7 @@ local function scripter()
           -- an error made the script swap the page for a notice: keep the one the server sent
           local broken = s.failed and s.size > 200 and letters(s.p.root) < s.size * 0.2
           if not broken then
-            local ok, err = pcall(function()
-              E.rescan(s.p)
-              -- player created by a script on a page that declared none
-              if not s.p.media and (s.p.tags.video or s.p.tags.iframe) then s.p.media = nav.mod("media").page("", s.url) end
-              -- most script changes are not visible here: an identical repaint is not sent again
-              nav.frame.still(views, function()
-                for _, v in ipairs(views) do v.strip = nil end
-                render(s.p, nil, true)
-                drawBars()
-              end)
-            end)
+            local ok, err = pcall(repaint, s)
             if not ok then jslog("error", err) end
             s.look = true
             -- the DOM has text but the screen is empty (all hidden, or the paint was lost)

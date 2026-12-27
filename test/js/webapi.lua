@@ -41,6 +41,7 @@ local cases = {
   {"inserted script that fails", "const s=document.createElement('script');s.src='/missing.js';s.addEventListener('error',()=>t(true));s.onload=()=>say('load');document.body.appendChild(s)"},
   {"script from innerHTML", "const d=document.createElement('div');d.innerHTML='<script src=/never.js></scr'+'ipt>';document.body.appendChild(d);setTimeout(()=>t(!window.never),500)"},
   {"inserted stylesheet", "const e=document.createElement('em'),l=document.createElement('link');document.body.append(e);l.rel='stylesheet';l.href='/extra.css';l.onload=()=>t(getComputedStyle(e).display==='none');l.onerror=()=>say('error');document.body.appendChild(l)"},
+  {"layout on demand", "setTimeout(()=>{const d=document.createElement('div');d.innerHTML='<p>abc</p>';document.body.append(d);t(d.offsetWidth>0&&d.firstChild.getBoundingClientRect().height>0)},400)"},
   {"open navigates", "setTimeout(()=>open('/nova'),2000);t(true)"},
 }
 local html, got = {"<body><p>x</p>"}, {}
