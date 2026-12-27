@@ -23,6 +23,8 @@ nexus/js/webapi.lua
 nexus/net.lua
 nexus/node/assert.js
 nexus/node/buffer.js
+nexus/node/craftos.js
+nexus/node/craftos.lua
 nexus/node/events.js
 nexus/node/fs.js
 nexus/node/http.js

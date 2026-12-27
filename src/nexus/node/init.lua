@@ -2,6 +2,8 @@
 local DIR = ...
 local env = _ENV or getfenv()
 local co, unpack = coroutine, table.unpack or unpack
+-- evento com a contagem: pode ter nil no meio
+local function event(...) return {n = select("#", ...), ...} end
 local R = assert(loadfile(DIR .. "/js/init.lua", nil, env))(DIR .. "/js")
 local net = assert(loadfile(DIR .. "/net.lua", nil, env))()
 local GO, NULL = R.global, R.NULL
@@ -89,7 +91,7 @@ R.tick = function()
   pcall(function()
     os.queueEvent("node_yield")
     repeat
-      local e = {os.pullEventRaw()}
+      local e = event(os.pullEventRaw())
       if e[1] == "terminate" then stopped = true
       elseif e[1] ~= "node_yield" then inbox[#inbox + 1] = e end
     until stopped or e[1] == "node_yield"
@@ -111,6 +113,28 @@ local function spawn(f, ...)
   tasks[t] = true
   resume(t, ...)
   return t
+end
+-- chamada sincrona a uma funcao que pode ceder: termina aqui mesmo, sem perder eventos
+local function block(f)
+  local t = spawn(f)
+  while tasks[t] do
+    local e = event(os.pullEventRaw())
+    if e[1] == "terminate" then stop(130) end
+    inbox[#inbox + 1] = e
+    if not t.filter or t.filter == e[1] then resume(t, unpack(e, 1, e.n)) end
+  end
+end
+local bridge -- modulo craftos, quando carregado
+local function listening()
+  return bridge and R.G(R.call(R.G(bridge.target, "eventNames"), bridge.target), "length") > 0
+end
+local INTERNAL = {node_tick = true, node_yield = true, nexus_net = true}
+local function craftosEvent(e)
+  if not bridge or INTERNAL[e[1]] then return end
+  e.n = e.n or #e
+  local args, n = bridge.event(e)
+  guard(R.call, R.G(bridge.target, "emit"), bridge.target, e[1], unpack(args, 1, n))
+  drain()
 end
 local function deliver(e)
   local list = {}
@@ -201,7 +225,7 @@ end
 
 ---------------------------------------------------------------- modulos
 local BUILTIN = {assert = true, buffer = true, console = true, events = true, fs = true, ["fs/promises"] = true, http = true,
-  https = true, os = true, path = true, process = true, querystring = true, timers = true, url = true, util = true, ws = true}
+  https = true, os = true, path = true, process = true, querystring = true, timers = true, url = true, util = true, ws = true, craftos = true}
 local cache, builtins = {}, {}
 local native, requireFor, load_
 
@@ -470,6 +494,16 @@ native = obj{
     if fs.exists(b) then fs.delete(b) end
     fs[R.T(copy) and "copy" or "move"](a, b)
   end),
+  craftos = fn(function(target)
+    local make = assert(loadfile(DIR .. "/node/craftos.lua", nil, env))()(R, {env = env, block = block, spawn = function(f, keep)
+      if keep then
+        hold(1)
+        spawn(function() f() hold(-1) end)
+      else spawn(f) end
+    end})
+    bridge = make(target)
+    bridge.target = target
+  end),
   isClass = fn(function(f) return rawget(f, R.ISCLASS) == true end),
   -- bytes
   encode = fn(function(s, enc) return R.bytes.pour(encode(R.TOS(s), enc)) end),
@@ -605,6 +639,7 @@ local function dispatch(e)
   end
   key(e)
   deliver(e)
+  craftosEvent(e)
 end
 -- fases como no Node: timers, um evento de E/S, setImmediate
 local function loop()
@@ -612,10 +647,10 @@ local function loop()
     drain()
     local nt = R.nextTimer()
     if nt and nt <= 0 then R.runTimers() drain() nt = R.nextTimer() end
-    if exiting or not (nt or #immediates > 0 or handles > 0) then break end
+    if exiting or not (nt or #immediates > 0 or handles > 0 or listening()) then break end
     local timer
     if #immediates > 0 or nt == 0 then os.queueEvent("node_tick") elseif nt then timer = os.startTimer(nt / 1000) end
-    local e = table.remove(inbox, 1) or {os.pullEventRaw()}
+    local e = table.remove(inbox, 1) or event(os.pullEventRaw())
     if e[1] == "terminate" then code = 130 break end
     if timer and not (e[1] == "timer" and e[2] == timer) then os.cancelTimer(timer) end
     dispatch(e)

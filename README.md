@@ -50,6 +50,11 @@ O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os c
 - `require` e `import`, `node_modules` e `package.json` (só `main` e `type`), módulos `events`, `path`, `fs`, `util`, `assert`, `url`, `querystring`, `os`, `timers`, `process`, `buffer`, `http`/`https` e `fetch`.
 - O CC: Tweaked não escuta TCP. `server.listen(8080)` atende pela rede do jogo (modem com ou sem fio): o endereço é `http://pcN:8080/`, com N = id do computador, e o navegador Nexus abre esse endereço. `localhost` funciona sem modem. Corpo de até 256 KB.
 - WebSocket: `WebSocket` global (no Node e nas páginas) e `require('ws')` com `new WebSocketServer({server})` ou `{port}`. Em `ws://pcN:porta` vai pela rede do jogo, em ordem, com reenvio, ping e queda detectada; na internet usa o `http.websocket` do CraftOS. Mensagem de até 256 KB.
+- Hardware: `require('craftos')` é uma ponte para todas as APIs Lua do computador (`peripheral`, `redstone`, `term`, `turtle`, `rednet`, `gps`, `os`, `settings`, `textutils`, `window`, `http`, `shell` e as demais). O que o computador não tem fica `undefined`.
+  - Valores: `nil` é `undefined`; sequência é Array (tabela vazia vira `[]`); outra tabela é objeto; `Buffer` vira string de bytes; vários retornos viram Array; erro Lua vira `Error`; `false, "motivo"` devolve `false` e o motivo fica em `craftos.lastError`.
+  - Devolvem Promise: `turtle.*`, `commands.*`, `peripheral.call`, os métodos de periféricos (menos monitores, que são síncronos), `sleep`, `read`, `os.sleep`, `os.run`, `os.pullEvent`, `shell.run`, `gps.locate`, `rednet.receive`, `rednet.lookup`, `http.get/post` e as escritas lentas de `textutils`. O resto é síncrono.
+  - `peripheral.find(tipo)` devolve o primeiro ou `undefined`; `findAll(tipo)` devolve Array. `craftos.speaker`, `monitor`, `printer`, `drive` e `modem` são atalhos.
+  - Eventos do jogo: `craftos.on('redstone', f)`, `on('monitor_touch', f)`, `await craftos.once('modem_message')` (devolve os argumentos em Array). Ter ouvinte mantém o programa vivo.
 - Fora: `net`/`tls`, `child_process`, `cluster`, streams completos, `npm install`, WebAssembly, `import ... with {}`.
 
 ## Desenvolver
