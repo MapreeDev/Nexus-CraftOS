@@ -190,32 +190,33 @@ local function known(segs, tw, th)
     end
   end
 end
+-- o elemento com aquele id: nome, atributos e miolo
+local function find(s, id)
+  local at = s:find("%sid=[\"']" .. id:gsub("%p", "%%%0") .. "[\"']")
+  if not at then return nil end
+  local a = at
+  while a > 1 and s:sub(a, a) ~= "<" do a = a - 1 end
+  local tag, attrs, z = s:match("^<([%a][%w:]*)([^>]*)>()", a)
+  if not tag then return nil end
+  if attrs:sub(-1) == "/" then return tag, attrs:sub(1, -2), "" end
+  local depth, p = 1, z
+  while true do
+    local i, j, close, rest = s:find("<(/?)" .. tag .. "([^>]*)>", p)
+    if not i then return nil end
+    if close == "/" then depth = depth - 1 elseif rest:sub(-1) ~= "/" then depth = depth + 1 end
+    if depth == 0 then return tag, attrs, s:sub(z, i - 1) end
+    p = j + 1
+  end
+end
 -- <use href="#id"> do proprio desenho vira o que ele aponta (symbol com viewBox: escala para o tamanho do use)
 local function expand(s)
   if not s:find("<use", 1, true) then return s end
-  local function element(id)
-    local at = s:find("%sid=[\"']" .. id:gsub("%p", "%%%0") .. "[\"']")
-    if not at then return nil end
-    local a = at
-    while a > 1 and s:sub(a, a) ~= "<" do a = a - 1 end
-    local tag, attrs, z = s:match("^<([%a][%w:]*)([^>]*)>()", a)
-    if not tag then return nil end
-    if attrs:sub(-1) == "/" then return tag, attrs:sub(1, -2), "" end
-    local depth, p = 1, z
-    while true do
-      local i, j, close, rest = s:find("<(/?)" .. tag .. "([^>]*)>", p)
-      if not i then return nil end
-      if close == "/" then depth = depth - 1 elseif rest:sub(-1) ~= "/" then depth = depth + 1 end
-      if depth == 0 then return tag, attrs, s:sub(z, i - 1) end
-      p = j + 1
-    end
-  end
   local n = 0
   return (s:gsub("<use([^>]-)/?>", function(raw)
     n = n + 1
     local id = raw:match("href%s*=%s*[\"']#([^\"']+)[\"']")
     if not id or n > 40 then return "" end
-    local tag, attrs, body = element(id)
+    local tag, attrs, body = find(s, id)
     if not tag then return "" end
     local function num(a, k) return tonumber((a:match("%s" .. k .. "%s*=%s*[\"']([%+%-]?[%d%.]+)[\"']"))) end
     local move = ("translate(%s %s)"):format(num(raw, "x") or 0, num(raw, "y") or 0)
@@ -223,7 +224,7 @@ local function expand(s)
       local vb = nums(attrs:match("viewBox%s*=%s*[\"']([^\"']*)") or "")
       local head = s:match("<svg[^>]*>") or ""
       local outer = nums(head:match("viewBox%s*=%s*[\"']([^\"']*)") or "")
-      local w, h = num(raw, "width") or outer[3] or vb[3], num(raw, "height") or outer[4] or vb[4]
+      local w, h = num(raw, "width") or outer[3] or num(head, "width") or vb[3], num(raw, "height") or outer[4] or num(head, "height") or vb[4]
       if #vb == 4 and vb[3] > 0 and vb[4] > 0 then
         local k = min(w / vb[3], h / vb[4])
         move = move .. (" translate(%f %f) scale(%f) translate(%f %f)"):format((w - vb[3] * k) / 2, (h - vb[4] * k) / 2, k, -vb[1], -vb[2])
@@ -235,8 +236,62 @@ local function expand(s)
     return "<g" .. keep .. ' transform="' .. own .. " " .. move .. '">' .. inner .. "</g>"
   end))
 end
+-- o arquivo que um <use href="sprite.svg#id"> cita, se o desenho depende de outro
+local EXTERNAL = "href%s*=%s*[\"']([^\"'#]+)#([^\"']+)[\"']"
+function M.external(s)
+  for attrs in s:gmatch("<use([^>]*)>") do
+    local file = attrs:match(EXTERNAL)
+    if file then return file end
+  end
+end
+-- poe no proprio desenho o que ele usa da folha (e os degrades dela)
+function M.sprite(s, sheet)
+  local want, defs = M.external(s), {}
+  s = s:gsub("<use([^>]*)>", function(attrs)
+    local file, id = attrs:match(EXTERNAL)
+    if file ~= want then return nil end
+    local tag, a, body = find(sheet, id)
+    if tag then defs[#defs + 1] = "<" .. tag .. a .. ">" .. body .. "</" .. tag .. ">" end
+    return "<use" .. attrs:gsub(EXTERNAL, function() return 'href="#' .. id .. '"' end) .. ">"
+  end)
+  if #defs == 0 then return s end
+  for g in sheet:gmatch("<linearGradient.-</linearGradient>") do defs[#defs + 1] = g end
+  for g in sheet:gmatch("<radialGradient.-</radialGradient>") do defs[#defs + 1] = g end
+  return (s:gsub("<svg[^>]*>", function(head) return head .. "<defs>" .. table.concat(defs) .. "</defs>" end, 1))
+end
 local SKIP = {defs = true, clippath = true, mask = true, symbol = true, lineargradient = true, radialgradient = true, pattern = true, filter = true, style = true, title = true, desc = true, metadata = true, marker = true, text = true}
-local PROPS = {"fill", "stroke", "stroke-width", "fill-rule", "opacity", "fill-opacity", "stroke-opacity", "display"}
+local PROPS = {"fill", "stroke", "stroke-width", "fill-rule", "opacity", "fill-opacity", "stroke-opacity", "display", "stroke-dasharray", "stroke-dashoffset"}
+
+-- corta as linhas quebradas nos tracos do tracejado (dash e off em pontos; y vem em linhas, SS por ponto)
+local function dashed(pts, dash, off, SS)
+  local total = 0
+  for _, d in ipairs(dash) do total = total + d end
+  local out = {}
+  for _, p in ipairs(pts) do
+    local n, i, left, on = #p, 1, dash[1], true
+    local skip = off % total
+    while skip >= left and skip > 0 do skip = skip - left i = i % #dash + 1 left, on = dash[i], not on end
+    left = left - skip
+    local run
+    for q = p.closed and 1 or 3, n - 1, 2 do
+      local x1, y1 = p[q - 2] or p[n - 1], p[q - 1] or p[n]
+      local x2, y2 = p[q], p[q + 1]
+      local len = math.sqrt((x2 - x1) ^ 2 + ((y2 - y1) / SS) ^ 2)
+      local at = 0
+      while at < len do
+        local take = min(left, len - at)
+        if on and take > 0 then
+          local a, b = at / len, (at + take) / len
+          if not run then run = {x1 + (x2 - x1) * a, y1 + (y2 - y1) * a} out[#out + 1] = run end
+          run[#run + 1], run[#run + 2] = x1 + (x2 - x1) * b, y1 + (y2 - y1) * b
+        end
+        at, left = at + take, left - take
+        if left <= 1e-9 then i = i % #dash + 1 left, on, run = dash[i], not on, nil end
+      end
+    end
+  end
+  return out
+end
 
 -- s: texto do svg; cw,ch: tamanho em px; tw,th: tamanho em pontos; color: cor atual
 function M.draw(s, cw, ch, tw, th, color, tick)
@@ -262,19 +317,26 @@ function M.draw(s, cw, ch, tw, th, color, tick)
   for i = 1, tw * th do R[i], G[i], B[i], A[i] = 0, 0, 0, 0 end
   -- cores de degrade: media das paradas
   local grads, cls, href = {}, {}, {}
-  for ty, a, body in s:gmatch("<(%a+Gradient)([^>]*)>(.-)</%1>") do
-    local id = a:match('id="([^"]+)"')
+  local function same(x) return x end
+  local heirs = {}
+  for ty, a, z in s:gmatch("<(%a+Gradient)([^>]*)>()") do
+    local at = D.attributes(a, same)
     local r, g, b, o, n = 0, 0, 0, 0, 0
-    for st in body:gmatch("<stop([^>]*)>") do
-      local c = V.color(st:match('stop%-color="([^"]+)"') or st:match("stop%-color:%s*([^;\"]+)") or "#000")
+    local last = a:sub(-1) ~= "/" and s:find("</" .. ty, z, true)
+    for st in (last and s:sub(z, last - 1) or ""):gmatch("<stop([^>]*)>") do
+      local p = D.attributes(st, same)
+      local css = p.style or ""
+      local c = V.color(p["stop-color"] or css:match("stop%-color:%s*([^;]+)") or "#000")
       if c and c ~= "current" then
-        local so = tonumber(st:match('stop%-opacity="([^"]+)"') or st:match("stop%-opacity:%s*([%d%.]+)")) or 1
+        local so = tonumber(p["stop-opacity"] or css:match("stop%-opacity:%s*([%d%.]+)")) or 1
         r, g, b, o, n = r + c[1], g + c[2], b + c[3], o + c[4] * so, n + 1
       end
     end
-    if id and n > 0 then grads[id] = {r / n, g / n, b / n, o / n} end
+    local from = (at.href or at["xlink:href"] or ""):match("^#(.+)")
+    if at.id and n > 0 then grads[at.id] = {r / n, g / n, b / n, o / n}
+    elseif at.id and from then heirs[at.id] = from end
   end
-  for a in s:gmatch("<%a+Gradient([^>]*)/>") do local id, h = a:match('id="([^"]+)"'), a:match('href="#([^"]+)"') if id and h then grads[id] = grads[h] end end
+  for id, from in pairs(heirs) do grads[id] = grads[from] end
   for css in s:gmatch("<style[^>]*>(.-)</style>") do
     for sel, body in css:gmatch("([^{}]+){([^}]*)}") do
       for c in sel:gmatch("%.([%w_%-]+)") do cls[c] = (cls[c] or "") .. ";" .. body end
@@ -290,7 +352,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     return c, c[4] * op
   end
   -- preenche arestas {x1,y1,x2,y2 (y1<y2), dir}
-  local function fill(edges, c, op, evenodd)
+  local function fill(edges, c, op, evenodd, cut)
     if #edges == 0 then return end
     local y0, y1 = 1e9, -1e9
     for _, e in ipairs(edges) do if e[2] < y0 then y0 = e[2] end if e[4] > y1 then y1 = e[4] end end
@@ -337,7 +399,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
         for x, v in pairs(cov) do
           if x < tw then
             local q = row * tw + x + 1
-            local a = min(1, v / SS) * op
+            local a = min(1, v / SS) * op * (cut and cut[q] or 1)
             local u = 1 - a
             R[q], G[q], B[q], A[q] = R[q] * u + r * a, G[q] * u + g * a, B[q] * u + b * a, A[q] * u + a
           end
@@ -366,7 +428,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
           px, py = x, y
         end
       end
-      fill(e, fc, fo, st.rule == "evenodd")
+      fill(e, fc, fo, st.rule == "evenodd", st.cut)
       -- marca minuscula de traco fino (o "certo" de uma caixa): sem engrossar, nenhum ponto passa da metade
       if not sc and tw <= 12 and th <= 12 then
         local x1, x2, y1, y2, area = 1e9, -1e9, 1e9, -1e9, 0
@@ -387,8 +449,16 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       local k = math.sqrt(abs(m[1] * m[4] / SS - m[2] * m[3] / SS))
       local hw = thin or sh.one and 0.5 or max(st.sw * k, 0.9) / 2
       local e = {}
+      local lines, dash = pts, st["stroke-dasharray"] and nums(st["stroke-dasharray"])
+      if dash and #dash > 0 then
+        if #dash % 2 == 1 then for i = 1, #dash do dash[#dash + 1] = dash[i] end end
+        local total = 0
+        for i = 1, #dash do dash[i] = abs(dash[i]) * k total = total + dash[i] end
+        -- repeticao menor que dois pontos nao se ve: fica o traco cheio
+        if total >= 2 then lines = dashed(pts, dash, (tonumber((st["stroke-dashoffset"] or ""):match("^%-?[%d%.]+")) or 0) * k, SS) end
+      end
       local function side(x1, y1, x2, y2) if y2 > y1 then e[#e + 1] = {x1, y1, x2, y2, 1} elseif y2 < y1 then e[#e + 1] = {x2, y2, x1, y1, -1} end end
-      for _, p in ipairs(pts) do
+      for _, p in ipairs(lines) do
         local n = #p
         for q = p.closed and 1 or 3, n - 1, 2 do
           local x1, y1 = p[q - 2] or p[n - 1], p[q - 1] or p[n]
@@ -397,16 +467,18 @@ function M.draw(s, cw, ch, tw, th, color, tick)
           local l = math.sqrt(dx * dx + dy * dy)
           if l > 0.01 then
             local nx, ny = -dy / l * hw, dx / l * hw * SS
-            local tx, ty = dx / l * hw * 0.5, dy / l * hw * 0.5 * SS
+            local ext = lines == pts and 0.5 or 0 -- emenda as quinas; o tracejado tem ponta reta
+            local tx, ty = dx / l * hw * ext, dy / l * hw * ext * SS
             x1, y1, x2, y2 = x1 - tx, y1 - ty, x2 + tx, y2 + ty
             side(x1 + nx, y1 + ny, x2 + nx, y2 + ny) side(x2 + nx, y2 + ny, x2 - nx, y2 - ny)
             side(x2 - nx, y2 - ny, x1 - nx, y1 - ny) side(x1 - nx, y1 - ny, x1 + nx, y1 + ny)
           end
         end
       end
-      fill(e, sc, so, false)
+      fill(e, sc, so, false, st.cut)
     end
   end
+  local masking -- montando um recorte: pinta na hora, no rascunho
   local function add(polys, st, round)
     local m, pts = st.m, {}
     for i, p in ipairs(polys) do
@@ -416,7 +488,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     end
     local one = small and not round and paintOf(st.stroke, 1) and st.sw * math.sqrt(abs(m[1] * m[4] / SS - m[2] * m[3] / SS)) < 1.5
     local sh = {pts = pts, st = st, one = one}
-    if small then list[#list + 1] = sh else shape(sh) end -- grande: pinta na hora (entre um tick e outro)
+    if small and not masking then list[#list + 1] = sh else shape(sh) end -- grande: pinta na hora (entre um tick e outro)
   end
   -- cada segmento de reta: fn(poligono, indice do comeco, indice do fim)
   local function segments(sh, fn)
@@ -474,6 +546,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       local fc, fo = paintOf(st.fill, st.op * st.fo)
       local sc, so = paintOf(st.stroke, st.op * st.so)
       local col = sc or fc
+      if st.cut then return nil end
       if col then
         if c and abs(c[1] - col[1]) + abs(c[2] - col[2]) + abs(c[3] - col[3]) > 0.1 then return nil end
         c, a = col, so or fo
@@ -504,7 +577,35 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     return {w = tw, h = th, px = px, a = al, exact = true, words = false}
   end
   local top = {m = base, fill = "#000", stroke = "none", sw = 1, op = 1, fo = 1, so = 1}
-  local stack, skip, count = {top}, 0, 0
+  local count = 0
+  local walk
+  local regions = {} -- o mesmo recorte no mesmo lugar e pintado uma vez
+  -- clipPath e mask: o miolo e pintado num rascunho e vira o quanto cada ponto aparece
+  local function region(ref, st, light)
+    local id = ref:match("url%(['\"]?#([^)'\"]+)")
+    if not id or masking then return st.cut end -- recorte dentro de recorte nao conta
+    local key = id .. table.concat(st.m, " ") .. tostring(st.cut) .. tostring(light)
+    if regions[key] ~= nil then return regions[key] or st.cut end
+    regions[key] = false
+    local tag, attrs, body = find(s, id)
+    if not tag or attrs:find("objectBoundingBox", 1, true) and not attrs:find('[Uu]nits=.userSpaceOnUse') then return st.cut end
+    local keep = {R, G, B, A, masking}
+    R, G, B, A, masking = {}, {}, {}, {}, true
+    for i = 1, tw * th do R[i], G[i], B[i], A[i] = 0, 0, 0, 0 end
+    walk(body, {{m = st.m, fill = light and "#fff" or "#000", stroke = "none", sw = 1, op = 1, fo = 1, so = 1}})
+    local out, whole, none = {}, true, true
+    for i = 1, tw * th do
+      local v = A[i]
+      if light and v > 0 then v = min(1, (0.21 * R[i] + 0.72 * G[i] + 0.07 * B[i])) end -- ja multiplicado pela cobertura
+      out[i] = v * (st.cut and st.cut[i] or 1)
+      whole, none = whole and out[i] > 0.99, none and out[i] < 0.01
+    end
+    R, G, B, A, masking = keep[1], keep[2], keep[3], keep[4], keep[5]
+    -- recorte que nao muda nada (a moldura que o Figma poe) ou que sumiria com tudo: ignora
+    if whole or none then return st.cut end
+    regions[key] = out
+    return out
+  end
   local function state(p, at)
     local st = {}
     for k, v in pairs(p) do st[k] = v end
@@ -520,7 +621,7 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     for _, n in ipairs(PROPS) do
       local v = prop(n)
       if v and v ~= "inherit" then
-        if n == "fill" or n == "stroke" then st[n] = v
+        if n == "fill" or n == "stroke" or n:find("dash") then st[n] = v
         elseif n == "stroke-width" then st.sw = tonumber(v:match("^[%d%.]+")) or st.sw
         elseif n == "fill-rule" then st.rule = v
         elseif n == "display" then if v == "none" then st.op = 0 end
@@ -532,10 +633,15 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       end
     end
     if at.transform then st.m = mul(p.m, transform(at.transform)) end
+    local clip, mask = prop("clip-path"), prop("mask")
+    if clip then st.cut = region(clip, st) end
+    if mask then st.cut = region(mask, st, true) end
     return st
   end
   local step = max(vb[3] / tw, vb[4] / th) * 1.5
-  for close, name, raw in s:gmatch("<(/?)([%a][%w:]*)([^>]*)>") do
+  function walk(text, stack)
+  local skip = 0
+  for close, name, raw in text:gmatch("<(/?)([%a][%w:]*)([^>]*)>") do
     name = name:lower()
     local self = raw:sub(-1) == "/"
     if SKIP[name] then
@@ -584,6 +690,8 @@ function M.draw(s, cw, ch, tw, th, color, tick)
       end
     end
   end
+  end
+  walk(s, {top})
   if not s:find("<text[ >]") then
     local im = icon()
     if im then return im end

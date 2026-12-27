@@ -285,7 +285,8 @@ function wantImg(b, w, h, tw, th)
   local key = id .. "|" .. tw .. "x" .. th
   local p = pics[key]
   if not p then
-    p = {b = b, w = w, h = h, tw = tw, th = th, url = b.src and W.resolve(url, b.src)}
+    local src = b.src or b.svg and E.S.external(b.svg) -- <use> de outro arquivo tambem precisa baixar
+    p = {b = b, w = w, h = h, tw = tw, th = th, url = src and W.resolve(url, src)}
     pics[key] = p
     if p.url then
       -- Next.js entrega o tamanho que a gente pedir
@@ -348,6 +349,7 @@ local function imager()
         rest[#rest + 1] = p
       else
         local s = p.b.svg or bytes[p.url]
+        if p.url and p.b.svg then s = E.S.sprite(s, bytes[p.url]) end
         if s == "" and p.alt then p.url, p.alt = p.alt, nil rest[#rest + 1] = p
         elseif s ~= "" then
           local t0 = os.epoch("utc")
