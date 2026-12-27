@@ -38,13 +38,15 @@ local function cp(n)
 end
 -- UTF-8 -> tabela de caracteres do CraftOS (Latin-1)
 local function decode(s)
-  s = s:gsub("([\240-\247])([\128-\191])([\128-\191])([\128-\191])", function(a, b, c, d)
-    return cp((a:byte() - 240) * 262144 + (b:byte() - 128) * 4096 + (c:byte() - 128) * 64 + d:byte() - 128)
-  end)
-  s = s:gsub("([\224-\239])([\128-\191])([\128-\191])", function(a, b, c)
-    return cp((a:byte() - 224) * 4096 + (b:byte() - 128) * 64 + c:byte() - 128)
-  end)
-  return (s:gsub("([\194-\223])([\128-\191])", function(a, b) return cp((a:byte() - 192) * 64 + b:byte() - 128) end))
+  -- uma passada so: cada gsub sobre megas de CSS custa caro no jogo
+  return (s:gsub("([\194-\247])([\128-\191]+)", function(a, rest)
+    local v = a:byte()
+    local n = v >= 240 and 3 or v >= 224 and 2 or 1
+    if #rest < n then return end
+    v = v % (n == 3 and 8 or n == 2 and 16 or 32)
+    for i = 1, n do v = v * 64 + rest:byte(i) - 128 end
+    return cp(v) .. rest:sub(n + 1)
+  end))
 end
 local function entities(s)
   return (s:gsub("&(#?%w+);", function(e)

@@ -17,4 +17,6 @@ assert(W.decode("\240\159\154\128 oi \240\159\152\128") == "\4 oi \1")
 assert(W.decode("\240\159\145\141\240\159\143\189!") == "\4!", "tom de pele nao conta")
 assert(W.decode("\238\128\128x") == "x", "fonte de icones some")
 assert(W.entities("&#128640;&rarr;&#8593;") == "\4\26\24")
+-- sequencia cortada fica como veio; byte de continuacao sobrando tambem
+assert(W.decode("\226\134x \195\167\167 \128") == "\226\134x \231\167 \128")
 print("WEBNET OK")
