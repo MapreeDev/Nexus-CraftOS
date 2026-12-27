@@ -25,12 +25,15 @@ tar xzf "$(file source)" -C build/out
 cp build/out/doomgeneric-*/doomgeneric/*.[ch] $src/
 (cd $src && rm -f doomgeneric*.[ch] dummy.c icon.c config.h doom.h mus2mid.[ch] gusconf.c i_sound.c i_sdl*.c i_allegro*.c)
 cp c/* $src/
+# o teclado do computador nao escreve o nome do jogo salvo: sem isto um espaco vazio do menu nao salva
+sed -i 's|savegamestrings\[choice\]\[0\] = 0;|M_snprintf(savegamestrings[choice], SAVESTRINGSIZE, "E%dM%d", gameepisode, gamemap);|' $src/m_menu.c
+grep -q '"E%dM%d", gameepisode' $src/m_menu.c || { echo "nome do jogo salvo: m_menu.c mudou" >&2; exit 1; }
 # nada sem o aviso "versao posterior" (ou o nosso) pode entrar
 for f in $src/*.[ch]; do
   grep -q -e 'any later version' -e 'SPDX-License-Identifier: GPL-3.0-or-later' "$f" || { echo "sem aviso de licenca: $f" >&2; exit 1; }
 done
 $sdk/bin/clang --target=wasm32-wasip1 -O2 -w -DNORMALUNIX -DLINUX -D_DEFAULT_SOURCE -DCMAP256 \
-  -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 -Wl,-z,stack-size=1048576 -s -o build/out/jar/doom.wasm $src/*.c
+  -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 -Wl,-z,stack-size=1048576 -Wl,--wrap=rename -s -o build/out/jar/doom.wasm $src/*.c
 
 # o host e do relay (mesmo codigo que os testes usam); so o WasmDoom e daqui
 core=../src/core/dev/mapree/nexusrelay

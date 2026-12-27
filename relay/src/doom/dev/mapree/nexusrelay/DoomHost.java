@@ -2,6 +2,7 @@ package dev.mapree.nexusrelay;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -32,6 +33,7 @@ final class DoomHost implements DoomGame.Io {
     private final DoomMixer mixer = new DoomMixer();
     private long seq;
     private String ended;
+    private DoomSaves saves; // null: os jogos salvos somem com a partida
 
     // teclas (protegidas por this)
     private final ArrayDeque<int[]> events = new ArrayDeque<>();
@@ -87,6 +89,11 @@ final class DoomHost implements DoomGame.Io {
     @Override
     public synchronized void soundParams(int channel, int volume, int separation) {
         mixer.volume(channel, volume);
+    }
+
+    @Override
+    public void saved() {
+        if (saves != null) saves.sync();
     }
 
     synchronized void end(String why) {
@@ -363,14 +370,24 @@ final class DoomHost implements DoomGame.Io {
         return sum / n;
     }
 
-    /** roda o jogo numa thread e atende a entrada padrao */
+    /**
+     * Roda o jogo numa thread e atende a entrada padrao. O jogo grava numa pasta que some com a partida;
+     * com -Dnexusdoom.saves=PASTA os jogos salvos vem de la e voltam para la.
+     */
     static void serve(DoomGame game) throws IOException {
         var host = new DoomHost();
         var out = System.out;
         System.setOut(System.err); // nada alem das respostas sai no cano
+        var home = Files.createTempDirectory("nexus-doom");
+        var store = System.getProperty("nexusdoom.saves");
+        if (store != null) {
+            host.saves = new DoomSaves(Path.of(store), home);
+            host.saves.restore();
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> delete(home)));
         var thread = new Thread(null, () -> {
             try {
-                game.run(host);
+                game.run(host, home);
                 host.end("o jogo fechou");
             } catch (Throwable e) {
                 System.err.println("[nexus-doom] " + e);
@@ -380,5 +397,13 @@ final class DoomHost implements DoomGame.Io {
         thread.setDaemon(true);
         thread.start();
         host.pipe(System.in, out);
+    }
+
+    private static void delete(Path dir) {
+        try (var files = Files.walk(dir)) {
+            files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        } catch (IOException ignored) {
+            // sobra so uma pasta temporaria
+        }
     }
 }

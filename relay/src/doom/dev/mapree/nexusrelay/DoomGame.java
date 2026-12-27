@@ -1,5 +1,7 @@
 package dev.mapree.nexusrelay;
 
+import java.nio.file.Path;
+
 /** O jogo que roda dentro do processo do Doom: o de verdade (relay/doom) ou o falso dos testes. */
 interface DoomGame {
     /** o que o jogo pede ao host; chamado na thread do jogo */
@@ -18,8 +20,11 @@ interface DoomGame {
         boolean soundPlaying(int channel);
 
         void soundParams(int channel, int volume, int separation);
+
+        /** o jogo acabou de gravar um jogo salvo, por inteiro */
+        void saved();
     }
 
-    /** volta quando o jogador sai pelo menu */
-    void run(Io io) throws Exception;
+    /** volta quando o jogador sai pelo menu; home: a pasta onde o jogo grava */
+    void run(Io io, Path home) throws Exception;
 }

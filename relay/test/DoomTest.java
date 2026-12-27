@@ -21,6 +21,8 @@ final class DoomTest {
         refusals();
         pipe();
         sessions(Path.of(args[0]));
+        saveFiles();
+        saves(Path.of(args[0]));
         lua(Path.of(args[0]));
         System.out.println("doom OK");
         System.exit(0);
@@ -271,6 +273,109 @@ final class DoomTest {
                 Files.delete(wad);
             }
         }
+    }
+
+    /** so os 6 jogos salvos do menu, ate 1 MiB cada, gravados inteiros ou nada; nada de outro nome entra ou sai */
+    static void saveFiles() throws Exception {
+        var dir = Files.createTempDirectory("salvos");
+        Path store = dir.resolve("disco"), home = Files.createDirectories(dir.resolve("casa/.savegame"));
+        var saves = new DoomSaves(store, home.getParent());
+        saves.sync();
+        check(!Files.exists(store), "criou pasta sem ter o que guardar");
+        Files.writeString(home.resolve("doomsav0.dsg"), "um");
+        Files.writeString(home.resolve("doomsav5.dsg"), "cinco");
+        Files.writeString(home.resolve("doomsav6.dsg"), "fora do menu");
+        Files.writeString(home.resolve("temp.dsg"), "pela metade");
+        Files.write(home.resolve("doomsav1.dsg"), new byte[(1 << 20) + 1]);
+        Files.createSymbolicLink(home.resolve("doomsav2.dsg"), Path.of("/etc/hostname"));
+        saves.sync();
+        check(list(store).equals(List.of("doomsav0.dsg", "doomsav5.dsg")), "guardou " + list(store));
+        Files.writeString(home.resolve("doomsav0.dsg"), "um de novo");
+        saves.sync();
+        check(Files.readString(store.resolve("doomsav0.dsg")).equals("um de novo"), "nao atualizou");
+
+        var other = Files.createDirectories(dir.resolve("casa2"));
+        Files.writeString(store.resolve("estranho.txt"), "x");
+        var again = new DoomSaves(store, other);
+        again.restore();
+        check(list(other.resolve(".savegame")).equals(List.of("doomsav0.dsg", "doomsav5.dsg")), "voltou " + list(other.resolve(".savegame")));
+        // o que so foi restaurado nao e regravado por cima do que outra partida salvou depois
+        Files.writeString(store.resolve("doomsav0.dsg"), "mais novo");
+        again.sync();
+        check(Files.readString(store.resolve("doomsav0.dsg")).equals("mais novo"), "pisou no jogo salvo mais novo");
+    }
+
+    static List<String> list(Path dir) throws IOException {
+        try (var files = Files.list(dir)) {
+            return files.map(p -> p.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    /** grava (13) e diz se ha jogo salvo (esquerda azul); o id vem do mod, nunca do cliente por HTTP */
+    static void saves(Path jar) throws Exception {
+        var dir = Files.createTempDirectory("doomsaves");
+        var wad = Files.writeString(dir.resolve("jogo.wad"), "bom");
+        var config = new DoomConfig(true, jar.toString(), wad.toString(), 2, 96);
+        var store = dir.resolve("salvos");
+        try (var doom = new Doom(config, l -> {
+        }, 15_000, store)) {
+            check(!playSave(doom, 7, true), "comecou com jogo salvo");
+        }
+        check(Files.isRegularFile(store.resolve("jogo/7/doomsav0.dsg")), "nao guardou: " + store);
+        try (var doom = new Doom(config, l -> {
+        }, 15_000, store)) { // servidor reiniciado
+            check(playSave(doom, 7, false), "o jogo salvo nao voltou");
+            check(!playSave(doom, 8, false), "outro computador viu o jogo salvo");
+        }
+        // pelo HTTP (sem o mod) o id e o que o computador declara: nada e guardado nem lido
+        try (var doom = new Doom(config, l -> {
+        }, 15_000, store)) {
+            var server = new Relay(WebTest.net()).serve(new java.net.InetSocketAddress("127.0.0.1", 0));
+            server.createContext("/doom/", doom::control);
+            try {
+                var base = "http://127.0.0.1:" + server.getAddress().getPort() + "/doom/";
+                var key = get(base + "open?id=7");
+                check(key.matches("[0-9a-f]{32}"), key);
+                check(!get(base + "f?k=" + key + "&s=16x8&f=1&id=7").isEmpty(), "quadro");
+                var v = new View(16, 8);
+                decode(ask(doom, 7, "/doom/f?k=" + key + "&s=16x8&f=1"), v);
+                check(near(v.dot(0, 0), 200, 0, 0), "HTTP leu o jogo salvo do computador 7");
+            } finally {
+                server.stop(0);
+                ((java.util.concurrent.ExecutorService) server.getExecutor()).shutdown();
+            }
+        }
+        // teto de computadores com jogo guardado
+        for (int i = 100; i < 100 + 127; i++) Files.createDirectories(store.resolve("jogo/" + i));
+        var log = new ArrayList<String>();
+        try (var doom = new Doom(config, log::add, 15_000, store)) {
+            playSave(doom, 9, true);
+            check(!Files.exists(store.resolve("jogo/9")), "passou do teto");
+            check(log.stream().anyMatch(l -> l.contains("jogo salvo")), "nao avisou: " + log);
+            check(playSave(doom, 7, false), "quem ja tinha continua");
+        }
+    }
+
+    static String get(String url) throws Exception {
+        var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url)).timeout(java.time.Duration.ofSeconds(10)).build();
+        return java.net.http.HttpClient.newHttpClient().send(request, java.net.http.HttpResponse.BodyHandlers.ofString()).body();
+    }
+
+    /** abre, olha se ha jogo salvo, salva se pedido e fecha, esperando o processo sair */
+    static boolean playSave(Doom doom, long computer, boolean save) throws Exception {
+        var key = text(ask(doom, computer, "/doom/open"));
+        var process = doom.processes().get(doom.processes().size() - 1);
+        var v = new View(16, 8);
+        decode(ask(doom, computer, "/doom/f?k=" + key + "&s=16x8&f=1"), v);
+        boolean saved = near(v.dot(0, 0), 0, 0, 200);
+        if (save) {
+            ask(doom, computer, "/doom/k?k=" + key + "&t=13&q=1");
+            Thread.sleep(200);
+        }
+        ask(doom, computer, "/doom/close?k=" + key);
+        for (int i = 0; i < 200 && process.running(); i++) Thread.sleep(20);
+        check(!process.running(), "o processo nao saiu");
+        return saved;
     }
 
     static Reply ask(Doom doom, long computer, String target) throws Exception {

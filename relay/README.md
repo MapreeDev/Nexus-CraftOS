@@ -92,7 +92,9 @@ WAD: o relay não baixa nada. Use o [Freedoom](https://github.com/freedoom/freed
 
 Com o Ctrl apertado, prefira as setas: segurar Ctrl+S desliga o computador e Ctrl+R reinicia (é do CC: Tweaked). No monitor, o toque vale por área, numa grade de 3x3: Esc, frente, Enter; virar, atirar, virar; usar, trás, próxima arma.
 
-A imagem sai em 4:3 (num monitor de 164x52, 104x52 letras), com 15 cores da cena mais o preto, até 20 quadros por segundo. Tem os efeitos sonoros, sem música. Jogo salvo dura só a partida. A partida fecha quando o programa sai, o computador é desligado ou fica 15 s sem pedir quadro; uma por computador, e um computador não vê nem controla a de outro (sem o mod, o id é o que o computador declara).
+A imagem sai em 4:3 (num monitor de 164x52, 104x52 letras), com 15 cores da cena mais o preto, até 20 quadros por segundo. Tem os efeitos sonoros, sem música. A partida fecha quando o programa sai, o computador é desligado ou fica 15 s sem pedir quadro; uma por computador, e um computador não vê nem controla a de outro (sem o mod, o id é o que o computador declara).
+
+**Jogo salvo** (só com o mod): fica na pasta `nexus-relay-doom-saves/NOME_DO_WAD/ID_DO_COMPUTADOR/`, onde o Java foi iniciado, e volta depois de fechar e de reiniciar o servidor. O id é o que o servidor do jogo informa; pelo HTTP, sem o mod, o id é só o que o computador declara, então nada é guardado nem lido. São os 6 espaços do menu, até 1 MiB cada, gravados inteiros ou nada, para no máximo 128 computadores (depois disso o log avisa e o jogo daquele computador dura só a partida). O nome vem preenchido com o mapa (o teclado mapeado não escreve): no menu, Salvar, escolha o espaço e aperte Enter duas vezes. Ids recomeçam num mundo novo: apague a pasta se trocar de mundo.
 
 Medido com Freedoom 0.13.0 na E1M1, monitor 164x52 e computador ao mesmo tempo: 26% de um núcleo, cerca de 240 MB de memória do processo (`doom.memory=64` também funciona), 21 quadros por segundo girando, 20 a 50 ms da tecla ao quadro na mesma máquina.
 

@@ -13,11 +13,9 @@ import com.dylibso.chicory.wasm.Parser;
 import com.dylibso.chicory.wasm.types.FunctionType;
 import com.dylibso.chicory.wasm.types.ValType;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -46,11 +44,8 @@ public final class WasmDoom implements DoomGame {
     }
 
     @Override
-    public void run(Io io) throws Exception {
+    public void run(Io io, Path home) throws Exception {
         var module = Parser.parse(WasmDoom.class.getResourceAsStream("/doom.wasm"));
-        // o Doom grava a configuracao e os jogos salvos onde esta: uma pasta que some com a partida
-        var home = Files.createTempDirectory("nexus-doom");
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> delete(home)));
         long start = System.nanoTime();
         var options = WasiOptions.builder().withStdout(System.err).withStderr(System.err)
                 .withArguments(List.of("doom", "-iwad", "/wad/" + wad.getFileName()))
@@ -68,6 +63,10 @@ public final class WasmDoom implements DoomGame {
                         } catch (InterruptedException e) {
                             throw new IllegalStateException(e);
                         }
+                        return null;
+                    }),
+                    host("saved", 0, false, (i, a) -> {
+                        io.saved();
                         return null;
                     }),
                     host("key", 0, true, (i, a) -> new long[] {io.key()}),
@@ -89,14 +88,6 @@ public final class WasmDoom implements DoomGame {
                     .build(); // _start roda aqui e so volta quando o jogo sai
         } catch (WasiExitException e) {
             if (e.exitCode() != 0) throw e;
-        }
-    }
-
-    private static void delete(Path dir) {
-        try (var files = Files.walk(dir)) {
-            files.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-        } catch (IOException ignored) {
-            // sobra so uma pasta temporaria vazia
         }
     }
 }
