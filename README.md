@@ -41,7 +41,7 @@ Para ter som, encoste um speaker no computador. O YouTube pode recusar vídeos; 
 
 ## Pasta compartilhada
 
-O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os computadores da base, por modem, e se atualiza sozinho.
+O [NexusNet](nexusnet/README.md) mantém uma pasta `/shared` igual em todos os computadores da base, por modem, e se atualiza sozinho. Abra pelo botão **NexusNet** da página inicial: um PC vira o LAB e os outros o encontram.
 
 ## Desenvolver
 

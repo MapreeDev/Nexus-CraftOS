@@ -1,4 +1,5 @@
--- Instalador do NexusNet: baixa o programa e abre a instalacao.
+-- Instalador do NexusNet: baixa o programa e instala, sem perguntas.
+-- Argumento: lab (computador central) ou pc (os outros; e o padrao).
 local URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/nexusnet/nexusnet.lua"
 local PATH = "/server/nexusnet.lua"
 
@@ -13,4 +14,4 @@ fs.makeDir("/server")
 local f = assert(fs.open(PATH, "w"))
 f.write(text)
 f.close()
-shell.run(PATH, "install", ...)
+if not shell.run(PATH, "install", ...) then error("A instalacao nao terminou.", 0) end

@@ -11,7 +11,7 @@ p{margin:0 16px 16px;text-align:center;color:#a8a29e}.g{display:grid;grid-templa
 .g a{background:#ff9233;color:#1c1917;padding:8px;text-align:center;display:block}
 .u{background:#4ade80;color:#1c1917;padding:8px;text-align:center;display:block;margin:16px 16px 0}.v{color:#78716c;margin-top:16px}.g .b{background:#60a5fa}.g .c{background:#c084fc}</style>
 <title>Inicio</title><h1>Nexus</h1><p>Toque na barra de cima e escreva um site ou uma busca</p>
-<div class=g><a class=c href="https://www.youtube.com/">YouTube</a><a href="https://neotrip.ai">NeoTrip</a><a class=b href="https://pt.wikipedia.org">Wikipedia</a>
+<div class=g><a class=c href="https://www.youtube.com/">YouTube</a><a class=b href="browser:nexusnet">NexusNet</a><a href="https://neotrip.ai">NeoTrip</a><a class=b href="https://pt.wikipedia.org">Wikipedia</a>
 <a class=c href="https://minecraft.wiki">Minecraft Wiki</a><a href="https://tweaked.cc">CC: Tweaked</a>
 <a class=b href="https://news.ycombinator.com">Hacker News</a><a class=c href="https://html.duckduckgo.com/html/">DuckDuckGo</a></div>]]
 -- versao: a publicada e lida como texto, nunca executada
@@ -26,6 +26,43 @@ local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):g
 local function errorHtml(url, msg)
   return '<title>Erro</title><style>body{margin:16px;background:#1c1917;color:#fafaf9}h3{color:#f87171}a{background:#ff9233;color:#1c1917;padding:8px;display:inline-block}</style><h3>N\227o consegui abrir</h3><p>'
     .. esc(url) .. "<p>" .. esc(msg) .. '<p><a href="' .. esc(url) .. '">Tentar de novo</a>'
+end
+
+-- ===== NexusNet: pasta /shared entre computadores =====
+local NET_INSTALL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/nexusnet/install.lua"
+local netRole -- "lab" ou "pc": o que instalar ao fechar o navegador
+local function readTable(path)
+  local ok, t = pcall(function()
+    local f = fs.open(path, "r")
+    local s = f.readAll()
+    f.close()
+    return textutils.unserialize(s)
+  end)
+  return ok and type(t) == "table" and t or nil
+end
+local function netPage()
+  local cfg, st = readTable("/nexusnet.cfg"), readTable("/nexusnet.status")
+  local role = cfg and (cfg.role == "server" and "lab" or "pc")
+  local out = {[[<style>body{margin:0;background:#1c1917;color:#fafaf9}h1{color:#ff9233;text-align:center;margin:16px}p{margin:0 16px 16px}
+.k{background:#4ade80;color:#1c1917;padding:8px;text-align:center;display:block;margin:0 16px 16px}.o{background:#60a5fa}.s{color:#a8a29e}</style>
+<title>NexusNet</title><h1>NexusNet</h1>]]}
+  local function add(s) out[#out + 1] = s end
+  if not role then add("<p>A pasta /shared fica igual em todos os PCs. Escolha um PC para ser o LAB; os outros encontram ele sozinhos.")
+  else
+    add("<p>" .. (role == "lab" and "Este PC \233 o LAB." or "Este PC usa o /shared do LAB."))
+    add("<p>" .. esc(st and st.text or "Reinicie o PC para ligar."))
+    local ok, names = pcall(fs.list, "/shared")
+    if ok then
+      local list = {}
+      for i = 1, min(#names, 12) do list[i] = esc(names[i]) end
+      if #names > 12 then list[13] = "e mais " .. #names - 12 end
+      add("<p>Em /shared: " .. (#names == 0 and "vazia" or table.concat(list, ", ")))
+    end
+  end
+  if role ~= "pc" then add("<a class=k href=\"browser:net:" .. (role and "pc" or "lab") .. "\">" .. (role and "Deixar de ser o LAB" or "Este PC \233 o LAB") .. "</a>") end
+  if role ~= "lab" then add("<a class=\"k o\" href=\"browser:net:" .. (role and "lab" or "pc") .. "\">" .. (role and "Tornar este PC o LAB" or "Criar o shared neste PC") .. "</a>") end
+  add("<p class=s>Precisa de um modem encostado. O PC reinicia no fim. Sem senha: qualquer computador ao alcance do modem pode usar o /shared.")
+  return table.concat(out)
 end
 
 -- ===== YouTube =====
@@ -45,6 +82,7 @@ local function youtube(u)
   if q then return "pagina", "/search?q=" .. q end
 end
 local function address(s)
+  if s:lower():match("^%s*nexusnet%s*$") then return "local/nexusnet" end
   local q = s:match("^%s*[yY][tT] +(.-)%s*$")
   if q and q ~= "" then return "https://www.youtube.com/results?search_query=" .. W.urlencode(q) end
   return W.normalize(s)
@@ -106,7 +144,7 @@ end
 local function chrome(v)
   if video then return end
   local dark, light = v.dark or "f", v.light or "0"
-  local shown = url:gsub("^https?://", ""):gsub("^local/home$", "")
+  local shown = url:gsub("^local/%w+$", ""):gsub("^https?://", "")
   local room = v.w - 9
   if shown == "" then shown = "site ou busca" end
   line(v, 1, " < > R " .. pad(shown, room), light, dark)
@@ -424,7 +462,7 @@ local function render(p, ready_, quiet)
         r.title = "[sem estilo] " .. (r.title or "")
       end
       pg = r
-      pg.home = p.home
+      pg.home, pg.net = p.home, p.net
       made[key] = pg
     end
     v.page = pg
@@ -805,7 +843,7 @@ local function work(j)
     end
     pics, queue, ready, notes, born = {}, {}, {}, {}, os.epoch("utc")
     local html
-    if j.url == "local/home" then html = home() else
+    if j.url == "local/home" then html = home() elseif j.url == "local/nexusnet" then html = netPage() else
       setStatus("abrindo...")
       local b, kind, code, final
       if not yt then b, kind, code, final = W.get(j.url, j.post)
@@ -825,7 +863,7 @@ local function work(j)
     end
     local p = parse(html, j.url)
     p.title = p.title or j.url
-    p.home = j.url == "local/home"
+    p.home, p.net = j.url == "local/home", j.url == "local/nexusnet"
     parsed = p
     for _, v in ipairs(views) do v.scroll = 0 end
     render(p, done)
@@ -837,6 +875,7 @@ local function work(j)
       if told then drawBars() else done() end
       return
     end
+    if p.net then if told then drawBars() else done() end return end -- mostra o estado de agora: nao e guardada
     local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
     local k = j.key .. "|" .. sizes()
@@ -973,7 +1012,7 @@ local function click(v, x, y)
     F.blur()
     if x <= 7 then F.close() end
     if x <= 3 then goBack() elseif x <= 5 then goFwd() elseif x <= 7 then go(url, true)
-    else F.clickBar(v, x, (url:gsub("^https://", ""):gsub("^local/home$", ""))) end
+    else F.clickBar(v, x, (url:gsub("^local/%w+$", ""):gsub("^https://", ""))) end
     return
   end
   F.close()
@@ -1011,6 +1050,9 @@ local function click(v, x, y)
   -- so a pagina inicial desenhada na tela pode pedir a atualizacao
   if hit == "browser:update" and pg.home then alive = false return end
   if type(hit) ~= "string" then return end
+  if hit == "browser:nexusnet" and pg.home then go("local/nexusnet") return end
+  local role = pg.net and hit:match("^browser:net:(%a+)$")
+  if role then netRole, alive = role, false return end
   -- o toque abriu um menu que so o :hover mostra: o proximo segue o link
   if opened then return end
   local typed = hit:match("^browser:edit:(.-)%s*$")
@@ -1080,8 +1122,20 @@ for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end
     v.t.setBackgroundColor(colors.black) v.t.setTextColor(colors.white) v.t.clear() v.t.setCursorPos(1, 1)
-    if not alive and v.touch then v.t.write("Atualizando o Nexus...") end
+    if not alive and v.touch then v.t.write(netRole and "Instalando o NexusNet..." or "Atualizando o Nexus...") end
   end)
 end
 if not ok then error(err, 0) end
+if netRole then -- o instalador reinicia o PC; se voltar, algo deu errado
+  print("Instalando o NexusNet...")
+  local done, why = pcall(function()
+    local r, e = http.get(NET_INSTALL)
+    if not r then error("Sem o instalador: " .. tostring(e), 0) end
+    local src = r.readAll()
+    r.close()
+    assert(load(src, "@install.lua", "t", _ENV))(netRole)
+  end)
+  if not done then printError(why) end
+  return
+end
 if not alive then return "update" end -- o nexus.lua atualiza e reabre
