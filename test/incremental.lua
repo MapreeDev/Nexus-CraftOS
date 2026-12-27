@@ -26,6 +26,7 @@ local SHEETS = {
   vars = ":root{--k:#c00}.w{--k:#00c}.x{--k:#0a0;--p:16px}.y{color:var(--k);padding-left:var(--p,0)}.i .y{--k:#f0f}",
   state = "li:hover{background:#fed}a:hover span{color:#f00}.w:hover .y{display:none}p:hover{padding-left:16px}a:focus{outline:2px solid #00f}.x:focus-within{background:#dfd}",
   scale = ".w{transform:scale(.5);background:#fd0}.x{scale:1.5;transform-origin:0 0}.y{transform:scale(.9)}.b{height:48px;width:80px}",
+  image = "img{width:120px;height:96px}.w>img{opacity:.6}.x{position:relative}.x>img{position:absolute;left:24px;top:12px}.y img{border-radius:50%}.i img{width:40px;height:24px}",
   shadow = ".w{background:#ffc}.x>span{color:#080}",
   media = "@media (max-width:300px){.w{display:none}.x{color:#088}}@container (min-width:100px){.y{color:#a50}}.w{container-type:inline-size;width:60%}",
 }
@@ -45,7 +46,7 @@ local function gen(depth)
   local tag = pick(TAGS)
   local a = {class = classes()}
   if tag == "a" then a.href = "/x" end
-  if tag == "img" then a.width, a.height, a.alt = "40", "24", "foto" end
+  if tag == "img" then a.width, a.height, a.alt, a.src = "40", "24", "foto", pick{"a.png", "b.png", "c.svg"} end
   if tag == "input" then a.type, a.value = pick{"text", "checkbox", "submit"}, pick{"", "ok"} end
   local n = element(tag, a)
   if tag ~= "img" and tag ~= "input" then for _ = 1, rnd(4) - 1 do add(n, gen(depth + 1)) end end
@@ -144,6 +145,21 @@ local function screen(st, h)
 end
 local function show(t, h) for y = 1, h do io.write(t[16 + 2 * y - 1]:gsub("|.*", ""):gsub("[\128-\255]", "#"), "|\n") end end
 
+-- one drawing per box and painting (a plain photo is dithered in place the first time): a photo, one with holes and soft edges, an icon
+local drawings = {}
+local function drawing(b, _, _, tw, th)
+  local key = b
+  if not drawings[key] then
+    local px, al = {}, b.src ~= "a.png" and {} or nil
+    for o = 1, tw * th do
+      local x, y = (o - 1) % tw, math.floor((o - 1) / tw)
+      px[o] = b.src == "c.svg" and 0x224466 or (x * 37 + y * 11) % 256 * 65536 + (x * 5 + y * 23) % 256 * 256 + (x + y) * 7 % 256
+      if al then al[o] = math.floor(x / 5 + y / 7) % 3 / 2 end
+    end
+    drawings[key] = {w = tw, h = th, px = px, a = al, dith = b.src ~= "c.svg", exact = b.src == "c.svg"}
+  end
+  return drawings[key]
+end
 local ent = function(s) return s end
 local fails, total, reused, rows = 0, 0, 0, 0
 local names = {}
@@ -167,8 +183,9 @@ for case = FIRST, FIRST + CASES - 1 do
   E.rescan(p)
   local pg = E.render(p, o)
   local function paint(pg)
+    drawings = {}
     local a = math.max(1, math.min(pg.h, lines) - lines + 1)
-    return E.strip(pg, 1, math.max(a, math.min(pg.h, lines * 2)), function() end)
+    return E.strip(pg, 1, math.max(a, math.min(pg.h, lines * 2)), name == "image" and drawing or function() end)
   end
   local st = paint(pg)
   pg.strip = st
@@ -235,6 +252,25 @@ do
   assert(st.repainted and st.repainted <= 6, "linhas repintadas: " .. tostring(st.repainted))
   local seen for y = 1, 3 do seen = seen or st.text[y]:match("^%s*1%s*$") end
   assert(seen, st.text[1] .. st.text[2])
+end
+-- the part of a linked photo that its box cuts off is not clickable
+do
+  local p = E.parse{html = "<body style=margin:0><a href=/x><div style='height:24px;overflow:hidden'><img src=a.png style='width:80px;height:96px'></div></a></body>", entities = ent, load = function() return {} end}
+  E.rescan(p)
+  local st = E.strip(E.render(p, {cols = 30, rows = 12}), 1, 8, drawing)
+  assert(#st.links[1] > 0 and #st.links[4] == 0, "link outside the clip")
+end
+-- a box that changes over a big photo repaints its own rows only
+do
+  local p = E.parse{html = "<body style=margin:0><img src=a.png style='width:240px;height:288px'><div id=n style='position:absolute;left:16px;top:96px;width:48px;height:24px;background:#c00'></div></body>", entities = ent, load = function() return {} end}
+  local o, pg, st = {cols = 30, rows = 24}, nil, nil
+  local function draw() E.rescan(p) pg = E.render(p, o) st = E.strip(pg, 1, 24, drawing) pg.strip = st end
+  draw() draw()
+  local function find(n) for _, c in ipairs(n.children) do if c.tag then if c.attrs.id == "n" then return c end local r = find(c) if r then return r end end end end
+  local n = find(p.root)
+  n.attrs.style = n.attrs.style:gsub("#c00", "#00c")
+  draw()
+  assert(st.repainted and st.repainted > 0 and st.repainted <= 10, "rows of the photo repainted: " .. tostring(st.repainted))
 end
 -- one scaled box or one shadow tree does not make every change rebuild the whole page
 for _, extra in ipairs{"<div style='width:40px;height:24px;background:#c00;transform:scale(.5)'></div>",

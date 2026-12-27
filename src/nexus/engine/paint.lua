@@ -164,6 +164,10 @@ function M.paint(root, cols, T0, T1, getimg)
       end
     end
   end
+  local function linked(x1, y1, x2, y2, clip, link)
+    x1, x2 = max(x1, clip[1]), min(x2, clip[3])
+    for r = max(T0, y1 + 1, clip[2] + 1), x2 > x1 and min(T1, y2, clip[4]) or 0 do links[r][#links[r] + 1] = {x1 + 1, x2, link} end
+  end
   -- image already shrunk: 2x3 points per letter
   local function picture(im, gx, gy, clip, op, sharp, icon, round, deco)
     local iw, ih, px, al, dith = im.w, im.h, im.px, im.a, im.dith
@@ -197,6 +201,9 @@ function M.paint(root, cols, T0, T1, getimg)
       end
       im.dith, dith = nil, nil
     end
+    -- letters whose 6 points are all opaque or all empty need no blending
+    local solid = op == 1 and not round and not tint and not dith
+    local quick = plain or al
     for y = Y1 + 1, Y2 do
       local B, S, C, bt = bg[y], sub[y], ch[y], bits[y]
       local cy = (y - 1) * 3 - gy
@@ -205,9 +212,14 @@ function M.paint(root, cols, T0, T1, getimg)
         local line = not under and bt[x] -- edge stroke that was already there stays underneath
         local R, G, U, hit = 0, 0, 0, false
         local cx = (x - 1) * 2 - gx
-        local inside = plain and cx >= 0 and cx + 1 < iw and cy >= 0 and cy + 2 < ih
-        if inside then
-          local o = cy * iw + cx + 1
+        local inside, o = quick and cx >= 0 and cx + 1 < iw and cy >= 0 and cy + 2 < ih, cy * iw + cx + 1
+        local hole = false
+        if inside and al then
+          local a1, a2, a3, a4, a5, a6 = al[o], al[o + 1], al[o + iw], al[o + iw + 1], al[o + 2 * iw], al[o + 2 * iw + 1]
+          inside = solid and a1 >= 0.99 and a2 >= 0.99 and a3 >= 0.99 and a4 >= 0.99 and a5 >= 0.99 and a6 >= 0.99
+          hole = a1 <= 0.01 and a2 <= 0.01 and a3 <= 0.01 and a4 <= 0.01 and a5 <= 0.01 and a6 <= 0.01
+        end
+        if inside and not hole then
           local p1, p2, p3, p4, p5, p6 = px[o], px[o + 1], px[o + iw], px[o + iw + 1], px[o + 2 * iw], px[o + 2 * iw + 1]
           inside = p1 and p2 and p3 and p4 and p5 and p6
           if inside then
@@ -218,7 +230,7 @@ function M.paint(root, cols, T0, T1, getimg)
             end
           end
         end
-        for i = 0, inside and -1 or 5 do
+        for i = 0, (inside or hole) and -1 or 5 do
           local xx, yy = cx + i % 2, cy + floor(i / 2)
           local o = yy * iw + xx + 1
           local a = al and al[o] or 1
@@ -590,7 +602,7 @@ function M.paint(root, cols, T0, T1, getimg)
           local deco = alt == "" and s.pos == "absolute" and f.h * Z <= 64 and f.w > 4 * f.h
           picture(im, gx, gy, clip, op, sharp, not deco and f.h * Z <= 64 and (rp == "svg" or (f.b.src or ""):find("%.svg")),
             rad >= min(f.w, f.h) * 0.45 and f.h > 3 * CH and {2 / im.w, 2 / im.h}, deco)
-          if f.b.link then for r = max(T0, y1 + 1), min(T1, by2) do links[r][#links[r] + 1] = {x1 + 1, bx2, f.b.link} end end
+          if f.b.link then linked(x1, y1, bx2, by2, clip, f.b.link) end
         elseif im == false then
         elseif rp == "svg" then
           if f.w * Z <= 40 and f.w * Z >= 8 then text(x + max(0, (f.w - CW) / 2), y + max(0, (f.h - CH) / 2), "\7", s, f.b.link, clip, op)
@@ -602,7 +614,7 @@ function M.paint(root, cols, T0, T1, getimg)
             local t = alt:sub(1, max(0, x2 - x1))
             text(x1 * CW + floor((x2 - x1 - #t) / 2) * CW, (y1 + floor((y2 - y1 - 1) / 2)) * CH, t, {color = {0.1, 0.12, 0.16, 1}}, f.b.link, clip, op)
           end
-          if f.b.link then for r = max(T0, y1 + 1), min(T1, y2) do links[r][#links[r] + 1] = {x1 + 1, x2, f.b.link} end end
+          if f.b.link then linked(x1, y1, x2, y2, clip, f.b.link) end
         end
       end
       -- on a single line with text, a top or bottom stroke would cross the letters
@@ -771,13 +783,14 @@ function M.damage(old, new, T0, T1)
   walk(old, new, 0)
   return set
 end
--- photos and fields are painted whole: the redone band must not cut them in half
+-- icons (their colour depends on what is behind all of them) and fields are painted whole: the redone band
+-- must not cut them in half. Each row of a photo stands alone
 local function whole(f, y, set, T0, T1)
   if not f.art then return false end
   local s = f.b.s
   if s.pos ~= "static" or s.tx or s.ty then local _, d = shift(s, f) y = y + d end
   local grown = false
-  if f.b.repl or s.bgimg or f.b.ctl then
+  if f.b.ctl or (f.b.repl or s.bgimg) and f.h * Z <= 64 then
     local a, b = max(T0, floor((y + f.e0) / CH) - 1), min(T1, floor((y + f.e1) / CH) + 3)
     local hit = false
     for r = a, b do if set[r] then hit = true break end end
