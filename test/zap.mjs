@@ -1,0 +1,256 @@
+// servidor do Zap no Node real, com ws e players de mentira (nenhum pacote npm)
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { createRequire } from 'node:module';
+
+const { createApp, MAXFILE } = createRequire(import.meta.url)('../apps/zap/server.js');
+const tick = () => new Promise(r => setImmediate(r));
+
+const ANA = { uuid: 'aaaa-1', name: 'Ana' }, BIA = { uuid: 'bbbb-2', name: 'Bia' }, CAIO = { uuid: 'cccc-3', name: 'Caio' };
+
+function world(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zap-')), disk = fs) {
+  const w = { dir, time: 1000000, timers: new Set(), out: [], online: [ANA, BIA, CAIO], here: [] };
+  const players = Object.assign(new EventEmitter(), { list: async () => w.online, using: async () => w.here });
+  let wss;
+  class WebSocketServer extends EventEmitter { constructor(o) { super(); wss = this; w.opts = o; } }
+  let handler;
+  const http = { createServer: f => { handler = f; return { listen() {}, close() {} }; } };
+  w.app = createApp({
+    http, WebSocketServer, fs: disk, path, players, dir, now: () => w.time, log: s => w.out.push(s),
+    setTimeout: (f, ms) => { const t = { f, ms }; w.timers.add(t); return t; },
+    clearTimeout: t => w.timers.delete(t),
+  });
+  w.fire = ms => { for (const t of [...w.timers]) if (t.ms === ms) { w.timers.delete(t); t.f(); } };
+  w.players = players;
+  w.get = url => { const res = { headers: {}, writeHead(s, h) { this.status = s; Object.assign(this.headers, h); }, end(b) { this.body = String(b ?? ''); } }; handler({ url, method: 'GET' }, res); return res; };
+  w.connect = () => {
+    const s = Object.assign(new EventEmitter(), { got: [], closed: false });
+    s.send = d => s.got.push(JSON.parse(d));
+    s.close = s.terminate = () => { if (!s.closed) { s.closed = true; s.emit('close'); } };
+    s.say = async o => { s.emit('message', Buffer.from(typeof o === 'string' ? o : JSON.stringify(o))); await tick(); await tick(); };
+    s.last = t => s.got.filter(m => m.t === t).at(-1);
+    s.all = t => s.got.filter(m => m.t === t);
+    wss.emit('connection', s);
+    return s;
+  };
+  // o jogador abre a tela do computador do servidor e le o codigo
+  w.code = async p => {
+    w.here = [p]; w.out.length = 0; players.emit('using', p); await tick();
+    const c = w.out.join('\n').match(/\b\d{6}\b/);
+    return c && c[0];
+  };
+  w.join = async (p, after) => {
+    const s = w.connect(); await s.say({ t: 'hello', after });
+    await s.say({ t: 'link', code: await w.code(p) });
+    assert.equal(s.last('ready')?.me.name, p.name);
+    return s;
+  };
+  return w;
+}
+
+const tests = {
+  async 'identidade so pelo codigo mostrado na tela do servidor'() {
+    const w = world(); await tick();
+    const s = w.connect();
+    await s.say({ t: 'hello', from: ANA.uuid, me: ANA });
+    assert.equal(s.last('auth') && s.last('ready'), undefined);
+    assert.ok(s.last('auth'));
+    await s.say({ t: 'send', cid: 'x1', to: BIA.uuid, text: 'sou a Ana', from: ANA.uuid });
+    assert.equal(s.last('ack'), undefined, 'sem vinculo nao envia');
+    const code = await w.code(ANA);
+    assert.match(code, /^\d{6}$/);
+    await s.say({ t: 'link', code });
+    assert.deepEqual(s.last('ready').me, { id: ANA.uuid, name: 'Ana' });
+    assert.ok(s.last('ready').token.length >= 20);
+    const s2 = w.connect(); await s2.say({ t: 'link', code });
+    assert.equal(s2.last('ready'), undefined, 'codigo vale uma vez');
+    const s3 = w.connect(); await s3.say({ t: 'hello', token: s.last('ready').token });
+    assert.equal(s3.last('ready').me.name, 'Ana', 'o token volta sem codigo');
+    const s4 = w.connect(); await s4.say({ t: 'hello', token: 'chute' });
+    assert.ok(s4.last('auth'));
+  },
+  async 'codigo: expira, cai apos 5 erros, e nao sai com duas pessoas na tela'() {
+    const w = world(); await tick();
+    let code = await w.code(ANA);
+    w.time += 121000;
+    let s = w.connect(); await s.say({ t: 'link', code });
+    assert.equal(s.last('error').code, 'badcode');
+    code = await w.code(ANA);
+    s = w.connect();
+    for (let i = 0; i < 5; i++) await s.say({ t: 'link', code: code === '000000' ? '111111' : '000000' });
+    await s.say({ t: 'link', code });
+    assert.equal(s.last('ready'), undefined);
+    code = await w.code(ANA);
+    w.here = [ANA, BIA]; w.players.emit('using', BIA); await tick();
+    await s.say({ t: 'link', code });
+    assert.equal(s.last('ready'), undefined, 'outra pessoa abriu a tela: o codigo antigo morre');
+  },
+  async 'mensagem direta: ack, entrega, enviado > entregue > lido'() {
+    const w = world(); await tick();
+    const a = await w.join(ANA), b = await w.join(BIA);
+    await a.say({ t: 'send', cid: 'c1', to: BIA.uuid, text: 'oi Bia' });
+    const ack = a.last('ack');
+    assert.equal(ack.cid, 'c1');
+    const m = b.last('msg').m;
+    assert.deepEqual([m.conv, m.from, m.text, m.seq], [ANA.uuid, ANA.uuid, 'oi Bia', ack.seq]);
+    assert.equal(a.last('msg').m.cid, 'c1', 'as outras telas de quem enviou tambem recebem');
+    assert.equal(a.last('msg').m.conv, BIA.uuid);
+    await b.say({ t: 'got', seq: m.seq });
+    assert.deepEqual([a.last('conv').conv.got >= m.seq, a.last('conv').conv.read >= m.seq], [true, false]);
+    await b.say({ t: 'read', conv: ANA.uuid, seq: m.seq });
+    assert.ok(a.last('conv').conv.read >= m.seq);
+    assert.equal(b.last('conv').conv.mine, m.seq);
+    await b.say({ t: 'typing', to: ANA.uuid });
+    assert.deepEqual([a.last('typing').conv, a.last('typing').from], [BIA.uuid, BIA.uuid]);
+  },
+  async 'guarda para quem esta fora, pede o que faltou, nao duplica nem apos reiniciar'() {
+    const w = world(); await tick();
+    const a = await w.join(ANA);
+    const token = a.last('ready').token;
+    await a.say({ t: 'send', cid: 'c1', to: BIA.uuid, text: 'um' });
+    await a.say({ t: 'send', cid: 'c1', to: BIA.uuid, text: 'um' });
+    assert.equal(a.all('ack').length, 2);
+    assert.equal(a.all('ack')[0].seq, a.all('ack')[1].seq);
+    await a.say({ t: 'send', cid: 'c2', to: BIA.uuid, text: 'dois' });
+    const b = await w.join(BIA);
+    assert.deepEqual(b.last('ready').msgs.map(m => m.text), ['um', 'dois']);
+    assert.equal(b.last('ready').msgs[0].cid, undefined, 'o id do cliente e so de quem enviou');
+    const first = b.last('ready').msgs[0].seq;
+    const w2 = world(w.dir); await tick();
+    const a2 = w2.connect(); await a2.say({ t: 'hello', token, after: first });
+    assert.deepEqual(a2.last('ready').msgs.map(m => [m.text, m.cid]), [['dois', 'c2']]);
+    await a2.say({ t: 'send', cid: 'c2', to: BIA.uuid, text: 'dois' });
+    await a2.say({ t: 'send', cid: 'c3', to: BIA.uuid, text: 'tres' });
+    assert.equal(a2.all('ack')[0].seq, first + 1, 'repetido depois de reiniciar');
+    assert.equal(a2.all('ack')[1].seq, first + 2);
+  },
+  async 'grupo'() {
+    const w = world(); await tick();
+    const a = await w.join(ANA), b = await w.join(BIA), c = await w.join(CAIO);
+    await a.say({ t: 'group', name: 'Base', members: [BIA.uuid, CAIO.uuid] });
+    const g = b.last('conv').conv;
+    assert.deepEqual([g.name, g.group, a.last('made').conv], ['Base', true, g.id]);
+    await c.say({ t: 'send', cid: 'g1', to: g.id, text: 'alo' });
+    for (const s of [a, b]) assert.deepEqual([s.last('msg').m.conv, s.last('msg').m.from], [g.id, CAIO.uuid]);
+    await b.say({ t: 'got', seq: c.last('ack').seq });
+    assert.ok(c.last('conv')?.conv.got < c.last('ack').seq || !c.last('conv'), 'entregue so quando todos receberam');
+    await a.say({ t: 'got', seq: c.last('ack').seq });
+    assert.ok(c.last('conv').conv.got >= c.last('ack').seq);
+    await a.say({ t: 'group', name: 'Dupla', members: [BIA.uuid] });
+    const id = a.last('made').conv;
+    await c.say({ t: 'send', cid: 'g2', to: id, text: 'intruso' });
+    assert.equal(c.last('error').code, 'to', 'quem nao e do grupo nao envia');
+  },
+  async 'valida tudo que chega e limita a taxa'() {
+    const w = world(); await tick();
+    const a = await w.join(ANA), b = await w.join(BIA);
+    assert.ok(w.opts.maxPayload <= 8192);
+    for (const bad of ['x', 'null', '[1]', '{"t":"send"}', { t: 'send', cid: 'k', to: BIA.uuid, text: '' }, { t: 'send', cid: 'k', to: BIA.uuid, text: 'x'.repeat(501) },
+      { t: 'send', cid: 'k', to: 'ninguem', text: 'x' }, { t: 'send', cid: 'k', to: '__proto__', text: 'x' }, { t: 'send', cid: {}, to: BIA.uuid, text: 'x' },
+      { t: 'group', name: 'n', members: 'bbbb-2' }, { t: 'group', name: '', members: [BIA.uuid] }, { t: 'read', conv: 'zz', seq: 1 }, { t: 'got', seq: -1 }, { t: 'toString' },
+      'x'.repeat(5000)]) await a.say(bad);
+    assert.equal(b.all('msg').length, 0);
+    w.time += 60000;
+    await a.say({ t: 'send', cid: 'n', to: BIA.uuid, text: 'a\u0000b\nc' });
+    assert.equal(b.last('msg').m.text, 'a b c');
+    w.time += 60000;
+    for (let i = 0; i < 30; i++) await a.say({ t: 'send', cid: 'r' + i, to: BIA.uuid, text: 'x' });
+    assert.ok(b.all('msg').length <= 11, 'rajada limitada: ' + b.all('msg').length);
+    assert.equal(a.last('error').code, 'rate');
+    assert.equal(a.last('error').cid, 'r29');
+    w.time += 5000;
+    await a.say({ t: 'send', cid: 'r29', to: BIA.uuid, text: 'x' });
+    assert.equal(a.last('ack').cid, 'r29');
+  },
+  async 'historico com teto e gravacao que sobrevive a desligar no meio'() {
+    const w = world(); await tick();
+    const a = await w.join(ANA);
+    const token = a.last('ready').token;
+    for (let i = 0; i < 100; i++) { w.time += 2000; await a.say({ t: 'send', cid: 'h' + i, to: BIA.uuid, text: i + ' ' + 'y'.repeat(490) }); }
+    const files = fs.readdirSync(w.dir);
+    assert.equal(files.length, 2, files.join());
+    for (const f of files) assert.ok(fs.statSync(path.join(w.dir, f)).size <= MAXFILE, f);
+    // a proxima gravacao para no meio do arquivo
+    const cut = { ...fs, writeFileSync: (p, d) => { fs.writeFileSync(p, d.slice(0, d.length >> 1)); throw new Error('desligou'); } };
+    const w2 = world(w.dir, cut); await tick();
+    const a2 = w2.connect(); await a2.say({ t: 'hello', token });
+    await a2.say({ t: 'send', cid: 'perdida', to: BIA.uuid, text: 'z' });
+    assert.equal(a2.last('ack'), undefined, 'sem gravar nao confirma');
+    assert.equal(a2.last('error').code, 'disk');
+    const w3 = world(w.dir); await tick();
+    const a3 = w3.connect(); await a3.say({ t: 'hello', token });
+    const msgs = a3.last('ready').msgs;
+    assert.ok(msgs.at(-1).text.startsWith('99 '), 'o historico anterior fica inteiro');
+    assert.ok(msgs.length > 10 && msgs.length < 100);
+  },
+  async 'quem esta online no jogo'() {
+    const w = world(); await tick();
+    w.online = [ANA]; w.players.emit('leave', BIA); await tick();
+    const a = await w.join(ANA);
+    assert.deepEqual(a.last('ready').people, []);
+    w.online = [ANA, BIA]; w.players.emit('join', BIA); await tick(); await tick();
+    assert.deepEqual(a.last('people').people, [{ id: BIA.uuid, name: 'Bia', on: true }]);
+    await a.say({ t: 'send', cid: 'c', to: BIA.uuid, text: 'fica guardada' });
+    w.online = [ANA]; w.players.emit('leave', BIA); await tick(); await tick();
+    assert.deepEqual(a.last('people').people, [{ id: BIA.uuid, name: 'Bia', on: false }]);
+  },
+  async 'chamada: toca, atende, texto ao vivo, recusa, ocupado e sem resposta'() {
+    const w = world(); await tick();
+    const a = await w.join(ANA), b = await w.join(BIA), b2 = await w.join(BIA), c = await w.join(CAIO);
+    await a.say({ t: 'call', to: BIA.uuid });
+    assert.equal(a.last('calling').name, 'Bia');
+    assert.deepEqual([b.last('ring').name, b2.last('ring').name], ['Ana', 'Ana']);
+    await c.say({ t: 'call', to: BIA.uuid });
+    assert.equal(c.last('end').why, 'ocupado');
+    await a.say({ t: 'draft', text: 'cedo' });
+    assert.equal(b.last('draft'), undefined, 'antes de atender nada passa');
+    await b.say({ t: 'answer', ok: true });
+    assert.deepEqual([a.last('talk').name, b.last('talk').name], ['Bia', 'Ana']);
+    assert.ok(b2.last('end'), 'a outra tela para de tocar');
+    await a.say({ t: 'draft', text: 'o' });
+    await a.say({ t: 'draft', text: 'oi' });
+    assert.deepEqual(b.all('draft').map(d => d.text), ['o', 'oi']);
+    await a.say({ t: 'draft', text: 'oi', line: true });
+    assert.deepEqual([b.last('draft').line, a.last('draft').mine], [true, true]);
+    b.close();
+    assert.equal(a.last('end').why, 'caiu');
+    await a.say({ t: 'call', to: BIA.uuid });
+    await b2.say({ t: 'answer', ok: false });
+    assert.equal(a.last('end').why, 'recusou');
+    await a.say({ t: 'call', to: BIA.uuid });
+    w.fire(30000);
+    assert.equal(a.last('end').why, 'sem resposta');
+    assert.equal(b2.last('end').why, 'sem resposta');
+    b2.close();
+    await a.say({ t: 'call', to: BIA.uuid });
+    assert.equal(a.last('end').why, 'fora do Zap');
+  },
+  async 'conexoes sem vinculo nao ocupam todas as vagas'() {
+    const w = world(); await tick();
+    const a = await w.join(ANA);
+    const idle = Array.from({ length: 40 }, () => w.connect());
+    assert.equal(a.closed, false, 'quem ja entrou fica');
+    assert.equal(idle[0].closed, true, 'a mais antiga sem vinculo sai');
+    assert.equal(idle.at(-1).closed, false);
+    const b = await w.join(BIA);
+    assert.equal(b.closed, false);
+  },
+  async 'entrega a pagina'() {
+    const w = world(); await tick();
+    assert.match(w.get('/').body, /client\.js/);
+    assert.match(w.get('/client.js').headers['Content-Type'], /javascript/);
+    assert.equal(w.get('/../server.js').status, 404);
+    assert.equal(w.get('/server.js').status, 404);
+  },
+};
+
+let failed = 0;
+for (const [name, f] of Object.entries(tests)) {
+  try { await f(); console.log('ok    ' + name); }
+  catch (e) { failed++; console.log('FALHA ' + name + '\n  ' + (e.stack || e).split('\n').slice(0, 6).join('\n  ')); }
+}
+console.log(failed ? failed + ' falhas' : 'ZAP SERVIDOR OK');
+process.exit(failed ? 1 : 0);

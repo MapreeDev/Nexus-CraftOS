@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<meta charset=utf-8>
+<title>Zap</title>
+<style>
+body{margin:0;background:#14162b;color:#e8e8f5;font:12px/12px monospace}
+div,form{margin:0}
+.bar{background:#262a55;color:#ffb84d;padding:0 8px}
+.bar span{color:#9094c0}
+button,input{font:12px/12px monospace;border:0;padding:0 8px;margin:0 8px 0 0;background:#262a55;color:#e8e8f5}
+.go{background:#ffb84d;color:#14162b}
+.no{background:#c2415b}
+.dim{color:#9094c0;padding:0 8px}
+.item{padding:0 8px}
+.item b{color:#ffb84d}
+.msg{padding:0 8px}
+.msg i{color:#9094c0;font-style:normal}
+.msg b{color:#5fd0c0}
+.own{text-align:right;background:#262a55}
+.own i{color:#ffb84d}
+section{display:none}
+.auth #auth,.list #side,.chat #chat,.group #group,.call #call{display:block}
+.pad{padding:12px 8px}
+.flash{background:#c2415b}
+@media (min-width:700px){
+  .list #main,.chat #main{display:flex}
+  .list #side,.chat #side{display:block;width:240px}
+  .list #chat,.chat #chat{display:block;flex:1}
+  #back{display:none}
+}
+</style>
+<body class=auth>
+<div id=status class=dim>conectando...</div>
+<section id=auth>
+  <div class=bar>Zap</div>
+  <div class=pad>Abra a tela do computador do servidor do Zap: ele mostra um código só seu.</div>
+  <form id=link><input id=code size=6 maxlength=6 placeholder=______><button class=go>Entrar</button></form>
+</section>
+<div id=main>
+<section id=side>
+  <div class=bar>Zap <span id=me></span></div>
+  <div id=convs></div>
+  <button id=newgroup>Novo grupo</button>
+</section>
+<section id=chat>
+  <div class=bar><button id=back>Voltar</button><span id=title>Escolha uma conversa</span> <button id=ring>Chamar</button></div>
+  <div id=msgs></div>
+  <div id=typing class=dim></div>
+  <form id=write><input id=text size=36 maxlength=500 placeholder=Mensagem><button class=go>Enviar</button></form>
+</section>
+</div>
+<section id=group>
+  <div class=bar>Novo grupo</div>
+  <form id=create><input id=gname size=24 maxlength=24 placeholder="Nome do grupo"><button class=go>Criar</button><button type=button id=cancel>Voltar</button></form>
+  <div id=picks></div>
+</section>
+<section id=call>
+  <div id=who class=bar></div>
+  <div id=ringing class=pad><button id=accept class=go>Atender</button><button id=refuse class=no>Recusar</button></div>
+  <div id=live>
+    <div id=lines></div>
+    <div id=draft class=msg></div>
+    <form id=say><input id=mine size=36 maxlength=500 placeholder=Escreva><button class=go>Enviar</button></form>
+  </div>
+  <button id=hang class=no>Desligar</button>
+</section>
+<script src=client.js></script>
