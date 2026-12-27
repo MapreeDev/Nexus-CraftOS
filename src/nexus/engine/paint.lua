@@ -719,7 +719,7 @@ function M.paint(root, cols, T0, T1, getimg)
       end
     end
   end
-  return {w = cols, a = T0, b = T1, ch = ch, fg = fg, bg = bg, links = links, sub = sub, ctls = ctls, want = want}
+  return {w = cols, a = T0, b = T1, ch = ch, fg = fg, bg = bg, links = links, sub = sub, ctls = ctls, want = want, tones = {}}
 end
 
 -- ===== what changed from one drawing to the next =====
@@ -807,7 +807,8 @@ end
 -- the band a..b: the lines of set painted now, the others taken from pg
 function M.extend(pg, fr, set, getimg, a, b)
   local out, painted = {w = pg.w, a = a, b = b, ctls = {}, want = {}}, 0
-  local KEYS = {"ch", "fg", "bg", "links", "sub"}
+  local KEYS = {"ch", "fg", "bg", "links", "sub", "tones"}
+  out.last = pg.out and {ch = pg.ch, out = pg.out}
   for _, k in ipairs(KEYS) do out[k] = {} for y = a, b do out[k][y] = pg[k][y] end end
   local function control(c)
     out.ctls[#out.ctls + 1] = c
@@ -843,38 +844,72 @@ local function dist(a, b)
   local r, g, u = floor(a / 65536) - floor(b / 65536), floor(a / 256) % 256 - floor(b / 256) % 256, a % 256 - b % 256
   return 3 * r * r + 6 * g * g + u * u
 end
+-- the colours of one row; kept with it while it is not repainted
+local function tones(pg, y)
+  local cnt, pho = {}, {}
+  local f, b, c, S = pg.fg[y], pg.bg[y], pg.ch[y], pg.sub[y]
+  for x = 1, pg.w do
+    local q = S[x]
+    if q and c[x] == " " then for i = 1, 6 do
+      -- photo: groups similar tones
+      local v = q[i]
+      local r, g, u = floor(v / 65536), floor(v / 256) % 256, v % 256
+      local k = floor(r / 16) * 256 + floor(g / 16) * 16 + floor(u / 16)
+      local e = pho[k]
+      if e then e[1], e[2], e[3], e[4] = e[1] + 1, e[2] + r, e[3] + g, e[4] + u
+      else pho[k] = {1, r, g, u} end
+    end
+    else cnt[b[x]] = (cnt[b[x]] or 0) + 1 end
+    if c[x] ~= " " then cnt[f[x]] = (cnt[f[x]] or 0) + 3 end
+  end
+  return {cnt, pho}
+end
+-- do the colours chosen for the last drawing still serve? no new flat colour, and under a tenth of the photo changed
+function M.keeps(out, cnt, pho)
+  if not out.solid then return false end
+  for c, n in pairs(cnt) do
+    if n >= 3 and not out.solid[c] then
+      local exact = false
+      for _, v in ipairs(out.pal) do if v == c then exact = true break end end
+      if not exact then return false end
+    end
+  end
+  local all, moved = 0, 0
+  for k, e in pairs(pho) do local o = out.pho[k] all, moved = all + e[1], moved + math.abs(e[1] - (o and o[1] or 0)) end
+  for k, o in pairs(out.pho) do if not pho[k] then moved = moved + o[1] end end
+  return moved <= all / 10
+end
 function M.quantize(pg, va, vb)
   local tick
   local cnt, list, pho, flats = {}, {}, {}, {}
   for y = max(pg.a, va or 1), min(pg.b, vb or pg.b) do
-    local f, b, c, S = pg.fg[y], pg.bg[y], pg.ch[y], pg.sub[y]
-    for x = 1, pg.w do
-      local q = S[x]
-      if q and c[x] == " " then for i = 1, 6 do
-        -- photo: groups similar tones
-        local v = q[i]
-        local k = floor(v / 1048576) * 256 + floor(v / 4096) % 16 * 16 + floor(v / 16) % 16
-        local e = pho[k]
-        if not e then e = {0, 0, 0, 0} pho[k] = e end
-        e[1], e[2], e[3], e[4] = e[1] + 1, e[2] + floor(v / 65536), e[3] + floor(v / 256) % 256, e[4] + v % 256
-      end
-      else cnt[b[x]] = (cnt[b[x]] or 0) + 1 flats[b[x]] = true end
-      if c[x] ~= " " then cnt[f[x]] = (cnt[f[x]] or 0) + 3 flats[f[x]] = true end
+    local t = pg.tones[y]
+    if not t then t = tones(pg, y) pg.tones[y] = t end
+    for c, n in pairs(t[1]) do cnt[c] = (cnt[c] or 0) + n flats[c] = true end
+    for k, q in pairs(t[2]) do
+      local e = pho[k]
+      if e then e[1], e[2], e[3], e[4] = e[1] + q[1], e[2] + q[2], e[3] + q[3], e[4] + q[4]
+      else pho[k] = {q[1], q[2], q[3], q[4]} end
     end
-    if tick and y % 20 == 0 then tick(1) end
   end
-  for _, e in pairs(pho) do
+  for c in pairs(pg.want or {}) do cnt[c] = (cnt[c] or 0) + 3 flats[c] = true end
+  local last = pg.last
+  pg.last = nil
+  -- over a photo a small change keeps the 16 colours: the photo does not shimmer and its letters stay
+  local kept = last and next(pho) and M.keeps(last.out, cnt, pho)
+  if not kept then for _, e in pairs(pho) do
     local n = e[1]
     local c = floor(e[2] / n) * 65536 + floor(e[3] / n) * 256 + floor(e[4] / n)
     -- a vivid colour is worth more than grey: it is what the eye notices
     local r, g, u = floor(c / 65536), floor(c / 256) % 256, c % 256
     cnt[c] = (cnt[c] or 0) + n / 6 * (1 + 4 * (max(r, g, u) - min(r, g, u)) / 255)
-  end
-  for c in pairs(pg.want or {}) do cnt[c] = (cnt[c] or 0) + 3 flats[c] = true end
-  for c, n in pairs(cnt) do list[#list + 1] = {c = c, n = n, d = 1e9} end
+  end end
+  local solid = nil
+  if not kept and next(pho) then solid = {} for c in pairs(flats) do solid[c] = true end end
+  for c, n in pairs(kept and {} or cnt) do list[#list + 1] = {c = c, n = n, d = 1e9} end
   table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.c < b.c end)
   while #list > 400 do list[#list] = nil end
-  local pal = {}
+  local pal = kept and last.out.pal or {}
   -- text, background and button take the exact colour (up to 11 when there is a photo); photos keep the rest
   local function choose(limit, only, far)
     while #pal < limit do
@@ -891,11 +926,11 @@ function M.quantize(pg, va, vb)
       if tick then tick(1) end
     end
   end
-  choose(next(pho) and 11 or 16, true, 600)
+  if not kept then choose(next(pho) and 11 or 16, true, 600) end
   local fixed = #pal
-  choose(16, false, 60)
+  if not kept then choose(16, false, 60) end
   -- fine tuning: each colour moves to the centre of the ones it represents
-  for _ = 1, #list > #pal and 2 or 0 do
+  for _ = 1, not kept and #list > #pal and 2 or 0 do
     local acc = {}
     for i = 1, #pal do acc[i] = {0, 0, 0, 0, 0, 0} end
     for _, e in ipairs(list) do
@@ -943,6 +978,14 @@ function M.quantize(pg, va, vb)
     return v
   end
   local T, F, B = {}, {}, {}
+  -- with the same 16 colours, the rows that were not repainted keep their letters
+  if last and #last.out.pal == #pal then
+    local was = last.out
+    for i = 1, #pal do if pal[i] ~= was.pal[i] then was = nil break end end
+    for y = pg.a, was and pg.b or 0 do
+      if pg.ch[y] == last.ch[y] then T[y], F[y], B[y] = rawget(was.text, y), rawget(was.fg, y), rawget(was.bg, y) end
+    end
+  end
   -- reused for each photo letter: creating tables here was the biggest cost
   local N, K, R, G, U, E = {}, {}, {}, {}, {}, {{}, {}, {}, {}}
   local C, BIT = {}, {1, 2, 4, 8, 16, 32}
@@ -1010,7 +1053,10 @@ function M.quantize(pg, va, vb)
     return rawget(t, y)
   end}
   for _, t in ipairs{T, F, B} do setmetatable(t, late) end
-  return {w = pg.w, a = pg.a, b = pg.b, text = T, fg = F, bg = B, pal = pal, links = pg.links, ctls = pg.ctls}
+  pg.out = {w = pg.w, a = pg.a, b = pg.b, text = T, fg = F, bg = B, pal = pal, links = pg.links, ctls = pg.ctls,
+    -- what the colours were chosen for
+    solid = kept and last.out.solid or solid, pho = kept and last.out.pho or pho}
+  return pg.out
 end
 return M
 end

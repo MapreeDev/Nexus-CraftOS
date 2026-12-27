@@ -130,9 +130,20 @@ local function clone(n)
 end
 local function screen(st, h)
   local out = {}
-  for i = 1, 16 do out[#out + 1] = tostring(st.pal[i]) end
+  -- over a photo the 16 colours may be those of the drawing before: compares the points they were chosen from
+  local points = next(st.pho) and st.raw
+  for i = 1, 16 do out[#out + 1] = points and "" or tostring(st.pal[i]) end
   for y = 1, h do
-    out[#out + 1] = (st.text[y] or "") .. "|" .. (st.fg[y] or "") .. "|" .. (st.bg[y] or "")
+    local row = (st.text[y] or "") .. "|" .. (st.fg[y] or "") .. "|" .. (st.bg[y] or "")
+    if points and points.ch[y] then
+      local t = {}
+      for x = 1, points.w do
+        local q = points.sub[y][x]
+        t[x] = points.ch[y][x] .. points.fg[y][x] .. "," .. points.bg[y][x] .. (q and table.concat(q, ",") or "")
+      end
+      row = table.concat(t, " ")
+    end
+    out[#out + 1] = row
     local l = {}
     for _, k in ipairs(st.links[y] or {}) do l[#l + 1] = k[1] .. "-" .. k[2] .. tostring(type(k[3]) == "string" and k[3] or "label") end
     out[#out + 1] = table.concat(l, ",")
@@ -271,6 +282,17 @@ do
   n.attrs.style = n.attrs.style:gsub("#c00", "#00c")
   draw()
   assert(st.repainted and st.repainted > 0 and st.repainted <= 10, "rows of the photo repainted: " .. tostring(st.repainted))
+  local ready, was = 0, st
+  for y = 1, 24 do local _ = st.text[y] end
+  n.attrs.style = n.attrs.style .. ";height:36px"
+  draw()
+  for y = 1, 24 do if rawget(st.text, y) then ready = ready + 1 assert(st.text[y] == was.text[y]) end end
+  n.attrs.style = n.attrs.style:gsub("#00c", "#0c0")
+  draw()
+  local green = false
+  for _, c in ipairs(st.pal) do if c == 0x00CC00 then green = true end end
+  assert(green, "a new flat colour over a photo takes one of the 16")
+  assert(ready >= 10, "rows of letters kept from the last drawing: " .. ready)
 end
 -- one scaled box or one shadow tree does not make every change rebuild the whole page
 for _, extra in ipairs{"<div style='width:40px;height:24px;background:#c00;transform:scale(.5)'></div>",
