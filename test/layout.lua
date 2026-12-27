@@ -22,6 +22,15 @@ pg,s=page("<style>body{margin:0}</style><p style='margin:0'>abc</p>") eq(s.text[
 -- proporcao: celula 8x12, um bloco de 48px tem 4 linhas
 pg=page("<style>body{margin:0}</style><div style='height:48px;background:red'></div>") eq(pg.h,4,"celula 8x12")
 print(fails==0 and "LAYOUT OK" or fails.." falhas")
+-- display:table sem linhas (figure com legenda) nao esmaga o conteudo numa coluna de 1 letra
+local function first(src) local _, q = page("<style>body{margin:0}</style>" .. src) return q.text[1] or "" end
+eq(first("<div style='display:table'><div style='display:table-caption'>legenda</div></div>"):sub(1,7),"legenda","legenda de tabela")
+-- ::before/::after com content, font-size:0 e align=center
+eq(first("<style>p{margin:0}p::before{content:'a '}p::after{content:' c'}</style><p>b</p>"):sub(1,5),"a b c","pseudo com texto")
+eq(first("<div style='font-size:0'>some</div><div>fica</div>"):sub(1,4),"fica","font-size 0 nao aparece")
+eq(first("<div align=center>meio</div>"):find("meio")>15,true,"align=center")
+-- linhas e celulas soltas num bloco viram tabela
+eq(first("<table style='display:block'><tr><td style='padding:0'>aa</td><td>bb</td></tr></table>"):find("aa.-bb")~=nil,true,"tabela anonima")
 -- clearfix por ::after: o pai contem o float
 pg,s=page([[<style>body{margin:0}.f{float:left;width:100%;height:48px}.cw:after{content:"";display:block;clear:both}.r{border:1px solid red}</style><div class=cw><div class=f>a</div></div><div class=r>res</div>]])
 local y for i=1,pg.h do if blocks(s.text[i])>0 then y=i break end end eq(y and y>=5,true,"clearfix contem o float (borda na linha "..tostring(y)..")")
@@ -29,3 +38,58 @@ print(fails==0 and "CLEARFIX OK" or fails.." falhas")
 pg,s=page([[<style>body{margin:0}td{padding:0}</style><table><tr><td valign=top>1.<td>a<br>b<br>c</tr></table>]])
 eq((s.text[1] or ""):sub(1,2),"1.","valign=top")
 print(fails==0 and "VALIGN OK" or fails.." falhas")
+-- fonte dos titulos: minusculas, acentos, 3 linhas nos titulos muito grandes
+local function art(t) local _,s=page(H..t) return table.concat(s.text,"\n") end
+eq(art("<h1>abc</h1>")~=art("<h1>ABC</h1>"),true,"minusculas tem desenho proprio")
+eq(art("<h1>e</h1>")~=art("<h1>\233</h1>"),true,"acento aparece")
+pg,s=page(H.."<h1 style='font-size:48px'>Ola</h1><p>texto</p>")
+eq(pg.h,4,"48px ocupa 3 linhas") eq(blocks(s.text[3])>0,true,"terceira linha desenhada")
+pg=page(H.."<h1 style='font-size:48px'>Extraordinario</h1>",36) eq(pg.h,2,"sem largura para 3 linhas usa a de 2")
+print(fails==0 and "FONTE OK" or fails.." falhas")
+-- linhas de tabela caem na grade (lista do Hacker News)
+pg,s=page("<style>body{margin:0}td{padding:0}</style><table><tr><td><div style='height:17px'>a</div></td></tr><tr><td>b</td></tr><tr style='height:5px'></tr><tr><td>c</td></tr></table>")
+eq(pg.h,4,"tabela na grade") eq(s.text[2]:sub(1,1),"b","sem linha vazia no meio do item") eq(s.text[4]:sub(1,1),"c","espacador vira 1 linha")
+-- atributos antigos: bgcolor e width
+pg,s=page("<style>body{margin:0}td{padding:0}</style><table width='50%' bgcolor='#ff0000'><tr><td>x</td></tr></table>",20)
+eq(s.bg[1]:sub(10,10)==s.bg[1]:sub(1,1) and s.bg[1]:sub(11,11)~=s.bg[1]:sub(1,1),true,"bgcolor e width")
+-- img so com srcset
+local seen
+local p=E.parse{html="<img srcset='a.jpg 540w, b.jpg 810w' width=80 height=48>",entities=function(x) return x end,load=function() return {} end}
+E.strip(E.render(p,{cols=20,rows=20}),1,4,function(b) seen=b.src end) eq(seen,"a.jpg","srcset")
+-- mascara sem suporte: nada de quadrado preto; o rotulo aparece
+pg,s=page("<style>body{margin:0}span{display:block;width:80px;height:12px;background:#000;-webkit-mask:url(a.png)}</style><span aria-label=Meta></span>",20)
+eq(s.text[1]:sub(1,4),"Meta","rotulo da mascara") eq(s.pal[tonumber(s.bg[1]:sub(8,8),16)+1]==0,false,"sem bloco preto")
+-- botao: o texto fica no meio da caixa
+for _,h in ipairs{48,60} do
+  pg,s=page("<style>body{margin:0}a{display:flex;align-items:center;justify-content:center;background:#f00;height:"..h.."px;width:160px}</style><a>ok</a><p style='margin:0'>fim</p>",20)
+  local first,last,text for y=1,pg.h do local red=s.pal[tonumber(s.bg[y]:sub(2,2),16)+1]==0xff0000 if red then first=first or y last=y end if s.text[y]:find("ok") then text=y end end
+  eq(text-first,last-text,"botao de "..h.."px centrado ("..tostring(first).." "..tostring(text).." "..tostring(last)..")")
+end
+-- cantos arredondados usam os sub-pontos
+pg,s=page("<style>body{margin:0}div{background:#f00;border-radius:12px;height:36px;width:80px}</style><div></div>",20)
+eq(blocks(s.text[1]:sub(1,1)),1,"canto arredondado") eq(blocks(s.text[1]:sub(5,5)),0,"meio liso") eq(blocks(s.text[2]:sub(1,1)),0,"lado liso")
+-- campo de uma linha: caixa visivel, com o texto de exemplo
+pg,s=page("<style>body{margin:0}</style><input placeholder=Busca>",30)
+eq(s.text[1]:sub(1,5),"Busca","placeholder") eq(s.bg[1]:sub(1,1)~=s.bg[1]:sub(30,30),true,"campo tem fundo")
+-- logo ilegivel vira o texto alternativo
+p=E.parse{html="<style>body{margin:0}</style><img alt='Logo' src=l.svg width=80 height=24>",entities=function(x) return x end,load=function() return {} end}
+pg=E.render(p,{cols=20,rows=20})
+local a,px={},{} for i=1,20*6 do a[i]=0.4 px[i]=0 end
+s=E.strip(pg,1,2,function(_,_,_,tw,th) return {w=tw,h=th,px=px,a=a,exact=true} end)
+eq((s.text[1]..s.text[2]):find("Logo")~=nil,true,"alt no lugar do borrao")
+-- caixa de proporcao: height:0 com padding percentual ainda tem altura
+pg=page("<style>*{box-sizing:border-box}body{margin:0}div{height:0;padding-top:50%;background:#000}</style><div></div>",20)
+eq(pg.h,7,"padding maior que height")
+-- icone alto em linha de tabela nao cria linha vazia
+pg,s=page("<style>body{margin:0}td{padding:0}</style><table><tr><td><div style='width:8px;height:10px;margin:3px 0 6px'></div></td><td>titulo</td></tr><tr><td></td><td>sub</td></tr></table>")
+eq(s.text[2]:find("sub")~=nil,true,"sem linha vazia")
+-- botao de uma linha com borda nao risca o texto
+pg,s=page("<style>body{margin:0}button{height:14px;border:1px solid #888;background:#eee}</style><button>Ir</button>",20)
+eq(blocks(s.text[1]),0,"sem riscos")
+-- imagem com height:100% dentro de caixa com altura
+p=E.parse{html="<style>body{margin:0}div{height:96px}img{width:100%;height:100%}</style><div><img src=a.jpg></div>",entities=function(x) return x end,load=function() return {} end}
+local ih E.strip(E.render(p,{cols=20,rows=20}),1,8,function(_,_,h) ih=h end) eq(ih,96,"altura da imagem em linha")
+-- selo e valor absolutos na mesma linha nao se encavalam (letra nossa e mais larga)
+pg,s=page("<style>body{margin:0}div{position:relative;height:24px;width:160px}span{position:absolute;top:0;font-size:8px;white-space:nowrap}.a{left:96px}.b{right:0}</style><div><span class=a>Aberto</span><span class=b>R$ 800,00</span></div>",20)
+eq(s.text[1]:find("Aberto R$ 800,00",1,true)~=nil,true,"selo antes do valor: "..s.text[1])
+print(fails==0 and "APARENCIA OK" or fails.." falhas")

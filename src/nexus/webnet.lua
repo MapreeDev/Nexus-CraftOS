@@ -5,22 +5,37 @@ local MAX_BYTES, MAX_WORDS = 1500000, 12000
 
 -- ===== texto =====
 local ENT = {amp="&",lt="<",gt=">",quot='"',apos="'",nbsp=" ",copy="\169",reg="\174",laquo="\171",raquo="\187",
-  middot="\183",times="\215",deg="\176",mdash="-",ndash="-",hellip="...",lsquo="'",rsquo="'",ldquo='"',rdquo='"',bull="\7",
-  rarr="->",larr="<-",euro="EUR",trade="(TM)",
+  middot="\183",deg="\176",mdash="-",ndash="-",hellip="...",lsquo="'",rsquo="'",ldquo='"',rdquo='"',bull="\7",
+  rarr="\26",larr="\27",uarr="\24",darr="\25",check="\251",hearts="\3",times="\215",euro="EUR",trade="(TM)",
   agrave="\224",aacute="\225",acirc="\226",atilde="\227",auml="\228",ccedil="\231",egrave="\232",eacute="\233",ecirc="\234",
   iacute="\237",ntilde="\241",oacute="\243",ocirc="\244",otilde="\245",ouml="\246",uacute="\250",uuml="\252",
   Aacute="\193",Acirc="\194",Atilde="\195",Agrave="\192",Ccedil="\199",Eacute="\201",Ecirc="\202",Iacute="\205",
   Oacute="\211",Ocirc="\212",Otilde="\213",Uacute="\218"}
-local UNI = {[0x2013]="-",[0x2014]="-",[0x2018]="'",[0x2019]="'",[0x201C]='"',[0x201D]='"',[0x2022]="\7",[0x2026]="...",
-  [0x2192]="->",[0x2190]="<-",[0x2212]="-",[0x20AC]="EUR",[0x2009]=" ",[0x202F]=" ",[0x200B]="",[0x200E]="",[0xFEFF]="",[0xA0]=" ",[0xAD]=""}
+local UNI = {[0x2013]="-",[0x2014]="-",[0x2018]="'",[0x2019]="'",[0x201C]='"',[0x201D]='"',[0x2026]="...",
+  [0x2212]="-",[0x20AC]="EUR",[0x2009]=" ",[0x202F]=" ",[0x200B]="",[0x200E]="",[0xFEFF]="",[0xA0]=" ",[0xAD]="",
+  -- desenhos que a fonte do jogo tem
+  [0x2190]="\27",[0x2191]="\24",[0x2192]="\26",[0x2193]="\25",[0x2194]="\29",[0x2195]="\18",[0x21B5]="\27",[0x2197]="\26",[0x2261]="=",[0x2630]="=",
+  [0x25B2]="\30",[0x25B4]="\30",[0x25BC]="\31",[0x25BE]="\31",[0x25B6]="\16",[0x25B8]="\16",[0x25BA]="\16",[0x25C0]="\17",[0x25C2]="\17",[0x25C4]="\17",
+  [0x2039]="<",[0x203A]=">",[0x276E]="<",[0x276F]=">",[0x25CF]="\7",[0x25CB]="o",[0x25E6]="o",[0x25AA]="\7",[0x25A0]="\7",[0x2219]="\7",[0x22C5]="\183",
+  [0x2605]="*",[0x2606]="*",[0x2B50]="*",[0x2713]="\251",[0x2714]="\251",[0x2705]="\251",[0x2715]="\215",[0x2716]="\215",[0x2717]="\215",[0x274C]="\215",
+  [0x2665]="\3",[0x2764]="\3",[0x2666]="\4",[0x2663]="\5",[0x2660]="\6",[0x266A]="\14",[0x266B]="\14",[0x2010]="-",[0x2011]="-",[0x2015]="-",[0x2032]="'",[0x2033]='"',
+  [0x201A]=",",[0x201E]='"',[0x2044]="/",[0x2122]="(TM)",[0x2248]="~",[0x2260]="!=",[0x2264]="<=",[0x2265]=">=",[0x2022]="\7",[0x200C]="",[0x200D]="",[0x2060]="",[0xFFFC]=""}
+-- letras latinas estendidas (0x100-0x17F) sem o sinal
+local LATIN = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs"
 local function cp(n)
   if UNI[n] then return UNI[n] end
   if n < 256 then return string.char(n) end
+  if n < 0x180 then return LATIN:sub(n - 255, n - 255) end
+  if n >= 0x1F600 and n < 0x1F650 then return "\1" end -- carinhas
+  if n >= 0x1F3FB and n <= 0x1F3FF or n >= 0xE000 and n < 0xF900 or n >= 0xFE00 and n < 0xFE10 or n >= 0x0300 and n < 0x0370 or n >= 0x2000 and n < 0x2010 or n >= 0xE0000 then return "" end
+  if n >= 0x1F000 or n >= 0x2300 and n < 0x2C00 then return "\4" end -- emoji e outros desenhos
   return "?"
 end
 -- UTF-8 -> tabela de caracteres do CraftOS (Latin-1)
 local function decode(s)
-  s = s:gsub("[\240-\247][\128-\191][\128-\191][\128-\191]", "?")
+  s = s:gsub("([\240-\247])([\128-\191])([\128-\191])([\128-\191])", function(a, b, c, d)
+    return cp((a:byte() - 240) * 262144 + (b:byte() - 128) * 4096 + (c:byte() - 128) * 64 + d:byte() - 128)
+  end)
   s = s:gsub("([\224-\239])([\128-\191])([\128-\191])", function(a, b, c)
     return cp((a:byte() - 224) * 4096 + (b:byte() - 128) * 64 + c:byte() - 128)
   end)
@@ -35,7 +50,7 @@ local function entities(s)
   end))
 end
 local function urlencode(s)
-  return (s:gsub("[^%w%-_%.~]", function(c)
+  return (s:gsub("[^A-Za-z0-9%-_%.~]", function(c)
     local b = c:byte()
     if b >= 128 then return ("%%%02X%%%02X"):format(192 + math.floor(b / 64), 128 + b % 64) end
     return c == " " and "+" or ("%%%02X"):format(b)
@@ -44,7 +59,7 @@ end
 local function urldecode(s) return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)) end
 
 -- ===== enderecos =====
-local function resolve(base, href)
+function M.resolve(base, href)
   href = entities(href):gsub("^%s+", ""):gsub("%s+$", "")
   local ddg = href:match("[?&]uddg=([^&]+)")
   if ddg then return urldecode(ddg) end
@@ -76,29 +91,85 @@ end
 
 -- ===== rede =====
 local function yield() os.queueEvent("webnet_tick") os.pullEvent("webnet_tick") end
-function M.get(url)
-  local valid, why = http.checkURL(url)
-  if not valid then return nil, tostring(why) end
+-- cookies de sessao: dominio -> nome -> {v, secure}; so na memoria
+local jar = {}
+local function under(host, domain) return host == domain or ("." .. host):sub(-#domain - 1) == "." .. domain end
+local function keep(host, header)
+  -- varios Set-Cookie chegam juntos, separados por virgula (a data de Expires tambem tem uma)
+  for one in header:gsub(",%s*([^;,=%s]+=)", "\n%1"):gmatch("[^\n]+") do
+    local name, v = one:match("^%s*([^;=%s]+)%s*=%s*([^;]*)")
+    if name then
+      local attrs = one:lower()
+      local domain = attrs:match(";%s*domain%s*=%s*%.?([%w%.%-]+)")
+      if not (domain and domain:find(".", 1, true) and under(host, domain)) then domain = host end
+      jar[domain] = jar[domain] or {}
+      local gone = v == "" or tonumber(attrs:match(";%s*max%-age%s*=%s*(%-?%d+)") or 1) <= 0
+      jar[domain][name] = not gone and {v = v, secure = attrs:find(";%s*secure") ~= nil} or nil
+    end
+  end
+end
+local function cookies(host, https)
+  local out = {}
+  for domain, list in pairs(jar) do
+    if under(host, domain) then
+      for name, c in pairs(list) do if https or not c.secure then out[#out + 1] = name .. "=" .. c.v end end
+    end
+  end
+  table.sort(out)
+  if out[1] then return table.concat(out, "; ") end
+end
+-- uma ida ao servidor, sem seguir redirecionamento; devolve resposta e cabecalhos, ou nil e o erro
+local function fetch(url, post)
+  local proto, host = url:match("^(%a+)://([^/?#:]+)")
+  host = (host or ""):lower()
+  local headers = {["User-Agent"] = UA, ["Accept-Language"] = "pt-BR,pt;q=0.9,en;q=0.8", Cookie = cookies(host, proto == "https")}
+  if post then headers["Content-Type"] = "application/x-www-form-urlencoded" end
+  local send = post and http.post or http.get
   local r, err, bad
-  for try = 1, 3 do
-    r, err, bad = http.get({url = url, binary = true, timeout = 15, headers = {
-      ["User-Agent"] = UA, ["Accept-Language"] = "pt-BR,pt;q=0.9,en;q=0.8"}})
+  for try = 1, post and 1 or 3 do -- POST nunca e repetido sozinho
+    r, err, bad = send({url = url, body = post, binary = true, timeout = 15, headers = headers, redirect = false})
     r = r or bad
     if r and r.getResponseCode() < 500 then break end
-    if try < 3 then if r then r.close() r = nil end sleep(try) end
+    if try < 3 and not post then if r then r.close() r = nil end sleep(try) end
   end
   if not r then return nil, tostring(err) end
-  local kind = ""
-  for k, v in pairs(r.getResponseHeaders()) do if k:lower() == "content-type" then kind = v:lower() end end
-  local code, body = r.getResponseCode(), r.readAll() or ""
+  local h = {}
+  for k, v in pairs(r.getResponseHeaders()) do h[k:lower()] = v end
+  if h["set-cookie"] then keep(host, h["set-cookie"]) end
+  return r, h
+end
+-- corpo, tipo, codigo e endereco final; com "post" (corpo ja codificado) faz POST
+function M.get(url, post)
+  local r, h, code
+  for _ = 1, 8 do
+    local valid, why = http.checkURL(url)
+    if not valid then return nil, tostring(why) end
+    r, h = fetch(url, post)
+    if not r then return nil, h end
+    code = r.getResponseCode()
+    local to = code >= 300 and code < 400 and h.location and M.resolve(url, h.location)
+    if not to then break end
+    r.close()
+    url = to
+    if code ~= 307 and code ~= 308 then post = nil end
+  end
+  local kind = (h["content-type"] or ""):lower()
+  local body = r.readAll() or ""
   r.close()
+  local pic = kind:match("^image/([%w%-%.]+)")
+  if pic then
+    if not (pic == "png" or pic == "jpeg" or pic == "jpg" or pic == "svg") then return nil, "formato de imagem sem suporte (" .. pic .. ")" end
+    local src = url:gsub("&", "&amp;"):gsub('"', "&quot;"):gsub("<", "&lt;")
+    return '<style>body{margin:0;background:#111}img{display:block;margin:0 auto;max-width:100%}</style><title>' .. (src:match("([^/?]+)[^/]*$") or "imagem")
+      .. '</title><img src="' .. src .. '">', "text/html", code, url
+  end
   if kind ~= "" and not (kind:find("text") or kind:find("html") or kind:find("json") or kind:find("xml")) then
     return nil, "nao e pagina de texto (" .. kind .. ")"
   end
   body = body:sub(1, MAX_BYTES)
   if not kind:find("8859") and not kind:find("1252") then body = decode(body) end
-  return body, kind, code
+  return body, kind, code, url
 end
 
-M.decode, M.entities, M.resolve, M.urlencode = decode, entities, resolve, urlencode
+M.decode, M.entities, M.urlencode = decode, entities, urlencode
 return M

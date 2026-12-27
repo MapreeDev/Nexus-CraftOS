@@ -25,7 +25,8 @@ local function typed(d)
   local function L(p) local v = d[p] return v and V.len(v, fs) or nil end
   local disp = d.display or "inline"
   local pos = d.position or "static"
-  if pos == "sticky" then pos = "relative" end
+  local sticky = pos == "sticky"
+  if sticky then pos = "relative" end
   local s = {disp = disp, pos = pos, fl = d.float, clear = d.clear, w = L("width"), h = L("height"), fs = fs,
     minw = L("min-width"), maxw = L("max-width"), minh = L("min-height"), maxh = L("max-height"),
     border = d["box-sizing"] == "border-box", ws = d["white-space"] or "normal", ta = d["text-align"], tt = d["text-transform"],
@@ -37,6 +38,23 @@ local function typed(d)
     flow = d["grid-auto-flow"], fit = d["object-fit"], va = d["vertical-align"], op = tonumber(d.opacity) or (d.opacity and num(V.len(d.opacity), 1)) or 1,
     hid = d.visibility == "hidden" or d.visibility == "collapse", clamp = tonumber(d["-webkit-line-clamp"]), cfix = d["-ee-clearfix"]}
   if s.gt == "none" then s.gt = nil end
+  -- sticky parado no lugar: os deslocamentos so valem ao rolar
+  if sticky then s.top, s.right, s.bottom, s.left = nil, nil, nil, nil end
+  s.wk = d.width and d.width:match("(%a+)%-content")
+  s.rtl = d.direction == "rtl"
+  if s.rtl and (not s.ta or s.ta == "start") then s.ta = "right" end
+  s.areas, s.gt_r, s.gar, s.ac = d["grid-template-areas"], d["grid-template-rows"], d["grid-auto-rows"], d["align-content"]
+  if s.gt_r == "none" then s.gt_r = nil end
+  if s.areas == "none" then s.areas = nil end
+  local cc, cwd = tonumber(d["column-count"]), L("column-width")
+  if cc or cwd then s.ncol, s.colw, s.colgap = cc, cwd, d["column-gap"] and L("column-gap") or fs end
+  s.fixed = d["table-layout"] == "fixed"
+  if d["border-collapse"] == "collapse" then s.collapse = true
+  elseif d["border-spacing"] then
+    local t = split(d["border-spacing"], " ")
+    s.sx = num(V.len(t[1], fs), 0) or 0
+    s.sy = t[2] and num(V.len(t[2], fs), 0) or s.sx
+  end
   if pos == "absolute" or pos == "fixed" then s.fl = nil end
   if s.fl == "none" then s.fl = nil end
   if s.fl == "inline-start" then s.fl = "left" elseif s.fl == "inline-end" then s.fl = "right" end
@@ -66,6 +84,11 @@ local function typed(d)
   if bg and bg[4] > 0 then s.bg = bg end
   local bi = d["background-image"]
   if bi and bi ~= "none" then s.grad = V.gradient(bi) end
+  -- nao sabemos recortar pela mascara: melhor nada do que um bloco cheio
+  local mk = d["mask-image"]
+  if mk and mk:find("url(", 1, true) then s.masked, s.bg, s.grad = true, nil, nil end
+  local rad = d["border-radius"]
+  if rad then s.radius = rad:find("infinity") and 999 or V.len(split(rad, " ")[1] or "0", fs) end
   local fill = d["-webkit-text-fill-color"]
   if d["background-clip"] == "text" then
     if s.grad then s.color = s.grad.stops[ceil(#s.grad.stops / 2)][1] elseif s.bg then s.color = s.bg end
@@ -120,14 +143,39 @@ function M.build(root, bk, tk)
     if not s then s = typed(d) styles[d] = s end
     return s
   end
-  local function kidsOf(n, d, vars, s, link, out)
+  local kidsOf
+  -- ::before/::after viram uma caixa com o texto de "content"
+  local function pseudo(n, d, vars, which, link, out)
+    local pd = C.compute(bk, n, d, vars, which)
+    if not pd or pd.display == "none" then return end
+    local c = pd.content
+    if not c or c == "none" or c == "normal" then return end
+    local txt = {}
+    for _, body in c:gmatch("([\"'])(.-)%1") do
+      body = body:gsub("\\(%x%x?%x?%x?%x?%x?) ?", function(h) local v = tonumber(h, 16) return v < 256 and string.char(v) or "" end)
+      txt[#txt + 1] = (body:gsub("\\(.)", "%1"))
+    end
+    txt = table.concat(txt)
+    local a = c:match("^attr%(%s*([%w%-]+)%s*%)$")
+    if a then txt = n.attrs[a] or "" end
+    local cs = styleOf(pd)
+    if cs.op == 0 or cs.gone then return end
+    -- enfeite absoluto sem texto costuma ser uma pelicula por cima do conteudo
+    if txt == "" and (cs.pos == "absolute" or cs.pos == "fixed") then return end
+    ord = ord + 1
+    local b = {s = cs, ord = ord, link = link, kids = {}}
+    if txt ~= "" then b.kids[1] = {text = txt, s = cs, ord = ord, link = link} end
+    out[#out + 1] = b
+  end
+  function kidsOf(n, d, vars, s, link, out)
     local sib = {}
     for _, c in ipairs(n.children) do if c.tag then sib[#sib + 1] = c c.sib = sib c.idx = #sib end end
     local item = 0
     for _, c in ipairs(n.children) do
       ord = ord + 1
       if ord % 60 == 0 then tick() end
-      if c.text then
+      if c.text and s.fs == 0 then
+      elseif c.text then
         local t = c.text
         if s.tt == "uppercase" then t = up(t) elseif s.tt == "lowercase" then t = low(t)
         elseif s.tt == "capitalize" then t = t:gsub("%f[%w\192-\255][%w\192-\255]", up) end
@@ -139,17 +187,34 @@ function M.build(root, bk, tk)
         if dp == "contents" then kidsOf(c, cd, cv, styleOf(cd), link, out)
         elseif dp ~= "none" then
           local cs = styleOf(cd)
-          if REPL[c.tag] or c.tag == "input" or c.tag == "select" then cs = copy(cs) end
+          local at = c.attrs
+          if REPL[c.tag] or c.tag == "input" or c.tag == "select" or c.tag == "textarea" then cs = copy(cs) end
+          if at.bgcolor or at.width and (c.tag == "table" or c.tag == "td" or c.tag == "th") then
+            cs = copy(cs)
+            cs.bg = at.bgcolor and V.color(at.bgcolor) or cs.bg
+            if c.tag ~= "body" then cs.w = cs.w or at.width and V.len(at.width, cs.fs) end
+          end
           if not (cs.op == 0 or cs.gone) then
             local b = {n = c, s = cs, ord = ord, link = link, kids = {}}
             if c.tag == "a" and c.attrs.href then b.link = c.attrs.href end
-            local at = c.attrs
+            if c.tag == "label" then b.link = c end -- o toque no label vai para o campo
+            if c.tag == "button" then
+              b.ctl = c
+              if cs.disp == "inline" then b.s = copy(cs) cs = b.s cs.disp, cs.out = "inline-block", "atom" end
+            end
             if REPL[c.tag] then
               b.repl = c.tag
-              b.src = c.tag == "img" and (at["data-src"] or at.src) or c.tag == "video" and at.poster or nil
+              local src = at["data-src"] or at.src
+              if c.tag == "img" and (not src or src:sub(1, 5) == "data:") then
+                local set = at["data-srcset"]
+                src = set and set:match("^[%s,]*([^%s,]+)") or at.srcset
+              end
+              b.src = c.tag == "img" and src or c.tag == "video" and at.poster or nil
               if b.src and b.src:sub(1, 5) == "data:" then b.src = nil end
               b.svg = c.svg
               b.aw, b.ah = tonumber((at.width or ""):match("^%d+")), tonumber((at.height or ""):match("^%d+"))
+              if (at.width or ""):find("%%%s*$") then b.aw, cs.w = nil, cs.w or V.len(at.width, cs.fs) end
+              if at.nxratio then cs.ratio = cs.ratio or at.nxratio end -- proporcao real, medida pelo navegador
               if c.tag == "svg" and not b.aw then
                 local x, y = (at.viewbox or ""):match("([%d%.]+)[%s,]+([%d%.]+)%s*$")
                 if tonumber(y) and tonumber(y) > 0 then b.ratio = x / y end
@@ -157,19 +222,47 @@ function M.build(root, bk, tk)
               if c.tag == "video" or c.tag == "canvas" or c.tag == "iframe" then b.aw, b.ah = b.aw or 300, b.ah or 150 end
               b.alt = trim(at.alt or at["aria-label"] or c.tag == "svg" and #n.children == 1 and (n.attrs["aria-label"] or ""):match("^[^,]*") or "")
               if cs.disp == "inline" then cs.disp, cs.out, cs.inner = "inline-block", "atom", "block" end
-            elseif c.tag == "input" or c.tag == "select" then
-              local ty = at.type or "text"
-              local txt
-              if ty == "checkbox" or ty == "radio" then txt = at.checked and "x" or " "
-              elseif ty == "submit" or ty == "button" or ty == "reset" then txt = at.value or "OK"
-              elseif c.tag == "select" then
-                for _, o in ipairs(c.children) do if o.tag == "option" and (not txt or o.attrs.selected) then txt = o.children[1] and o.children[1].text end end
-                txt = trim(txt or "") .. " v"
-              else txt = (at.value and at.value ~= "" and at.value) or at.placeholder or "" if not cs.w then cs.w = 160 end end
-              cs.ws = "nowrap"
+            elseif c.tag == "input" or c.tag == "select" or c.tag == "textarea" then
+              -- aqui so o tamanho e o texto dos botoes; o conteudo dos campos e do forms.lua
+              local ty = c.tag == "input" and (at.type or "text"):lower() or c.tag
+              local txt, w, hint = "\160", 160, false
+              if ty == "checkbox" or ty == "radio" then
+                txt, cs.w, cs.h = "\160\160\160", 24, nil
+                for k = 1, 4 do cs["b" .. k], cs["p" .. k] = 0, 0 end
+              elseif ty == "submit" or ty == "button" or ty == "reset" or ty == "image" then
+                txt, w = at.value or at.alt or ty == "reset" and "Limpar" or ty ~= "button" and "Enviar" or "", nil
+              elseif ty == "select" then
+                local n = 0
+                local function widest(m) for _, o in ipairs(m.children) do
+                  if o.tag == "option" then n = max(n, #trim(o.attrs.label or o.children[1] and o.children[1].text or ""))
+                  elseif o.tag then widest(o) end
+                end end
+                widest(c)
+                w = (min(n, 26) + 4) * CW
+              elseif ty == "range" then w = 128
+              elseif ty == "file" then w = 96
+              else
+                local n = tonumber(ty == "textarea" and at.cols or at.size)
+                if n then w = min(n + 2, 40) * CW end
+                b.field, cs.clip = true, true
+                -- o exemplo tambem sai na pagina pintada; o forms.lua desenha por cima
+                if (at.value or "") == "" and at.placeholder and not (ty == "textarea" and c.children[1]) then
+                  txt, hint = at.placeholder, true
+                end
+                if ty == "textarea" then cs.h = cs.h or min(tonumber(at.rows) or 2, 12) * CH + 2 end
+              end
+              cs.w = cs.w or w
+              b.ctl, cs.ws = c, "nowrap"
               if cs.disp == "inline" then cs.disp, cs.out = "inline-block", "atom" end
-              b.kids[1] = {text = txt, s = cs, ord = ord, link = b.link}
-            else kidsOf(c, cd, cv, cs, b.link, b.kids) end
+              local ks = cs
+              if hint then ks = copy(cs) ks.color = {0.5, 0.5, 0.5, 1} end -- o texto digitado usa a cor do campo
+              b.kids[1] = {text = txt, s = ks, ord = ord, link = b.link}
+            else
+              if bk.pe.before then pseudo(c, cd, cv, "before", b.link, b.kids) end
+              kidsOf(c, cd, cv, cs, b.link, b.kids)
+              if bk.pe.after then pseudo(c, cd, cv, "after", b.link, b.kids) end
+            end
+            if cs.masked and #b.kids == 0 and at["aria-label"] then b.kids[1] = {text = at["aria-label"], s = cs, ord = ord, link = b.link} end
             if cs.disp == "list-item" and cs.lst and cs.lst ~= "none" then
               item = item + 1
               local mk = cs.lst == "decimal" and (item .. ".") or (cs.lst == "circle" and "o" or "\7")
@@ -181,6 +274,36 @@ function M.build(root, bk, tk)
         end
       end
     end
+  end
+  -- linhas e celulas fora de uma tabela (table{display:block}) ganham uma anonima
+  local ROW = {["table-row"] = 1, ["table-cell"] = 2, ["table-row-group"] = 1, ["table-header-group"] = 1, ["table-footer-group"] = 1}
+  local function tables(b)
+    local d, inner = b.s.disp, b.s.inner
+    if inner ~= "table" and not ROW[d] then
+      local out, run, found = {}, nil, false
+      for _, k in ipairs(b.kids) do
+        if k.kids and ROW[k.s.disp] then
+          if not run then
+            run, found = anon(b, {}), true
+            run.s.disp, run.s.inner = "table", "table"
+            out[#out + 1] = run
+          end
+          run.kids[#run.kids + 1] = k
+        elseif not (run and k.text and not k.text:find("%S")) then out[#out + 1] = k run = nil end
+      end
+      if found then
+        -- celulas soltas formam uma linha
+        for _, t in ipairs(out) do
+          if t.anon and t.s.inner == "table" and t.kids[1].s.disp == "table-cell" then
+            local row = anon(b, t.kids)
+            row.s.disp = "table-row"
+            t.kids = {row}
+          end
+        end
+        b.kids = out
+      end
+    end
+    for _, k in ipairs(b.kids) do if k.kids then tables(k) end end
   end
   local base = {fs = 16, color = "#000"}
   local rs = typed({display = "block", fs = 16})
@@ -198,6 +321,7 @@ function M.build(root, bk, tk)
     end
   end
   fix(rb)
+  tables(rb)
   return rb
 end
 
@@ -228,7 +352,8 @@ local function flatten(kids, out)
           if (a or #t + 1) > p then out[#out + 1] = {sp = true, b = k, nw = nw} end
           if not a then break end
           local w = t:sub(a, b)
-          out[#out + 1] = {w = w, b = k, nw = nw, c = s.fs >= 28 and V.bigWidth(w) or nil}
+          local big = s.fs >= 28
+          out[#out + 1] = {w = w, b = k, nw = nw, c = big and V.bigWidth(w, 2) or nil, c3 = big and s.fs >= 40 and V.bigWidth(w, 3) or nil}
           p = b + 1
           if p > #t then break end
         end
@@ -263,13 +388,14 @@ local function inlineMM(items)
   for _, t in ipairs(items) do
     if t.br then mx = max(mx, cur) mn = max(mn, word) cur, word, pend = 0, 0, 0
     elseif t.sp then
-      if cur > 0 then pend = CW end
+      if cur > 0 then pend = t.b.s.fs >= 40 and 2 * CW or CW end
       if not t.nw then mn = max(mn, word) word = 0 elseif word > 0 then word = word + CW end
     elseif t.w then
-      local n = t.c or #t.w
+      local big = t.c3 or t.c
+      local n = big or #t.w
       cur = cur + pend + n * CW
       pend = 0
-      if t.nw then word = word + n * CW else word = word + (t.c or min(n, 24)) * CW end
+      if t.nw then word = word + n * CW else word = word + (big or min(n, 24)) * CW end
     elseif t.pad then cur = cur + pend + t.pad pend = 0 word = word + t.pad
     elseif t.atom or t.fl then
       local b = t.atom or t.fl
@@ -348,7 +474,7 @@ local function replSize(b, aw, ch)
   if mh and h > mh then h = mh end
   return max(w, num(s.minw, aw) or 0), max(h, num(s.minh, ch) or 0)
 end
-local tracks
+local tracks, gridMM
 function minmax(b)
   if b.mn then return b.mn, b.mx end
   local s = b.s
@@ -373,14 +499,23 @@ function minmax(b)
       else mn, mx = max(mn, a), max(mx, z) end
     end
   elseif s.inner == "grid" then
-    local t = s.gt and tracks(s.gt, 288, 0) or {{}}
-    local a, z = 0, 0
-    for _, k in ipairs(items(b)) do local x, y = minmax(k) a, z = max(a, x), max(z, y) end
-    local g = (#t - 1) * (num(s.gc, 0) or 0)
-    mn, mx = a * #t + g, z * #t + g
+    mn, mx = gridMM(b)
   elseif s.inner == "table" then
     local cols = M.columns(b)
-    for _, c in ipairs(cols) do mn, mx = mn + c.mn, mx + c.mx end
+    for _, c in ipairs(cols) do
+      local w = c.px or 0
+      mn, mx = mn + max(c.mn, w), mx + max(c.mx, w)
+    end
+    local first = b.rows[1] and b.rows[1].cells[1]
+    local q = s.collapse and (first and first.s.b4 or 0) or (s.sx or 0) * (#cols + 1)
+    mn, mx = mn + q, mx + q
+    -- legenda e outros filhos fora das linhas tambem pedem largura
+    for _, c in ipairs(b.extra) do
+      local a, z = minmax(c)
+      mn = max(mn, a)
+      if #cols == 0 then mx = max(mx, z) end
+    end
+    mx = max(mx, mn)
   else
     for _, g in ipairs(flowKids(b)) do
       local a, z
@@ -402,6 +537,15 @@ function minmax(b)
   if type(s.minw) == "number" then local q = s.minw + (s.border and 0 or e) mn, mx = max(mn, q), max(mx, q) end
   b.mn, b.mx = mn, mx
   return mn, mx
+end
+
+-- menor largura do conteudo, ignorando o width do proprio elemento (minimo automatico do flex)
+local function contentMin(k)
+  local t = {}
+  for a, v in pairs(k) do t[a] = v end
+  t.s = copy(k.s)
+  t.s.w, t.mn, t.mx = nil, nil, nil
+  return (minmax(t))
 end
 
 -- ===== floats =====
@@ -440,20 +584,24 @@ local function placeFloat(fr, k, fc, fx, fy, x1, x2, y)
 end
 
 -- ===== linhas =====
-local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, b)
+local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, ch)
   local y, i, n = y0, 1, #its
   local ta = s.ta
   local runs = fr.runs
   local count = 0
   -- titulo grande so quando todas as palavras tem letra na fonte, cabem e nao viram um paredao
-  local big, total = true, 0
-  for _, t in ipairs(its) do
-    if t.w and t.b.s.fs >= 28 then
-      if not t.c or t.c * CW > cw then big = false break end
-      total = total + (t.c + 1) * CW
+  local lv, key = false, nil
+  for l = 3, 2, -1 do
+    local k, ok, total = l == 3 and "c3" or "c", true, 0
+    for _, t in ipairs(its) do
+      if t.w and t.b.s.fs >= 28 then
+        local c = t[k]
+        if not c or c * CW > cw then ok = false break end
+        total = total + (c + l - 1) * CW
+      end
     end
+    if ok and total > 0 and total <= 3 * cw then lv, key = l, k break end
   end
-  if total > 3 * cw then big = false end
   while i <= n do
     local x1, x2 = x0, x0 + cw
     if #fc > 0 then
@@ -465,43 +613,49 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, b)
       end
     end
     local wmax = x2 - x1 + 0.5
-    local line, w, sp, lh, real, forced = {}, 0, nil, 0, false, false
+    local line, w, sp, lh, real, forced, below = {}, 0, nil, 0, false, false, {}
     while i <= n do
       local t = its[i]
       if t.br then i = i + 1 forced = true lh = max(lh, CH) break
       elseif t.abs then fr.abs[#fr.abs + 1] = {b = t.abs, x = x1 + w, y = y} i = i + 1
       elseif t.fl then
-        placeFloat(fr, t.fl, fc, fx, fy, x0, x0 + cw, y)
         i = i + 1
-        local a, z = band(fc, fy + y, CH, fx + x0, fx + x0 + cw)
-        x1, x2 = a - fx, z - fx
-        wmax = x2 - x1 + 0.5
+        local m = (num(t.fl.s.m2, cw) or 0) + (num(t.fl.s.m4, cw) or 0)
+        if real and w + m + layout(t.fl, cw, nil, nil, nil).w > wmax then
+          below[#below + 1] = t.fl -- nao cabe ao lado do que ja esta na linha: desce
+        else
+          placeFloat(fr, t.fl, fc, fx, fy, x0, x0 + cw, y)
+          local a, z = band(fc, fy + y, CH, fx + x0, fx + x0 + cw)
+          x1, x2 = a - fx, z - fx
+          wmax = x2 - x1 + 0.5
+        end
       elseif t.sp then if real then sp = t end i = i + 1
       else
         local tw, f
         local isBig
         if t.w then
-          isBig = big and t.c
+          isBig = lv and t[key]
           tw = (isBig or #t.w) * CW
           -- palavra colada em outra ("foo<b>bar</b>,") quebra junto
           if not t.nw then
             local j, tot = i + 1, tw
-            while its[j] and its[j].w and not its[j].keep do tot = tot + (big and its[j].c or #its[j].w) * CW j = j + 1 end
+            while its[j] and its[j].w and not its[j].keep do tot = tot + (lv and its[j][key] or #its[j].w) * CW j = j + 1 end
             if tot <= wmax and w + (sp and CW or 0) + tot > wmax and real and (sp or not (its[i - 1] and its[i - 1].w)) then break end
           end
         elseif t.pad then tw = t.pad
         else
           local mt, mr, mb, ml = margins(t.atom.s, cw)
-          f = layout(t.atom, cw, nil, nil, nil)
+          f = layout(t.atom, cw, nil, nil, ch)
           tw = f.w + ml + mr
           f = {f = f, ml = ml, mt = mt, h = f.h + mt + mb}
         end
-        local lead = sp and CW or 0
+        local bsp = lv == 3 and sp and sp.b.s.fs >= 28
+        local lead = sp and (bsp and 2 or 1) * CW or 0
         if real and w + lead + tw > wmax and not (t.w and t.nw and (sp == nil or sp.nw)) then
           if t.keep then i = i + 1 end
           break
         end
-        if sp then line[#line + 1] = {x = w, w = " ", b = sp.b, big = big and sp.b.s.fs >= 28} w = w + CW sp = nil end
+        if sp then line[#line + 1] = {x = w, w = bsp and "  " or " ", b = sp.b, big = sp.b.s.fs >= 28 and lv} w = w + lead sp = nil end
         if t.w and tw > wmax and not t.nw and not real then
           -- palavra maior que a linha: corta
           local c = max(1, floor((wmax - w) / CW))
@@ -513,9 +667,9 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, b)
           real = true
           break
         end
-        line[#line + 1] = {x = w, w = t.w, b = t.b, f = f, pad = t.pad, big = isBig and true or false}
+        line[#line + 1] = {x = w, w = t.w, b = t.b, f = f, pad = t.pad, big = isBig and lv or false}
         w = w + tw
-        lh = max(lh, f and f.h or isBig and 2 * CH or CH)
+        lh = max(lh, f and f.h or isBig and lv * CH or CH)
         real = true
         i = i + 1
       end
@@ -533,7 +687,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, b)
           elseif p.w then
             if prev and prev.b.s == p.b.s and prev.b.link == p.b.link and prev.big == p.big then prev.t = prev.t .. p.w
             else
-              prev = {x = px, y = y + (lh - (p.big and 2 or 1) * CH) / 2, t = p.w, b = p.b, big = p.big}
+              prev = {x = px, y = y + (lh - (p.big or 1) * CH) / 2, t = p.w, b = p.b, big = p.big}
               runs[#runs + 1] = prev
             end
           elseif p.pad and p.b.s.bg then runs[#runs + 1] = {x = px, y = y + (lh - CH) / 2, t = (" "):rep(p.pad / CW), b = {s = setmetatable({tbg = p.b.s.bg}, {__index = p.b.s}), link = p.b.link}} prev = nil end
@@ -541,6 +695,7 @@ local function inline(fr, its, x0, y0, cw, s, fc, fx, fy, b)
         y = y + lh
       end
     end
+    for _, k in ipairs(below) do placeFloat(fr, k, fc, fx, fy, x0, x0 + cw, y) end
   end
   return y
 end
@@ -553,7 +708,7 @@ local function blockFlow(fr, b, x0, y0, cw, ch, fc, fx, fy, top, bot)
     tick(1)
     if k.inline then
       local y = cy + pm
-      local e = inline(fr, k.items, x0, y, cw, b.s, fc, fx, fy, b)
+      local e = inline(fr, k.items, x0, y, cw, b.s, fc, fx, fy, ch)
       if e > y then cy, pm, first = e, 0, false end
     elseif isAbs(k) then fr.abs[#fr.abs + 1] = {b = k, x = x0, y = cy + pm}
     elseif k.s.fl then placeFloat(fr, k, fc, fx, fy, x0, x0 + cw, cy + pm)
@@ -562,7 +717,11 @@ local function blockFlow(fr, b, x0, y0, cw, ch, fc, fx, fy, top, bot)
       local mt, mr, mb, ml = margins(s, cw)
       local y = cy + max(pm, mt)
       if mt < 0 then y = cy + pm + mt end
-      if s.clear and s.clear ~= "none" and #fc > 0 then y = max(y, clearY(fc, fy + y, s.clear) - fy) end
+      local cleared = false
+      if s.clear and s.clear ~= "none" and #fc > 0 then
+        local q = clearY(fc, fy + y, s.clear) - fy
+        if q > y then y, cleared = q, true end
+      end
       local f
       local x, aw = x0, cw
       if bfc(s) or k.repl then
@@ -577,18 +736,22 @@ local function blockFlow(fr, b, x0, y0, cw, ch, fc, fx, fy, top, bot)
       -- margem do primeiro filho sobe para o pai
       local lt = f.leakT or 0
       if lt > max(pm, mt) then y = y + lt - max(pm, mt) end
-      if first and top and pm == 0 and mt >= 0 then fr.leakT = max(mt, lt) y = y0 end
+      if first and top and pm == 0 and mt >= 0 and not cleared then fr.leakT = max(mt, lt) y = y0 end
       if f.w + ml + mr < aw - 0.5 or s.m4 == "auto" then
         local free = aw - f.w - ml - mr
         if s.m4 == "auto" and s.m2 == "auto" then ml = max(0, free / 2)
         elseif s.m4 == "auto" then ml = max(0, free)
-        elseif b.s.ta == "-webkit-center" then ml = ml + max(0, free / 2) end
+        elseif b.s.ta == "-webkit-center" then ml = ml + max(0, free / 2)
+        elseif b.s.rtl then ml = ml + max(0, free) end
       end
       put(fr, f, x + ml, y)
       if f.h > 0 then
         cy, pm, first = y + f.h, max(mb, f.leakB or 0), false
         if mb < 0 then cy, pm = cy + mb, 0 end
-      else pm = max(pm, mt, mb) end
+      else
+        if cleared then cy, first = y, false end
+        pm = max(pm, mt, mb)
+      end
     end
   end
   if bot then fr.leakB = pm else cy = cy + pm end
@@ -626,7 +789,7 @@ local function flexRow(fr, b, x0, y0, cw, ch, hdef)
   local s = b.s
   local its = items(b)
   local gc, gr = num(s.gc, cw) or 0, num(s.gr, ch or 0) or 0
-  local rev = s.dir == "row-reverse"
+  local rev = (s.dir == "row-reverse") ~= s.rtl
   local lines, cur, sum = {}, nil, 0
   for _, k in ipairs(its) do
     local ks = k.s
@@ -641,7 +804,11 @@ local function flexRow(fr, b, x0, y0, cw, ch, hdef)
       if base then base = base + (ks.border and 0 or e) elseif k.repl then base = replSize(k, cw, ch) else base = mx end
     end
     local lo = num(ks.minw, cw)
-    if lo then lo = lo + (ks.border and 0 or e) elseif ks.clip then lo = e else lo = mn if type(ks.w) == "number" then lo = min(lo, base) end end
+    if lo then lo = lo + (ks.border and 0 or e) elseif ks.clip then lo = e
+    else
+      lo = mn
+      if type(ks.w) == "number" and not k.repl then lo = min(contentMin(k), mn) end
+    end
     local hi = num(ks.maxw, cw)
     hi = hi and hi + (ks.border and 0 or e) or INF
     lo = min(lo, hi)
@@ -653,6 +820,20 @@ local function flexRow(fr, b, x0, y0, cw, ch, hdef)
     cur[#cur + 1] = it
   end
   local y = y0
+  -- align-content: varias linhas num container com altura definida
+  local lead, between, extra = 0, 0, 0
+  if #lines > 1 and ch then
+    local tot = gr * (#lines - 1)
+    for _, line in ipairs(lines) do
+      local c = 0
+      for _, it in ipairs(line) do c = max(c, layout(it.k, cw, it.w, nil, hdef and ch or nil).h + it.mt + it.mb) end
+      tot = tot + c
+    end
+    local free = ch - tot
+    if not s.ac or s.ac == "normal" or s.ac == "stretch" then extra = max(0, free) / #lines
+    else lead, between = spread(s.ac, free, #lines) end
+  end
+  y = y + lead
   for li, line in ipairs(lines) do
     local n = #line
     local gaps = gc * (n - 1)
@@ -700,6 +881,7 @@ local function flexRow(fr, b, x0, y0, cw, ch, hdef)
       if it.k.s.m2 == "auto" then autos = autos + 1 end
     end
     if #lines == 1 and ch then cross = hdef and ch or max(cross, ch) end
+    cross = cross + extra
     local free = cw - used
     local st, bt = spread(rev and (s.jc == "flex-end" and "flex-start" or s.jc or "flex-end") or s.jc, free, n)
     if rev and (not s.jc or s.jc == "flex-start" or s.jc == "normal") then st, bt = max(0, free), 0 end
@@ -721,7 +903,7 @@ local function flexRow(fr, b, x0, y0, cw, ch, hdef)
       put(fr, f, x, y + yy)
       x = x + it.w + it.mr + (ks.m2 == "auto" and am or 0) + gc + bt
     end
-    y = y + cross + (li < #lines and gr or 0)
+    y = y + cross + (li < #lines and gr + between or 0)
   end
   return y
 end
@@ -744,13 +926,31 @@ local function flexCol(fr, b, x0, y0, cw, ch, hdef)
     local f = layout(k, cw, w, nil, hdef and ch or nil)
     local bs = ks.basis ~= "auto" and num(ks.basis, ch)
     if bs and bs > f.h then f = stretch(k, f, cw, w, bs, ch) end
-    L[i] = {k = k, f = f, w = w, mt = mt, mb = mb, ml = ml, mr = mr, al = al}
+    -- ate onde pode encolher: min-height, ou zero quando rola; senao a altura do conteudo
+    local lo = num(ks.minh, ch) or ks.clip and 0 or f.h
+    L[i] = {k = k, f = f, w = w, mt = mt, mb = mb, ml = ml, mr = mr, al = al, lo = lo}
     tot = tot + f.h + mt + mb + (i > 1 and gr or 0)
     grow = grow + ks.grow
     if ks.m1 == "auto" then autos = autos + 1 end
     if ks.m3 == "auto" then autos = autos + 1 end
   end
   local free = ch and ch - tot or 0
+  if free < 0 and hdef then
+    local sum = 0
+    for _, it in ipairs(L) do if it.f.h > it.lo then sum = sum + it.k.s.shrink * (it.f.h - it.lo) end end
+    if sum > 0 then
+      for _, it in ipairs(L) do
+        local cut = min(it.f.h - it.lo, -free * it.k.s.shrink * max(0, it.f.h - it.lo) / sum)
+        if cut > 0.5 then
+          local g = {}
+          for a, v in pairs(layout(it.k, cw, it.w, it.f.h - cut, ch)) do g[a] = v end
+          g.h = it.f.h - cut
+          it.f = g
+        end
+      end
+    end
+    free = 0
+  end
   if free > 0 and grow > 0 then
     for _, it in ipairs(L) do
       if it.k.s.grow > 0 then it.f = stretch(it.k, it.f, cw, it.w, it.f.h + free * it.k.s.grow / max(1, grow), ch) end
@@ -778,8 +978,9 @@ local function flexCol(fr, b, x0, y0, cw, ch, hdef)
 end
 
 -- ===== grid =====
-function tracks(t, cw, gap)
-  t = t:gsub("%[[^%]]*%]", " ")
+function tracks(t, cw, gap, names)
+  -- [nome] vira "@nome": o numero da linha e o da proxima faixa
+  t = t:gsub("%[([^%]]*)%]", function(x) return " @" .. trim(x):gsub("%s+", ",") .. " " end)
   local out = {}
   local function one(x)
     local a, z = x:match("^minmax%((.+),%s*([^,]+)%)$")
@@ -798,8 +999,11 @@ function tracks(t, cw, gap)
   for _, x in ipairs(split(t, " ")) do
     x = trim(x)
     local n, r = x:match("^repeat%(%s*([^,]+),%s*(.+)%)$")
-    if n then
-      local u = split(r, " ")
+    if x:sub(1, 1) == "@" then
+      if names then for q in x:sub(2):gmatch("[^,]+") do names[q] = names[q] or #out + 1 end end
+    elseif n then
+      local u = {}
+      for _, q in ipairs(split(r, " ")) do if q:sub(1, 1) ~= "@" then u[#u + 1] = q end end
       if tonumber(n) then for _ = 1, min(tonumber(n), 60) do for _, q in ipairs(u) do out[#out + 1] = one(q) end end
       else
         local q = one(u[1])
@@ -816,8 +1020,29 @@ function tracks(t, cw, gap)
   if #out == 0 then out[1] = {fr = 1} end
   return out
 end
-local function lineNo(v, n)
+-- "grid-template-areas" vira linhas nomeadas <area>-start / <area>-end
+local function areaNames(areas, rn, cn)
+  local y, width = 0, 0
+  for q in areas:gmatch("[\"']([^\"']*)[\"']") do
+    y = y + 1
+    local x = 0
+    for name in q:gmatch("%S+") do
+      x = x + 1
+      if not name:find("^%.") then
+        rn[name .. "-start"] = rn[name .. "-start"] or y
+        rn[name .. "-end"] = y + 1
+        cn[name .. "-start"] = min(cn[name .. "-start"] or x, x)
+        cn[name .. "-end"] = max(cn[name .. "-end"] or 0, x + 1)
+      end
+    end
+    width = max(width, x)
+  end
+  return y, width
+end
+local function lineNo(v, n, names, suffix)
   if not v or v == "auto" then return nil end
+  local named = names[v .. suffix] or names[v]
+  if named then return named end
   local sp = v:match("^span%s+(%d+)")
   if sp then return nil, tonumber(sp) end
   local k = tonumber(v)
@@ -830,20 +1055,32 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
   local its = items(b)
   local flowCol = s.flow and s.flow:find("column")
   local tr
-  if s.gt then tr = tracks(s.gt, cw, gc)
+  local rn, cn = {}, {}
+  local arows, acols = 0, 0
+  if s.areas then arows, acols = areaNames(s.areas, rn, cn) end
+  if s.gt and s.gt:find("^subgrid") and b.subcols then
+    tr = {}
+    for i, w in ipairs(b.subcols) do tr[i] = {w = w} end
+    gc = b.subgap
+  elseif s.gt then tr = tracks(s.gt, cw, gc, cn)
   elseif flowCol then tr = {} for i = 1, max(1, #its) do tr[i] = {auto = true} end
-  else tr = {{fr = 1}} end
+  else tr = {} for i = 1, max(1, acols) do tr[i] = {fr = 1, content = true} end end
+  local rowt = s.gt_r and tracks(s.gt_r, ch, gr, rn) or {}
+  local autot = s.gar and tracks(s.gar, ch, gr) or {}
+  local dense = s.flow and s.flow:find("dense")
   -- lugares
-  local n, occ, cells, rmax = #tr, {}, {}, 0
+  local n, occ, cells, rmax = #tr, {}, {}, max(#rowt, arows)
   local cr, cc = 1, 1
   for _, k in ipairs(its) do
     local ks = k.s
-    local a, sa = lineNo(ks.c1, n)
-    local z, sz = lineNo(ks.c2, n)
+    if dense then cr, cc = 1, 1 end
+    local a, sa = lineNo(ks.c1, n, cn, "-start")
+    local z, sz = lineNo(ks.c2, n, cn, "-end")
     local span = sa or sz or (a and z and max(1, z - a)) or 1
     if z and not a then a = max(1, z - span) end
-    local r, ra = lineNo(ks.r1, 1)
-    local r2, rb = lineNo(ks.r2, 1)
+    local nr = max(#rowt, arows, 1)
+    local r, ra = lineNo(ks.r1, nr, rn, "-start")
+    local r2, rb = lineNo(ks.r2, nr, rn, "-end")
     local rs = ra or rb or (r and r2 and max(1, r2 - r)) or 1
     if a and a + span - 1 > n then
       while n < min(a + span - 1, 24) do n = n + 1 tr[n] = {auto = true} end
@@ -925,8 +1162,12 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
   local cx, x = {}, x0 + st
   for i = 1, n do cx[i] = x x = x + tr[i].size + gc + bt end
   -- alturas
-  local rh = {}
-  for i = 1, rmax do rh[i] = 0 end
+  local rh, rfix = {}, {}
+  for i = 1, rmax do
+    local t = rowt[i] or autot[1 + (i - #rowt - 1) % max(1, #autot)]
+    rfix[i] = t and t.w
+    rh[i] = rfix[i] or t and t.mn or 0
+  end
   for _, c in ipairs(cells) do
     c.c = min(c.c, n)
     c.cs = min(c.cs, n - c.c + 1)
@@ -946,20 +1187,40 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
     local fw = w - iw - ml - mr
     if auto then c.ml = ks.m4 == "auto" and (ks.m2 == "auto" and max(0, fw / 2) or max(0, fw)) or ml
     elseif js == "center" then c.ml = ml + fw / 2 elseif js == "end" or js == "flex-end" then c.ml = ml + fw end
-    c.f = layout(c.k, w, iw, nil, nil)
-    if c.rs == 1 then rh[c.r] = max(rh[c.r], c.f.h + mt + mb) end
+    local rows_h = 0
+    for i = c.r, c.r + c.rs - 1 do rows_h = rows_h and rfix[i] and rows_h + rfix[i] end
+    if ks.gt and ks.gt:find("^subgrid") then
+      c.k.subcols, c.k.subgap, c.k.cache = {}, gc, nil
+      for i = c.c, c.c + c.cs - 1 do c.k.subcols[#c.k.subcols + 1] = tr[i].size end
+    end
+    c.f = layout(c.k, w, iw, nil, rows_h and rows_h + gr * (c.rs - 1))
+    if c.rs == 1 and not rfix[c.r] then rh[c.r] = max(rh[c.r], c.f.h + mt + mb) end
   end
   for _, c in ipairs(cells) do
     if c.rs > 1 then
       local h = gr * (c.rs - 1)
       for i = c.r, c.r + c.rs - 1 do h = h + rh[i] end
       local d = c.f.h + c.mt + c.mb - h
-      if d > 0 then for i = c.r, c.r + c.rs - 1 do rh[i] = rh[i] + d / c.rs end end
+      local free = 0
+      for i = c.r, c.r + c.rs - 1 do if not rfix[i] then free = free + 1 end end
+      if d > 0 then for i = c.r, c.r + c.rs - 1 do if not rfix[i] then rh[i] = rh[i] + d / free end end end
     end
   end
   local tot = gr * max(0, rmax - 1)
   for i = 1, rmax do tot = tot + rh[i] end
-  if ch and ch > tot and rmax > 0 then for i = 1, rmax do rh[i] = rh[i] + (ch - tot) / rmax end end
+  -- linhas em fr levam a sobra; sem nenhuma, as automaticas dividem
+  if ch and ch > tot and rmax > 0 then
+    local frs, autos = 0, 0
+    for i = 1, rmax do
+      local t = rowt[i]
+      if t and t.fr then frs = frs + t.fr elseif not rfix[i] then autos = autos + 1 end
+    end
+    for i = 1, rmax do
+      local t = rowt[i]
+      if frs > 0 then if t and t.fr then rh[i] = rh[i] + (ch - tot) * t.fr / frs end
+      elseif not rfix[i] then rh[i] = rh[i] + (ch - tot) / autos end
+    end
+  end
   local ry, y = {}, y0
   for i = 1, rmax do ry[i] = y y = y + rh[i] + gr end
   for _, c in ipairs(cells) do
@@ -973,6 +1234,35 @@ local function grid(fr, b, x0, y0, cw, ch, hdef)
     put(fr, f, cx[c.c] + c.ml, ry[c.r] + yy)
   end
   return rmax > 0 and y - gr or y0
+end
+
+function gridMM(b)
+  local s = b.s
+  local rn, cn = {}, {}
+  if s.areas then areaNames(s.areas, rn, cn) end
+  local tr = s.gt and tracks(s.gt, 288, 0, cn) or {}
+  local n = max(1, #tr)
+  for _, v in pairs(cn) do n = max(n, v - 1) end
+  local mn, mx, nxt = {}, {}, 0
+  for _, k in ipairs(items(b)) do
+    local c = lineNo(k.s.c1, n, cn, "-start")
+    if not c or c > n then c = nxt % n + 1 end
+    nxt = c
+    local a, z = minmax(k)
+    local m = (num(k.s.m2, 0) or 0) + (num(k.s.m4, 0) or 0)
+    local e, span = lineNo(k.s.c2, n, cn, "-end")
+    span = span or e and e - c or 1
+    if span <= 1 then mn[c], mx[c] = max(mn[c] or 0, a + m), max(mx[c] or 0, z + m) end
+  end
+  local a, z, frMin, frMax, frs = 0, 0, 0, 0, 0
+  for i = 1, n do
+    local t = tr[i] or {}
+    if t.w then a, z = a + t.w, z + t.w
+    elseif t.fr then frs, frMin, frMax = frs + 1, max(frMin, mn[i] or 0, t.mn or 0), max(frMax, mx[i] or 0, t.mn or 0)
+    else a, z = a + max(mn[i] or 0, t.mn or 0), z + max(mx[i] or 0, t.mn or 0) end
+  end
+  local g = (n - 1) * (num(s.gc, 0) or 0)
+  return a + frMin * frs + g, z + frMax * frs + g
 end
 
 -- ===== tabela =====
@@ -1005,6 +1295,14 @@ local function rows(b)
       x = x + c.cs
     end
   end
+  if b.s.collapse then
+    -- bordas coladas: cada celula fica com metade, a outra metade e da vizinha
+    for _, row in ipairs(r) do for _, c in ipairs(row.cells) do
+      c.s = copy(c.s)
+      for k = 1, 4 do c.s["b" .. k] = c.s["b" .. k] / 2 end
+      c.mn, c.cache = nil, nil
+    end end
+  end
   b.rows, b.extra = r, extra
   return r, extra
 end
@@ -1018,7 +1316,7 @@ function M.columns(b)
       if pass == 1 and c.cs == 1 then
         local q = col(c.col)
         q.mn, q.mx = max(q.mn, mn), max(q.mx, mx)
-        if type(c.s.w) == "function" then q.pc = c.s.w end
+        if type(c.s.w) == "function" then q.pc = c.s.w elseif c.s.w then q.px = max(q.px or 0, c.s.w) end
       elseif pass == 2 and c.cs > 1 then
         local a, z = 0, 0
         for i = c.col, c.col + c.cs - 1 do a, z = a + col(i).mn, z + col(i).mx end
@@ -1029,8 +1327,44 @@ function M.columns(b)
   for i = 1, #cols do cols[i] = col(i) end
   return cols
 end
+-- reparte cw entre as colunas: primeiro as de largura pedida, o resto pelo conteudo
+local function colWidths(cols, cw, fixed, first)
+  local mn, mx, left, free = 0, 0, cw, 0
+  if fixed then
+    for i, c in ipairs(cols) do
+      c.w = first[i] and first[i].s.w and num(first[i].s.w, cw)
+      if c.w then left = left - c.w else free = free + 1 end
+    end
+    for _, c in ipairs(cols) do c.w = c.w or max(0, left) / free end
+    return
+  end
+  for _, c in ipairs(cols) do
+    c.w = c.pc and num(c.pc, cw) or c.px and max(c.px, c.mn)
+    if c.w then left = left - c.w else mn, mx, free = mn + c.mn, mx + c.mx, free + 1 end
+  end
+  if free == 0 then
+    -- todas pedidas: a proporcao entre elas enche a tabela
+    local sum = 0
+    for _, c in ipairs(cols) do sum = sum + c.w end
+    for _, c in ipairs(cols) do c.w = c.w * cw / max(sum, 1) end
+    return
+  end
+  left = max(left, mn)
+  for _, c in ipairs(cols) do
+    if c.w then
+    elseif mx <= left then c.w = c.mx + (left - mx) * (mx > 0 and c.mx / mx or 1 / free)
+    else c.w = c.mn + (left - mn) * (mx > mn and (c.mx - c.mn) / (mx - mn) or 0) end
+  end
+end
 local function tableFlow(fr, b, x0, y0, cw)
   local r, extra = rows(b)
+  local bs = b.s
+  local sx, sy, out = bs.sx or 0, bs.sy or 0, 0
+  if bs.collapse then
+    for _, row in ipairs(r) do for _, c in ipairs(row.cells) do out = max(out, c.s.b4) end end
+    sx, sy = 0, 0
+    x0, y0, cw = x0 + out, y0 + out, cw - 2 * out
+  end
   local y = y0
   for _, c in ipairs(extra) do
     local f = layout(c, cw)
@@ -1040,22 +1374,16 @@ local function tableFlow(fr, b, x0, y0, cw)
   local cols = M.columns(b)
   local n = #cols
   if n == 0 then return y end
-  local mn, mx = 0, 0
-  for _, c in ipairs(cols) do mn, mx = mn + c.mn, mx + c.mx end
-  for _, c in ipairs(cols) do
-    if mx <= cw then c.w = c.mx + (cw - mx) * (mx > 0 and c.mx / mx or 1 / n)
-    elseif mn <= cw then c.w = c.mn + (cw - mn) * (mx > mn and (c.mx - c.mn) / (mx - mn) or 0)
-    else c.w = c.mn end
-  end
+  colWidths(cols, cw - sx * (n + 1), bs.fixed and bs.w, r[1] and r[1].cells or {})
   -- alinha nas letras para as colunas nao encavalarem
   local cx, x = {}, x0
-  for i, c in ipairs(cols) do cx[i] = x x = x + c.w end
-  cx[n + 1] = x
+  for i, c in ipairs(cols) do cx[i] = x + sx x = x + sx + c.w end
+  cx[n + 1] = x + sx
   local ry, rh = {}, {}
   for i = 1, #r do rh[i] = 0 end
   for i, row in ipairs(r) do
     for _, c in ipairs(row.cells) do
-      local w = cx[min(n, c.col + c.cs - 1) + 1] - cx[min(n, c.col)]
+      local w = cx[min(n, c.col + c.cs - 1) + 1] - cx[min(n, c.col)] - sx
       c.f = layout(c, w, w)
       if c.rs == 1 then rh[i] = max(rh[i], c.f.h) end
     end
@@ -1065,21 +1393,38 @@ local function tableFlow(fr, b, x0, y0, cw)
     for q = i, i + c.rs - 1 do h = h + rh[q] end
     if c.f.h > h then rh[i + c.rs - 1] = rh[i + c.rs - 1] + c.f.h - h end
   end end end
+  -- cada linha cai na grade das letras: sem isso sobram linhas vazias desiguais.
+  -- um pouco a mais (icone, padding) nao vale uma linha inteira, salvo se o texto chega la
+  local function lines(f, y)
+    local n = f.b.repl and floor((y + f.h) / CH + 0.5) or 0
+    for _, q in ipairs(f.runs) do n = max(n, floor((y + q.y) / CH + 0.5) + (q.big or 1)) end
+    for _, k in ipairs(f.kids) do n = max(n, lines(k.f, y + k.y)) end
+    return n
+  end
   for i, row in ipairs(r) do
+    local h = max(rh[i], num(row.b.s.h) or 0)
+    local n = h > 0 and max(1, floor(h / CH + 0.3)) or 0
+    local text = 0
+    for _, c in ipairs(row.cells) do if c.rs == 1 then text = max(text, lines(c.f, 0)) end end
+    -- linha sem texto nem imagem fica do tamanho pedido
+    rh[i] = (text > 0 or h < CH) and max(n, text) * CH or h
+  end
+  for i, row in ipairs(r) do
+    y = y + sy
     ry[i] = y
     -- fundo da linha
     if row.b.s.bg or row.b.s.b3 > 0 or row.b.s.b1 > 0 then put(fr, {b = row.b, w = x - x0, h = rh[i], kids = {}, runs = {}, abs = {}}, x0, y) end
     y = y + rh[i]
   end
-  ry[#r + 1] = y
+  ry[#r + 1] = y + sy
   for i, row in ipairs(r) do for _, c in ipairs(row.cells) do
-    local h = ry[i + c.rs] - ry[i]
+    local h = ry[i + c.rs] - ry[i] - sy
     local f = c.f
-    if f.h < h then
+    if f.h ~= h then
       local g = {}
       for a, v in pairs(f) do g[a] = v end
       local va = c.s.va or c.n and c.n.attrs.valign or "middle"
-      local d = va == "middle" and (h - f.h) / 2 or va == "bottom" and h - f.h or 0
+      local d = va == "middle" and floor((h - f.h) / 2 / CH) * CH or va == "bottom" and h - f.h or 0
       if d > 0 then
         g.kids, g.runs = {}, {}
         for q, k in ipairs(f.kids) do g.kids[q] = {f = k.f, x = k.x, y = k.y + d} end
@@ -1090,7 +1435,7 @@ local function tableFlow(fr, b, x0, y0, cw)
     end
     put(fr, f, cx[min(n, c.col)], ry[i])
   end end
-  return y
+  return y + sy + out
 end
 
 -- ===== posicionados =====
@@ -1109,6 +1454,7 @@ local function resolveAbs(fr, root)
   end
   walk(fr, 0, 0, false)
   local s = fr.b.s
+  local chips = {}
   for _, a in ipairs(list) do
     local ks = a.b.s
     local cw, ch = fr.w - s.b2 - s.b4, fr.h - s.b1 - s.b3
@@ -1130,8 +1476,21 @@ local function resolveAbs(fr, root)
       x = L + ml
       if R and ks.m4 == "auto" and ks.m2 == "auto" then x = L + max(0, (cw - L - R - f.w) / 2) end
     elseif R then x = cw - R - f.w - mr else x = a.x - s.b4 + ml end
-    if T then y = T + mt elseif B then y = ch - B - f.h - mb else y = a.y - s.b1 + mt end
+    if T and B and ks.m1 == "auto" and ks.m3 == "auto" then y = T + max(0, (ch - T - B - f.h) / 2)
+    elseif T then y = T + mt elseif B then y = ch - B - f.h - mb else y = a.y - s.b1 + mt end
     put(fr, f, x + s.b4, y + s.b1)
+    -- etiquetas presas a esquerda e a direita na mesma linha: a letra fixa e mais larga que a do
+    -- site, entao a da esquerda recua em vez de sumir por baixo
+    if f.h <= 2 * CH and f.w < fr.w / 2 then
+      local me = fr.kids[#fr.kids]
+      if R and not L then
+        for _, q in ipairs(chips) do
+          if floor(q.y / CH + 0.5) == floor(me.y / CH + 0.5) and q.x < me.x + me.f.w and q.x + q.f.w + CW > me.x then
+            q.x = max(0, me.x - q.f.w - CW)
+          end
+        end
+      elseif L then chips[#chips + 1] = me end
+    end
   end
 end
 
@@ -1151,6 +1510,10 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   local ex, ey = pl + pr, pt + pb
   local w, h = fw, fh
   if b.repl then
+    -- foto com largura em % e tamanho real desconhecido: chuta 16:9 e corta em vez de achatar
+    if b.repl == "img" and type(s.w) == "function" and not (s.h or s.ratio or b.ah) then
+      s.ratio, s.fit = 16 / 9, s.fit or "cover"
+    end
     local rw, rh = replSize(b, aw, ch)
     w, h = w or rw, h or rh
     if fw and not fh and not num(s.h, ch) and rw > 0 then h = rh * min(1, w / rw) if s.ratio then h = w / s.ratio end end
@@ -1158,6 +1521,10 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   if not w then
     w = num(s.w, aw)
     if w then w = w + (s.border and 0 or ex)
+    elseif s.wk then
+      local mn, mx = minmax(b)
+      w = s.wk == "max" and mx or s.wk == "min" and mn or min(mx, max(mn, aw))
+    elseif s.ratio and num(s.h, ch) and not b.repl then w = num(s.h, ch) * s.ratio
     elseif s.out == "atom" or s.fl or s.pos == "absolute" or s.pos == "fixed" or s.inner == "table" or s.w == nil and s.fitw then
       local mn, mx = minmax(b)
       w = min(mx, max(mn, aw - (num(s.m2, aw) or 0) - (num(s.m4, aw) or 0)))
@@ -1167,7 +1534,7 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
   w = max(w, 0)
   if not h then
     h = num(s.h, ch)
-    if h then h = h + (s.border and 0 or ey) elseif s.ratio then h = w / s.ratio b.softh = true end
+    if h then h = s.border and max(h, ey) or h + ey elseif s.ratio then h = w / s.ratio b.softh = true end
   end
   local mnh, mxh = num(s.minh, ch), num(s.maxh, ch)
   if mnh then mnh = mnh + (s.border and 0 or ey) end
@@ -1187,14 +1554,47 @@ function layout(b, aw, fw, fh, ch, fc, fx, fy)
     elseif s.inner == "grid" then y = grid(fr, b, pl, pt, cw, soft, ih ~= nil)
     elseif s.inner == "table" then y = tableFlow(fr, b, pl, pt, cw)
     else
-      local isB = own or bfc(s)
+      local ncol, colw
+      if s.ncol or s.colw then
+        local g = num(s.colgap, cw) or 0
+        ncol = s.ncol or max(1, floor((cw + g) / (num(s.colw, cw) + g)))
+        colw = (cw - g * (ncol - 1)) / ncol
+      end
+      local isB = own or bfc(s) or ncol
       local f2, ox, oy = fc, fx, fy
       if isB then f2, ox, oy = {}, 0, 0 end
       local n0 = #f2
-      y = blockFlow(fr, b, pl, pt, cw, ih, f2, ox, oy, not isB and pt == 0, not isB and pb == 0 and not h)
+      y = blockFlow(fr, b, pl, pt, colw or cw, ih, f2, ox, oy, not isB and pt == 0, not isB and pb == 0 and not h)
       if isB then for _, f in ipairs(f2) do y = max(y, f.y + f.h) end elseif #f2 > n0 then fr.floats = true end
+      if ncol and ncol > 1 then
+        -- reparte o que saiu numa coluna so: cada bloco ou linha vai para a coluna do seu meio
+        local top, H = pt, max((y - pt) / ncol, CH)
+        local step, bottom = colw + (num(s.colgap, cw) or 0), pt
+        local first, all = {}, {}
+        for _, k in ipairs(fr.kids) do all[#all + 1] = {k, k.f.h} end
+        for _, q in ipairs(fr.runs) do all[#all + 1] = {q, CH} end
+        table.sort(all, function(a, b) return a[1].y < b[1].y end)
+        for _, a in ipairs(all) do
+          local q, hh = a[1], a[2]
+          local c = min(ncol - 1, floor((q.y - top + hh / 2) / H))
+          first[c] = first[c] or q.y
+          q.x, q.y = q.x + c * step, q.y - first[c] + top
+          bottom = max(bottom, q.y + hh)
+        end
+        y = bottom
+      end
     end
     if b.items then for _, a in ipairs(b.abs) do fr.abs[#fr.abs + 1] = {b = a, x = pl, y = pt} end end
+  end
+  -- relative em %: a base e o bloco pai, que so aqui se conhece (o paint aplica o resto)
+  for _, k in ipairs(fr.kids) do
+    local ks = k.f.b.s
+    if ks.pos == "relative" then
+      local l, r, t = ks.left, ks.left == nil and ks.right, ks.top
+      if type(l) == "function" then k.x = k.x + l(cw) - l(0) end
+      if type(r) == "function" then k.x = k.x - r(cw) + r(0) end
+      if type(t) == "function" and ih then k.y = k.y + t(ih) - t(0) end
+    end
   end
   local natural = y + pb
   if not h or (b.softh and not fh and natural > h) then h = natural if mxh then h = min(h, mxh) end if mnh then h = max(h, mnh) end end

@@ -300,35 +300,90 @@ function M.gradient(s)
   for k = 2, #stops - 1 do if not stops[k][2] then stops[k][2] = (k - 1) / (#stops - 1) end end
   return {ang = ang, stops = stops}
 end
--- ===== fonte dos titulos grandes (propria): 5 linhas por letra, 1 digito base 32 por linha =====
-local GLYPH = {A = "25755", B = "65656", C = "34443", D = "65556", E = "74647", F = "74644", G = "34553", H = "55755",
+-- ===== fonte dos titulos grandes (propria): 1 digito base 32 por linha de pontos =====
+-- pequena: 2 linhas de letras (6 pontos de altura, ate 5 de largura); minusculas usam as linhas 2-5
+local SMALL = {A = "25755", B = "65656", C = "34443", D = "65556", E = "74647", F = "74644", G = "34553", H = "55755",
   I = "72227", J = "11152", K = "55655", L = "44447", M = "hrlhh", N = "hpljh", O = "25552", P = "65644", Q = "25563",
   R = "65655", S = "34216", T = "72222", U = "55557", V = "55552", W = "hhlla", X = "55255", Y = "55222", Z = "71247",
+  a = "063530", b = "465560", c = "034430", d = "135530", e = "027430", f = "327220", g = "035316", h = "465550",
+  i = "101110", j = "101112", k = "456650", l = "222210", m = "0qlll0", n = "065550", o = "025520", p = "065564",
+  q = "035531", r = "056440", s = "036160", t = "272210", u = "055530", v = "055520", w = "0hlla0", x = "052250",
+  y = "055316", z = "072470",
   ["0"] = "75557", ["1"] = "26227", ["2"] = "71747", ["3"] = "71717", ["4"] = "55711", ["5"] = "74717", ["6"] = "74757",
   ["7"] = "71122", ["8"] = "75757", ["9"] = "75717", ["."] = "00001", [","] = "00011", ["!"] = "11101", [":"] = "01010",
   [";"] = "01011", ["'"] = "11000", ["\""] = "55000", ["-"] = "00700", ["_"] = "00007", ["+"] = "02720", ["="] = "07070",
   ["?"] = "61202", ["("] = "24442", [")"] = "21112", ["/"] = "11244", ["$"] = "36236", ["%"] = "51245", ["&"] = "25256",
-  ["#"] = "57575", ["\199"] = "34432"}
-local NARROW = {["."] = true, [","] = true, ["!"] = true, [":"] = true, [";"] = true, ["'"] = true}
--- acentos (latin1 maiusculo -> letra e linha de cima)
+  ["#"] = "57575"}
+-- grande: 3 linhas de letras (9 pontos): maiusculas 1-7, minusculas 3-7, descida 8-9
+local LARGE = {A = "ehhvhhh", B = "uhhuhhu", C = "ehggghe", D = "uhhhhhu", E = "vgguggv", F = "vgguggg", G = "ehgnhhf",
+  H = "hhhvhhh", I = "7222227", J = "72222ic", K = "hikokih", L = "ggggggv", M = "hrllhhh", N = "hhpljhh", O = "ehhhhhe",
+  P = "uhhuggg", Q = "ehhhlid", R = "uhhukih", S = "fgge11u", T = "v444444", U = "hhhhhhe", V = "hhhhha4", W = "hhhllla",
+  X = "hha4ahh", Y = "hha4444", Z = "v1248gv",
+  a = "00e1fhf", b = "ggmphhu", c = "00egghe", d = "11djhhf", e = "00ehvge", f = "698s888", g = "00fhhf1e", h = "ggmphhh",
+  i = "2062227", j = "103111152", k = "889aca9", l = "6222227", m = "00qllhh", n = "00mphhh", o = "00ehhhe", p = "00uhhugg",
+  q = "00fhhf11", r = "00mpggg", s = "00ege1u", t = "88s8896", u = "00hhhjd", v = "00hhha4", w = "00hhlla", x = "00ha4ah",
+  y = "00hhhf1e", z = "00v248v",
+  ["0"] = "ehjlphe", ["1"] = "4c4444e", ["2"] = "eh1248v", ["3"] = "v2421he", ["4"] = "26aiv22", ["5"] = "vgu11he",
+  ["6"] = "68guhhe", ["7"] = "v124888", ["8"] = "ehhehhe", ["9"] = "ehhf12c", ["."] = "0000033", [","] = "00000332",
+  ["!"] = "1111101", [":"] = "0033033", [";"] = "00330332", ["'"] = "1110000", ["\""] = "5550000", ["-"] = "000f000",
+  ["_"] = "000000v", ["+"] = "044v440", ["="] = "00v0v00", ["?"] = "eh12404", ["("] = "1222221", [")"] = "2111112",
+  ["/"] = "11248gg", ["$"] = "4fke5u4", ["%"] = "op248j3", ["&"] = "cik8lid", ["#"] = "aavavaa"}
+-- acentos (latin1): codigo -> letra e marca (1 agudo, 2 grave, 3 circunflexo, 4 til, 5 trema, 6 cedilha)
 local ACC = {}
-for base, list in pairs({A = "\192\4\193\1\194\2\195\7", E = "\201\1\202\2", I = "\205\1", O = "\211\1\212\2\213\7", U = "\218\1\220\5"}) do
-  for c, top in list:gmatch("(.)(.)") do ACC[c] = {base, top:byte()} end
+for base, list in pairs({a = "224:2 225:1 226:3 227:4 228:5", e = "232:2 233:1 234:3 235:5", i = "236:2 237:1 238:3 239:5",
+  o = "242:2 243:1 244:3 245:4 246:5", u = "249:2 250:1 251:3 252:5", c = "231:6", n = "241:4"}) do
+  for code, m in list:gmatch("(%d+):(%d)") do
+    ACC[string.char(code)] = {base, tonumber(m)}
+    ACC[string.char(code - 32)] = {base:upper(), tonumber(m)}
+  end
 end
--- devolve linhas, linha do acento e largura em letras da tela
-function M.glyph(c)
-  local b = c:byte()
-  if b >= 97 and b <= 122 or b >= 224 and b <= 254 then c = string.char(b - 32) end
-  local a, top = ACC[c], 0
-  if a then c, top = a[1], a[2] end
-  local g = GLYPH[c]
-  if not g then return nil end
-  return g, top, NARROW[c] and 1 or (c == "M" or c == "W" or c == "N") and 3 or 2
+-- marcas com 5 pontos de largura (2 linhas) e com 3 (1 linha)
+local MARK5 = {{2, 4}, {8, 4}, {4, 10}, {9, 22}, {0, 10}}
+local MARK3 = {1, 4, 2, 3, 5}
+local LOW = {a = "357", e = "763", i = "111", o = "757", u = "557"} -- vogais baixas, sob a marca
+local cache = {{}, {}, {}}
+-- letra c no tamanho lv (2 ou 3 linhas) -> linhas de pontos, largura em pontos, largura em letras
+function M.glyph(c, lv)
+  local q = cache[lv][c]
+  if q == nil then
+    local a, font = ACC[c], lv == 3 and LARGE or SMALL
+    local g = font[a and a[1] or c]
+    q = false
+    if g then
+      local rows, all, w = {}, 0, 0
+      for i = 1, lv * 3 do rows[i] = tonumber(g:sub(i, i), 32) or 0 end
+      for i = 1, #rows do
+        local v, b = rows[i], 0
+        while v > 0 do v, b = floor(v / 2), b + 1 end
+        w = max(w, b)
+      end
+      local mark = a and a[2]
+      if mark == 6 then
+        if lv == 3 then rows[8], rows[9] = 4, 12 else rows[6] = 2 end
+      elseif mark then
+        -- abre espaco para a marca encolhendo a letra
+        local low = a[1] >= "a"
+        if lv == 3 then
+          if not low then rows = {0, 0, rows[1], rows[3], rows[4], rows[5], rows[7], 0, 0} end
+          local shift = w >= 5 and 1 or w >= 3 and 2 or 8
+          rows[1], rows[2] = floor(MARK5[mark][1] / shift), floor(MARK5[mark][2] / shift)
+          if shift == 8 then rows[1], rows[2] = 1, 1 end
+        else
+          if low then local d = LOW[a[1]] or "757" rows = {0, 0, tonumber(d:sub(1, 1)), tonumber(d:sub(2, 2)), tonumber(d:sub(3, 3)), 0}
+          else rows = {0, rows[1], rows[3], rows[4], rows[5], 0} end
+          rows[1] = w >= 3 and MARK3[mark] or 1
+        end
+      end
+      q = {rows, w, floor((w + 2) / 2)}
+    end
+    cache[lv][c] = q
+  end
+  if q then return q[1], q[2], q[3] end
 end
-function M.bigWidth(s)
+function M.bigWidth(s, lv)
   local n = 0
   for i = 1, #s do
-    local g, _, w = M.glyph(s:sub(i, i))
+    local g, _, w = M.glyph(s:sub(i, i), lv)
     if not g then return nil end
     n = n + w
   end

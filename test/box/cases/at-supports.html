@@ -1,0 +1,6 @@
+<!doctype html>
+<style>
+body{margin:0;font:12px/12px monospace}div{background:#ccc}
+.i{width:80px;height:24px}@supports (display:grid){#a{width:240px}}@supports not (display:grid){#b{width:240px}}@supports (display:banana){#c{width:240px}}@supports selector(:has(a)){#e{width:240px}}@supports not (display:banana){#f{width:240px}}
+</style>
+<div id=a class="i"></div><div id=b class="i"></div><div id=c class="i"></div><div id=e class="i"></div><div id=f class="i"></div>

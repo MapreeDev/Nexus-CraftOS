@@ -9,11 +9,20 @@ local floor, max, min = math.floor, math.max, math.min
 
 local HOME = [[<style>body{margin:0;background:#1c1917;color:#fafaf9}h1{color:#ff9233;text-align:center;margin:16px}
 p{margin:0 16px 16px;text-align:center;color:#a8a29e}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px 8px;padding:0 16px}
-.g a{background:#ff9233;color:#1c1917;padding:8px;text-align:center;display:block}.g .b{background:#60a5fa}.g .c{background:#c084fc}</style>
+.g a{background:#ff9233;color:#1c1917;padding:8px;text-align:center;display:block}
+.u{background:#4ade80;color:#1c1917;padding:8px;text-align:center;display:block;margin:16px 16px 0}.v{color:#78716c;margin-top:16px}.g .b{background:#60a5fa}.g .c{background:#c084fc}</style>
 <title>Inicio</title><h1>Nexus</h1><p>Toque na barra de cima e escreva um site ou uma busca</p>
 <div class=g><a class=c href="https://www.youtube.com/">YouTube</a><a href="https://neotrip.ai">NeoTrip</a><a class=b href="https://pt.wikipedia.org">Wikipedia</a>
 <a class=c href="https://minecraft.wiki">Minecraft Wiki</a><a href="https://tweaked.cc">CC: Tweaked</a>
 <a class=b href="https://news.ycombinator.com">Hacker News</a><a class=c href="https://html.duckduckgo.com/html/">DuckDuckGo</a></div>]]
+-- versao: a publicada e lida como texto, nunca executada
+local VERSION = dofile(DIR .. "/version.lua")
+local VERSION_URL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/src/nexus/version.lua"
+local newer -- versao publicada, quando maior que a instalada
+local function home()
+  local button = newer and '<a class=u href="browser:update">Atualizar para a vers\227o ' .. newer .. "</a>" or ""
+  return (HOME:gsub("<h1>", button .. "<h1>", 1)) .. "<p class=v>vers\227o " .. VERSION
+end
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
 local function errorHtml(url, msg)
   return '<title>Erro</title><style>body{margin:16px;background:#1c1917;color:#fafaf9}h3{color:#f87171}a{background:#ff9233;color:#1c1917;padding:8px;display:inline-block}</style><h3>N\227o consegui abrir</h3><p>'
@@ -45,12 +54,13 @@ end
 -- ===== estado =====
 local views = {}                       -- telas: {t=, w=, h=, touch=nome}
 local url, status = "local/home", ""
+local key = url                        -- chave da pagina atual em "saved"
 local parsed                           -- pagina lida (serve para redesenhar em outro tamanho)
 local back, fwd = {}, {}
-local edit                             -- texto sendo digitado na barra
 local gen, job, alive = 0, nil, true
 local running                          -- job que o worker esta fazendo (para cancelar)
 local video                            -- id do video no player: enquanto isso, a pagina nao e desenhada
+local F                                -- formularios (engine/forms.lua), criado junto dos controles
 local cssCache, cssOrder = {}, {}
 
 local function detect()
@@ -91,16 +101,17 @@ end
 local function chrome(v)
   if video then return end
   local dark, light = v.dark or "f", v.light or "0"
-  local shown = edit and (edit .. "_") or url:gsub("^https?://", ""):gsub("^local/home$", "")
+  local shown = url:gsub("^https?://", ""):gsub("^local/home$", "")
   local room = v.w - 9
-  if edit and #shown > room then shown = shown:sub(-room) end
-  if not edit and shown == "" then shown = "site ou busca" end
+  if shown == "" then shown = "site ou busca" end
   line(v, 1, " < > R " .. pad(shown, room), light, dark)
+  F.drawBar(v, 8, room, light, dark)
   local pg = v.page
   local pos = pg and pg.h > v.h - 2 and floor(100 * v.scroll / max(1, pg.h - v.h + 2)) .. "%" or ""
   local st = status ~= "" and status or (pg and pg.title or "")
   local mid = pad(" ^  v  " .. st, v.w - #pos - 1)
   line(v, v.h, mid .. pos .. " ", light, dark)
+  F.caret(v)
 end
 local function setPalette(v, st)
   local pal = st and st.pal or DEF
@@ -137,6 +148,7 @@ local function body(v)
   if pg and v.strip ~= st then setPalette(v, st) v.strip = st chrome(v) end
   if not pg then
     for y = 2, v.h - 1 do line(v, y, "", v.light or "0", v.dark or "f") end
+    F.draw(v)
     return
   end
   local side = max(0, floor((v.w - pg.w) / 2))
@@ -154,6 +166,7 @@ local function body(v)
       v.t.blit((" "):rep(v.w), d:rep(v.w), d:rep(side) .. l:rep(v.w - side - rest) .. d:rep(rest))
     end
   end
+  F.draw(v)
 end
 local function onAll(fn) for _, v in ipairs(views) do pcall(fn, v) end end
 local function drawAll() if video then return end onAll(function(v) v.t.setCursorBlink(false) v.strip = nil if not v.page then setPalette(v) end body(v) chrome(v) end) end
@@ -248,12 +261,17 @@ local function imager()
       byteSize = byteSize + #s
     end
   end
-  local n0 = 0
+  local n0, again = 0, false
   local function itick()
     local now = os.epoch("utc")
     if now - n0 < 40 then return end
     os.queueEvent("img_tick")
-    while true do local e = {os.pullEvent()} if e[1] == "img_tick" then break end take(e) end
+    while true do
+      local e = {os.pullEvent()}
+      if e[1] == "img_tick" then break end
+      if e[1] == "web_img" then again = true end
+      take(e)
+    end
     n0 = os.epoch("utc")
   end
   local shown, dirty = 0, false
@@ -274,10 +292,12 @@ local function imager()
         elseif s ~= "" then
           local t0 = os.epoch("utc")
           local raw = p.url and ready[p.url]
+          -- a copia guardada so serve se foi feita para um tamanho igual ou maior
+          if raw and raw.w < raw.nw and (raw.tw < p.tw or raw.th < p.th) then raw = nil end
           local ok, im = true, raw
           if not raw then ok, im = pcall(E.decode, s, p.w, p.h, p.tw, p.th, p.b.s.color, itick) end
           if ok and im and not im.exact then
-            if p.url and not raw then ready[p.url] = im end
+            if p.url and not raw then ready[p.url], im.tw, im.th = im, p.tw, p.th end
             local nw, nh = im.nw, im.nh
             im = E.resample(im, p.tw, p.th, p.b.s.fit, itick)
             im.nw, im.nh = nw, nh
@@ -289,6 +309,8 @@ local function imager()
             local at = p.b.n.attrs
             if im.nw and not (p.b.aw or p.b.ah) and type(p.b.s.w) == "nil" and type(p.b.s.h) == "nil" and not at.width then
               at.width, at.height, relay = tostring(im.nw), tostring(im.nh), true
+            elseif im.nw and im.nh > 0 and not at.nxratio and not (p.b.aw and p.b.ah) and (at.width or ""):find("%", 1, true) then
+              at.nxratio, relay = im.nw / im.nh, true
             end
           end
         end
@@ -315,6 +337,8 @@ local function imager()
       end
       os.queueEvent("web_pics")
     end
+    -- pedido novo que chegou durante a decodificacao: atende sem esperar outro aviso
+    if again then again = false os.queueEvent("web_img") end
     local e = {os.pullEvent()}
     take(e)
     while e[1] ~= "web_img" and not (e[1] == "http_success" or e[1] == "http_failure") do e = {os.pullEvent()} take(e) end
@@ -324,6 +348,7 @@ local function render(p, ready_)
   -- cada largura diferente tem o seu desenho; o computador usa o do monitor quando cabe
   -- o monitor vem primeiro: ready_() avisa que a pagina esta pronta antes de fazer a do computador
   local made, told = {}, false
+  F.page(p.root)
   for i, v in ipairs(views) do
     local key = v.w
     if not v.touch and views[1].touch and views[1].w <= v.w then key = views[1].w end
@@ -349,6 +374,7 @@ local function render(p, ready_)
         r.title = "[sem estilo] " .. (r.title or "")
       end
       pg = r
+      pg.home = p.home
       made[key] = pg
     end
     v.page = pg
@@ -365,7 +391,7 @@ local function work(j)
   local told = false
   local function done()
     if told then return end
-    told = true
+    told, j.finished = true, true
     setStatus("")
     drawAll()
     note("pagina na tela")
@@ -374,9 +400,11 @@ local function work(j)
   if j.redraw then
     if parsed then render(parsed) end
   else
-    local old = j.cached and saved[j.url .. "|" .. views[1].w]
-    if old then
+    local old = j.cached and saved[j.key .. "|" .. views[1].w]
+    if old and (j.url ~= "local/home" or old.newer == newer) then
+      j.finished = true
       parsed = old.parsed
+      F.page(parsed.root)
       for i, v in ipairs(views) do v.page = old[i] v.scroll = old.s[i] or 0 end
       status = ""
       drawAll()
@@ -385,11 +413,15 @@ local function work(j)
     end
     pics, queue, ready, notes, born = {}, {}, {}, {}, os.epoch("utc")
     local html
-    if j.url == "local/home" then html = HOME else
+    if j.url == "local/home" then html = home() else
       setStatus("abrindo...")
       local _, real = youtube(j.url)
-      local b, kind, code = W.get(real or j.url)
+      local b, kind, code, final = W.get(real or j.url, j.post)
       if j.gen ~= gen then error(CANCEL, 0) end
+      if b and not real and final ~= j.url then -- redirecionou
+        url, j.url = final, final
+        if not j.post then key, j.key = final, final end
+      end
       if real and not b then html = errorHtml(j.url, "O servi\231o de v\237deo est\225 fora do ar: " .. tostring(kind))
       elseif real and code >= 400 then html = errorHtml(j.url, b)
       elseif not b then html = errorHtml(j.url, kind)
@@ -399,12 +431,13 @@ local function work(j)
     end
     local p = parse(html, j.url)
     p.title = p.title or j.url
+    p.home = j.url == "local/home"
     parsed = p
     for _, v in ipairs(views) do v.scroll = 0 end
     render(p, done)
-    local keep = {parsed = p, s = {}}
+    local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
-    local k = j.url .. "|" .. views[1].w
+    local k = j.key .. "|" .. views[1].w
     if not saved[k] then savedOrder[#savedOrder + 1] = k end
     saved[k] = keep
     if #savedOrder > 5 then saved[table.remove(savedOrder, 1)] = nil end
@@ -417,11 +450,13 @@ function start(j)
   job = j
   os.queueEvent("web_job")
 end
-local function go(u, keep, cached)
-  if not keep and u ~= url then back[#back + 1] = url fwd = {} end
-  local k = saved[url .. "|" .. views[1].w]
-  if k then for i, v in ipairs(views) do k.s[i] = v.scroll end end
-  url = u
+-- post: corpo de um formulario; k: chave da pagina guardada (voltar e avancar)
+local function go(u, keep, cached, post, k)
+  if not keep and (u ~= url or post) then back[#back + 1] = {url, key} fwd = {} end
+  local old = saved[key .. "|" .. views[1].w]
+  if old then for i, v in ipairs(views) do old.s[i] = v.scroll end end
+  -- o resultado de um POST tem chave propria: voltar e recarregar nunca reenviam
+  url, key = u, k or post and u .. "\1" .. gen or u
   local kind, id = youtube(u)
   if kind == "video" then
     -- cancela o que estava carregando; o player roda na aba ui
@@ -431,7 +466,8 @@ local function go(u, keep, cached)
     os.queueEvent("web_tv")
     return
   end
-  start({url = u, cached = cached})
+  start({url = u, key = key, cached = cached, post = post})
+  if u == "local/home" then pcall(http.request, {url = VERSION_URL, timeout = 5}) end
 end
 local function worker()
   while true do
@@ -466,26 +502,55 @@ local function scroll(v, d)
     end
   end
 end
-local function goBack() if #back > 0 then fwd[#fwd + 1] = url go(table.remove(back), true, true) end end
-local function goFwd() if #fwd > 0 then back[#back + 1] = url go(table.remove(fwd), true, true) end end
+local function step(from, to)
+  if #from == 0 then return end
+  to[#to + 1] = {url, key}
+  local e = table.remove(from)
+  go(e[1], true, true, nil, e[2])
+end
+local function goBack() step(back, fwd) end
+local function goFwd() step(fwd, back) end
+F = assert(loadfile(DIR .. "/engine/forms.lua", nil, _ENV))(W, {
+  views = function() return views end, redraw = function(v) body(v) chrome(v) end, status = setStatus,
+  url = function() return url end, go = function(u, post) go(u, false, false, post) end,
+  bars = drawBars, enter = function(t) go(address(t)) end})
+-- resposta da consulta de versao; sem rede ou com lixo, nada acontece
+local function versionReply(e)
+  if e[2] ~= VERSION_URL or (e[1] ~= "http_success" and e[1] ~= "http_failure") then return false end
+  local r = e[1] == "http_success" and e[3] or e[4]
+  if not r then return true end
+  local v = e[1] == "http_success" and tonumber((r.readAll() or ""):match("^%s*return%s+(%d+)%s*$"))
+  r.close()
+  if not v then return true end
+  v = v > VERSION and v or nil
+  if v ~= newer then
+    newer = v
+    if url == "local/home" then start({url = url, key = url}) end
+  end
+  return true
+end
 local function click(v, x, y)
   if y == 1 then
+    F.blur()
+    if x <= 7 then F.close() end
     if x <= 3 then goBack() elseif x <= 5 then goFwd() elseif x <= 7 then go(url, true)
-    else edit = edit or "" drawBars() end
+    else F.clickBar(v, x, (url:gsub("^https://", ""):gsub("^local/home$", ""))) end
     return
   end
-  if edit then edit = nil drawBars() end
+  F.close()
   if y == v.h then
     if x <= 3 then scroll(v, -(v.h - 5)) elseif x <= 6 then scroll(v, v.h - 5) end
     return
   end
   local pg = v.page
-  if not pg then return end
+  if not pg or F.click(v, x, y) then return end
   local px, py = x - max(0, floor((v.w - pg.w) / 2)), y - 1 + v.scroll
   local hit
   for _, l in ipairs(pg.strip and pg.strip.links[py] or {}) do if px >= l[1] and px <= l[2] then hit = l[3] end end
+  -- so a pagina inicial desenhada na tela pode pedir a atualizacao
+  if hit == "browser:update" and pg.home then alive = false return end
   local typed = hit and hit:match("^browser:edit:(.-)%s*$")
-  if typed then edit = typed .. " " drawBars()
+  if typed then F.open(typed .. " ")
   elseif hit then
     local u = W.resolve(url, hit)
     if u then go(u) end
@@ -496,15 +561,12 @@ local function ui()
   while alive do
     local e = {os.pullEvent()}
     local k, main = e[1], views[#views]
-    if k == "char" then edit = (edit or "") .. e[2] drawBars()
-    elseif k == "paste" then edit = (edit or "") .. e[2] drawBars()
+    if versionReply(e) then -- aviso de versao nova
+    elseif F.event(e) then -- o campo com foco ou a barra usou
+    elseif k == "char" or k == "paste" then F.open(e[2])
     elseif k == "key" then
       local c = e[2]
-      if edit then
-        if c == keys.enter or c == keys.numPadEnter then local t = edit edit = nil if t:find("%S") then go(address(t)) else drawBars() end
-        elseif c == keys.backspace then edit = edit:sub(1, -2) drawBars()
-        elseif c == keys.tab then edit = nil drawBars() end
-      elseif c == keys.up then scroll(views[1], -2) elseif c == keys.down then scroll(views[1], 2)
+      if c == keys.up then scroll(views[1], -2) elseif c == keys.down then scroll(views[1], 2)
       elseif c == keys.pageUp then scroll(views[1], -(views[1].h - 5)) elseif c == keys.pageDown then scroll(views[1], views[1].h - 5)
       elseif c == keys.home then scroll(views[1], -1e6) elseif c == keys["end"] then scroll(views[1], 1e6)
       elseif c == keys.f5 then go(url, true) elseif c == keys.backspace or c == keys.left then goBack() elseif c == keys.right then goFwd() end
@@ -523,7 +585,8 @@ local function ui()
       timer = nil
       if detect() then
         drawAll()
-        if job and job.url and not (job.done and status == "") then start({url = job.url}) else start({redraw = true}) end
+        if not (job and job.url and not job.finished) then start({redraw = true})
+        elseif not job.post then start({url = job.url, key = job.key}) end -- um POST em andamento nao e reenviado
       else drawAll() end
     end
   end
@@ -539,6 +602,8 @@ for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end
     v.t.setBackgroundColor(colors.black) v.t.setTextColor(colors.white) v.t.clear() v.t.setCursorPos(1, 1)
+    if not alive and v.touch then v.t.write("Atualizando o Nexus...") end
   end)
 end
 if not ok then error(err, 0) end
+if not alive then return "update" end -- o nexus.lua atualiza e reabre

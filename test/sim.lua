@@ -8,9 +8,13 @@ os.queueEvent=q os.epoch=function() return clk()*1000 end os.startTimer=function
 os.pullEvent=function(f) while true do local e={coroutine.yield()} if e[1]=="terminate" then error("Terminated",0) end if not f or e[1]==f then return unpack(e) end end end
 sleep=function() end
 local function mk(w,h) local t={rows={},pal={},cx=1,cy=1} t.getSize=function() return t.w,t.h end t.w,t.h=w,h
-  t.setCursorPos=function(x,y) t.cx,t.cy=x,y end t.blit=function(a,b,c) assert(#a==#b and #b==#c,"blit "..#a.." "..#b.." "..#c) t.rows[t.cy]={a,b,c} end
+  t.setCursorPos=function(x,y) t.cx,t.cy=x,y end t.blit=function(a,b,c) assert(#a==#b and #b==#c,"blit "..#a.." "..#b.." "..#c) t.blits=(t.blits or 0)+1
+    -- como no jogo: escreve so a partir do cursor e corta o que passa da tela
+    local old=t.rows[t.cy] or {(" "):rep(t.w),("0"):rep(t.w),("f"):rep(t.w)} local r={}
+    for i,s in ipairs{a,b,c} do local x=t.cx if x<1 then s=s:sub(2-x) x=1 end r[i]=(old[i]:sub(1,x-1)..s..old[i]:sub(x+#s)):sub(1,t.w) end
+    t.rows[t.cy]=r end
   t.setPaletteColour=function(c,v) t.pal[math.floor(math.log(c)/math.log(2)+0.5)+1]=v end
-  t.setTextScale=function() end t.setCursorBlink=function() end t.setBackgroundColor=function() end t.setTextColor=function() end t.clear=function() end return t end
+  t.setTextScale=function() end t.setCursorBlink=function(x) t.blink=x end t.setBackgroundColor=function() end t.setTextColor=function() end t.clear=function() end return t end
 PC,MON=mk(51,19),mk(36,24)
 MONS={right=MON}
 term={current=function() return PC end,nativePaletteColour=function() return 0 end}

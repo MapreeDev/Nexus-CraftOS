@@ -353,6 +353,6 @@ function M.draw(s, cw, ch, tw, th, color, tick)
     else px[i] = 0 end
   end
   if not any then return nil, "SVG sem desenho" end
-  return {w = tw, h = th, px = px, a = A, exact = true}
+  return {w = tw, h = th, px = px, a = A, exact = true, words = s:find("<text[ >]") ~= nil}
 end
 return M

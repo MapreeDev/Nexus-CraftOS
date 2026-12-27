@@ -15,5 +15,6 @@ for r in range(n):
             for k in range(5):
                 if (c-128)>>k&1: a,q=k%2,k//2;g.rectangle([X+a*5,Y+q*5,X+a*5+4,Y+q*5+4],fill=f)
         elif c==7: g.ellipse([X+2,Y+5,X+6,Y+9],fill=f)
+        elif c==31: g.polygon([(X+1,Y+5),(X+7,Y+5),(X+4,Y+10)],fill=f)
         elif c>32: g.text((X,Y-1),bytes([c]).decode('latin1'),font=F,fill=f)
 im.save(dst)

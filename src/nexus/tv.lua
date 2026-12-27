@@ -235,8 +235,9 @@ return function(o)
     while true do
       local e = {os.pullEvent()}
       local k = e[1]
-      if k == "http_success" then answer(e[2], e[3])
-      elseif k == "http_failure" then failure(e[2], e[3], e[4])
+      -- respostas de outros programas passam por aqui tambem: so as do servico sao nossas
+      if k == "http_success" and e[2]:find(o.tv, 1, true) == 1 then answer(e[2], e[3])
+      elseif k == "http_failure" and e[2]:find(o.tv, 1, true) == 1 then failure(e[2], e[3], e[4])
       elseif k == "key" and not e[3] then
         local c = e[2]
         if c == keys.space then toggle() elseif c == keys.left then seek(-10) elseif c == keys.right then seek(10)

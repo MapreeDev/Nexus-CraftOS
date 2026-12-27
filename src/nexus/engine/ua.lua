@@ -3,7 +3,7 @@ return [[
 *{border:0 solid currentcolor}
 html,body,address,article,aside,blockquote,center,details,dialog,dd,div,dl,dt,fieldset,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hgroup,hr,main,menu,nav,ol,p,pre,search,section,summary,ul,optgroup{display:block}
 head,script,style,template,noscript,datalist,param,area,title,dialog,source,track,rp,audio,object,embed{display:none}
-[hidden],input[type=hidden]{display:none}
+[hidden],input[type=hidden],[popover],dialog:not([open]){display:none}
 html{color:#000}
 body{margin:8px}
 p,blockquote,figure,dl,ul,ol,menu,pre{margin:16px 0}

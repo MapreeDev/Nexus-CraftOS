@@ -17,10 +17,10 @@ justify-items justify-self place-items place-content place-self order gap row-ga
 grid-column grid-column-start grid-column-end grid-row grid-row-start grid-row-end grid-auto-flow overflow overflow-x overflow-y
 visibility opacity z-index top right bottom left inset inset-inline inset-block inset-inline-start inset-inline-end inset-block-start
 inset-block-end transform translate aspect-ratio box-sizing vertical-align inline-size block-size max-inline-size min-inline-size
-all clip object-fit clip-path -webkit-line-clamp -ee-clearfix]])
-local INHERIT = {"color", "visibility", "white-space", "text-align", "text-transform", "list-style-type"}
+all content container container-type direction column-count column-width columns grid-template-rows grid-auto-rows grid-template-areas grid-area table-layout border-spacing border-collapse border-radius mask mask-image -webkit-mask -webkit-mask-image clip object-fit clip-path -webkit-line-clamp -ee-clearfix]])
+local INHERIT = {"direction", "border-collapse", "border-spacing", "color", "visibility", "white-space", "text-align", "text-transform", "list-style-type"}
 local ALIAS = {["inline-size"] = "width", ["block-size"] = "height", ["max-inline-size"] = "max-width", ["min-inline-size"] = "min-width",
-  ["grid-gap"] = "gap", ["-webkit-background-clip"] = "background-clip"}
+  ["grid-gap"] = "gap", mask = "mask-image", ["-webkit-mask"] = "mask-image", ["-webkit-mask-image"] = "mask-image", ["-webkit-background-clip"] = "background-clip"}
 for _, p in ipairs({"margin", "padding"}) do
   ALIAS[p .. "-inline-start"], ALIAS[p .. "-inline-end"] = p .. "-left", p .. "-right"
   ALIAS[p .. "-block-start"], ALIAS[p .. "-block-end"] = p .. "-top", p .. "-bottom"
@@ -99,7 +99,7 @@ end
 function compile(s, used)
   local parts, spec, i, n = {}, 0, 1, #s
   local cur, comb = {}, nil
-  local any = false
+  local any, pseudo = false, nil
   local function push(c)
     if any then parts[#parts + 1] = cur cur = {} any = false end
     cur.comb = c
@@ -131,12 +131,16 @@ function compile(s, used)
         local e = s:find("]", i, true) or n
         local body = s:sub(i + 1, e - 1)
         local name, op, v = body:match("^%s*([%w%-_:\\]+)%s*([~|%^%$%*]?=)%s*(.-)%s*$")
+        local ci = name and v:find("%s+[iI]$")
         if name then v = v:gsub("%s+[iIsS]$", ""):gsub("^[\"'](.*)[\"']$", "%1") else name = trim(body) end
         cur.at = cur.at or {}
-        cur.at[#cur.at + 1] = {name:gsub("\\", ""):lower(), op, v}
+        cur.at[#cur.at + 1] = {name:gsub("\\", ""):lower(), op, ci and v:lower() or v, ci}
         spec = spec + 100
         i = e + 1
       elseif c == ":" then
+        -- ::before e ::after so valem no fim: viram uma caixa do proprio elemento
+        local pe = s:sub(i):lower():match("^::?(%a+)$")
+        if pe == "before" or pe == "after" then pseudo = pe break end
         if s:sub(i + 1, i + 1) == ":" then return nil end
         local w
         w, i = ident(s, i + 1)
@@ -153,6 +157,16 @@ function compile(s, used)
           if #l == 0 then return nil end
           cur.ps[#cur.ps + 1] = {"is", l}
           if w ~= "where" then spec = spec + b end
+        elseif w == "has" then
+          local l = {}
+          for _, p in ipairs(splitSel(arg or "")) do
+            local comb, rest = trim(p):match("^([>%+~]?)%s*(.*)$")
+            local c = compile(rest, used)
+            if c then l[#l + 1] = {comb, c} if c.spec > 0 and l.spec == nil then l.spec = c.spec end end
+          end
+          if #l == 0 then return nil end
+          cur.ps[#cur.ps + 1] = {"has", l}
+          spec = spec + (l.spec or 0)
         elseif w == "not" then
           local l, b = list(arg or "", used)
           if #l > 0 then cur.ps[#cur.ps + 1] = {"not", l} end
@@ -167,7 +181,7 @@ function compile(s, used)
         elseif w == "first-child" or w == "last-child" or w == "only-child" or w == "first-of-type" or w == "last-of-type" or w == "only-of-type" or w == "empty" then
           cur.ps[#cur.ps + 1] = {w}
           spec = spec + 100
-        else return nil end -- hover, focus, ::before, :has... nunca casam aqui
+        else return nil end -- hover, focus... nunca casam aqui
       else
         local w, j = ident(s, i)
         if j == i then return nil end
@@ -179,7 +193,7 @@ function compile(s, used)
     end
   end
   if any then parts[#parts + 1] = cur elseif #parts == 0 then return nil end
-  local r = {spec = spec}
+  local r = {spec = spec, pseudo = pseudo}
   for k = #parts, 1, -1 do r[#r + 1] = parts[k] end
   return r
 end
@@ -195,6 +209,24 @@ local function an(a, b, x)
   return q >= 0 and q == math.floor(q)
 end
 local match
+local function has(n, comb, sel)
+  if comb == "+" or comb == "~" then
+    local s, i = n.sib, (n.idx or 0) + 1
+    while s and s[i] do
+      if match(s[i], sel, 1) then return true end
+      if comb == "+" then break end
+      i = i + 1
+    end
+    return false
+  end
+  for _, c in ipairs(n.children or {}) do
+    if c.tag then
+      c.parent = c.parent or n
+      if match(c, sel, 1) or comb == "" and has(c, comb, sel) then return true end
+    end
+  end
+  return false
+end
 local function simple(n, c)
   if c.tag and c.tag ~= n.tag then return false end
   if c.id and n.attrs.id ~= c.id then return false end
@@ -209,6 +241,7 @@ local function simple(n, c)
       local a = c.at[j]
       local v, op, w = n.attrs[a[1]], a[2], a[3]
       if v == nil then return false end
+      if a[4] then v = v:lower() end
       if op then
         if op == "=" then if v ~= w then return false end
         elseif op == "^=" then if w == "" or v:sub(1, #w) ~= w then return false end
@@ -227,6 +260,9 @@ local function simple(n, c)
         ok = false
         for q = 1, #p[2] do if match(n, p[2][q], 1) then ok = true break end end
         if k == "not" then ok = not ok end
+      elseif k == "has" then
+        ok = false
+        for q = 1, #p[2] do if has(n, p[2][q][1], p[2][q][2]) then ok = true break end end
       elseif not n.sib then ok = k == "first-child" or k == "last-child"
       elseif k == "first-child" then ok = n.idx == 1
       elseif k == "last-child" then ok = n.idx == #n.sib
@@ -317,9 +353,34 @@ function M.media(q)
   for _, p in ipairs(split(q, ",")) do if media1(p) then return true end end
   return false
 end
+local DISPLAY = words("none block inline inline-block flex inline-flex grid inline-grid table inline-table contents flow-root list-item -webkit-box")
 local function supports(q)
-  if q:find("-webkit-hyphens", 1, true) or q:find("-moz-", 1, true) or q:find("^%s*not") or q:find("-webkit-touch", 1, true) then return false end
-  return true
+  q = trim(q)
+  if q:find("^not[%s%(]") then return not supports(q:sub(4)) end
+  local parts, op, i = {}, nil, 1
+  while true do
+    local a = q:find("(", i, true)
+    if not a then break end
+    local e = closing(q, a)
+    local w = q:sub(i, a - 1):match("(%a+)%s*$")
+    if w == "or" or w == "and" then op = w end
+    parts[#parts + 1] = {w == "selector" and "selector" or "", q:sub(a + 1, e - 1)}
+    i = e + 1
+  end
+  if #parts == 0 then
+    local p, v = q:match("^([%w%-]+)%s*:%s*(.+)$")
+    if not p then return false end
+    if p:sub(1, 2) == "--" then return true end
+    if p == "display" and not DISPLAY[v] then return false end
+    return KNOWN[p] ~= nil and not v:find("-moz-", 1, true) and not v:find("%(from%s")
+  end
+  local ok = op ~= "or"
+  for _, p in ipairs(parts) do
+    local r
+    if p[1] == "selector" then r = compile(p[2]) ~= nil else r = supports(p[2]) end
+    if op == "or" then ok = ok or r else ok = ok and r end
+  end
+  return ok
 end
 
 -- ===== folhas =====
@@ -327,7 +388,7 @@ end
 function M.book(used, tick)
   return {used = used, tick = tick or function() end, layers = {}, nlayer = 0, order = 0,
     byClass = {}, byId = {}, byTag = {}, any = {}, initial = {}, noInherit = {}, count = 0, seen = 0,
-    stack = {}, on = {}, anc = {{}, {}, {}}, share = {}, inline = {}}
+    stack = {}, on = {}, anc = {{}, {}, {}}, share = {}, inline = {}, pe = {}}
 end
 local function layerId(bk, name)
   if not bk.layers[name] then bk.nlayer = bk.nlayer + 1 bk.layers[name] = bk.nlayer end
@@ -382,14 +443,21 @@ local function block(bk, s, sels, layer)
         if at == "media" then go = M.media(q)
         elseif at == "supports" then go = supports(q)
         elseif at == "layer" then go = true ly = layerId(bk, q ~= "" and q or "anon" .. bk.nlayer)
-        elseif at == "container" then go = media1((q:gsub("^[%w_%-]+%s*%(", "("):gsub("cqw", "vw")))
+        elseif at == "container" then
+          go = true
+          bk.cq = (q:gsub("^[%w_%-]+%s*%(", "("):gsub("cqw", "vw"))
         elseif at == "property" then
           local b = s:sub(p + 1, e - 1)
           local v = b:match("initial%-value%s*:%s*([^;}]*)")
           if v then bk.initial[q] = v end
           if b:find("inherits%s*:%s*false") then bk.noInherit[q] = true end
         elseif at == "scope" or at == "starting-style" then go = false end
-        if go then block(bk, s:sub(p + 1, e - 1), sels, ly) end
+        local outer = at == "container" and {bk.cq}
+        if go then
+          local cq = bk.cq
+          block(bk, s:sub(p + 1, e - 1), sels, ly)
+          if outer then bk.cq = nil else bk.cq = cq end
+        end
       else
         bk.seen = bk.seen + 1
         local keep = {}
@@ -402,16 +470,8 @@ local function block(bk, s, sels, layer)
           else keep[#keep + 1] = q end
         end
         local good = {}
-        local body, fix = s:sub(p + 1, e - 1), {}
-        local clears = body:find("clear%s*:%s*both")
-        for _, q in ipairs(keep) do
-          -- ::after so interessa como clearfix (o pai passa a conter os floats)
-          local base = clears and (q:match("^(.-[^:%s>+~]):?:after$"))
-          if base and compile(base, bk.used) then fix[#fix + 1] = base
-          elseif compile(q, bk.used) then good[#good + 1] = q end
-        end
-        if #fix > 0 then block(bk, "-ee-clearfix:1", fix, layer) end
-        if #good > 0 then block(bk, body, good, layer) end
+        for _, q in ipairs(keep) do if compile(q, bk.used) then good[#good + 1] = q end end
+        if #good > 0 then block(bk, s:sub(p + 1, e - 1), good, layer) end
       end
     end
   end
@@ -432,13 +492,17 @@ function addRules(bk, sels, decls, layer)
         if a.tag then need[#need + 1] = 3 need[#need + 1] = a.tag end
       end
     end
-    local r = {sel = sel, d = decls, l = layer, k = layer * 1e12 + sel.spec * 1e5 + bk.order, need = need}
+    local r = {sel = sel, d = decls, cq = bk.cq, l = layer, k = layer * 1e12 + sel.spec * 1e5 + bk.order, need = need}
     local c = sel[1]
-    local t
-    if c.id then t = bk.byId[c.id] or {} bk.byId[c.id] = t
-    elseif c.cls then t = bk.byClass[c.cls[1]] or {} bk.byClass[c.cls[1]] = t
-    elseif c.tag then t = bk.byTag[c.tag] or {} bk.byTag[c.tag] = t
-    else t = bk.any end
+    local to, t = bk, nil
+    if sel.pseudo then
+      to = bk.pe[sel.pseudo] or {byClass = {}, byId = {}, byTag = {}, any = {}}
+      bk.pe[sel.pseudo] = to
+    end
+    if c.id then t = to.byId[c.id] or {} to.byId[c.id] = t
+    elseif c.cls then t = to.byClass[c.cls[1]] or {} to.byClass[c.cls[1]] = t
+    elseif c.tag then t = to.byTag[c.tag] or {} to.byTag[c.tag] = t
+    else t = to.any end
     t[#t + 1] = r
   end
 end
@@ -533,9 +597,34 @@ local EXP = {
   ["place-items"] = function(d, v) two(d, v, "align-items", "justify-items") end,
   ["place-content"] = function(d, v) two(d, v, "align-content", "justify-content") end,
   ["place-self"] = function(d, v) two(d, v, "align-self", "justify-self") end,
-  ["grid-column"] = function(d, v) local a, b = v:match("^(.-)%s*/%s*(.+)$") d["grid-column-start"], d["grid-column-end"] = a or v, b or "auto" end,
-  ["grid-row"] = function(d, v) local a, b = v:match("^(.-)%s*/%s*(.+)$") d["grid-row-start"], d["grid-row-end"] = a or v, b or "auto" end,
-  ["grid-template"] = function(d, v) d["grid-template-columns"] = v:match("/%s*(.+)$") end,
+  ["grid-column"] = function(d, v) local a, b = v:match("^(.-)%s*/%s*(.+)$") d["grid-column-start"], d["grid-column-end"] = a or v, b or not v:find("^[%-%d]") and not v:find("^span") and v or "auto" end,
+  ["grid-row"] = function(d, v) local a, b = v:match("^(.-)%s*/%s*(.+)$") d["grid-row-start"], d["grid-row-end"] = a or v, b or not v:find("^[%-%d]") and not v:find("^span") and v or "auto" end,
+  ["grid-template"] = function(d, v)
+    local rows, cols = v:match("^(.-)%s*/%s*([^\"']+)$")
+    if not rows then rows = v end
+    if rows:find("[\"']") then
+      local areas, sizes = {}, {}
+      for q, rest in rows:gmatch("[\"']([^\"']*)[\"']([^\"']*)") do
+        areas[#areas + 1] = '"' .. q .. '"'
+        rest = trim((rest:gsub("%[[^%]]*%]", "")))
+        sizes[#sizes + 1] = rest ~= "" and rest or "auto"
+      end
+      d["grid-template-areas"], rows = table.concat(areas, " "), table.concat(sizes, " ")
+    end
+    d["grid-template-rows"], d["grid-template-columns"] = rows, cols
+  end,
+  ["grid-area"] = function(d, v)
+    local t = split(v, "/")
+    for k = 1, #t do t[k] = trim(t[k]) end
+    local name = t[1] and not t[1]:find("^[%-%d]") and t[1] ~= "auto" and t[1]
+    d["grid-row-start"], d["grid-column-start"] = t[1], t[2] or name or "auto"
+    d["grid-row-end"], d["grid-column-end"] = t[3] or name or "auto", t[4] or t[2] or name or "auto"
+  end,
+  columns = function(d, v)
+    for _, t in ipairs(split(v, " ")) do
+      if t:find("^%d+$") then d["column-count"] = t elseif t ~= "auto" then d["column-width"] = t end
+    end
+  end,
   ["list-style"] = function(d, v) for _, t in ipairs(split(v, " ")) do if t ~= "inside" and t ~= "outside" then d["list-style-type"] = t end end end,
   overflow = function(d, v) two(d, v, "overflow-x", "overflow-y") end,
   font = function(d, v) for _, t in ipairs(split(v, " ")) do local s = t:match("^([%d%.]+[%a%%]+)") if s then d["font-size"] = s break end end end,
@@ -581,9 +670,32 @@ local function inlineDecls(bk, text)
   bk.inline[text] = ds
   return ds
 end
+-- largura do container: a declarada no ancestral mais proximo; sem ela, a da janela
+local function contains(n, q)
+  local w, p = V.vw, n.parent
+  while p do
+    if p.box then
+      local x = V.len(p.box.width or p.box["max-width"] or "", p.box.fs)
+      if type(x) == "number" then w = x end
+      break
+    end
+    p = p.parent
+  end
+  local vw = V.vw
+  V.vw = w
+  local ok = media1(q)
+  V.vw = vw
+  return ok
+end
+
 -- devolve d (propriedades finais em texto) e vars; elementos com as mesmas regras e o mesmo
 -- pai recebem as MESMAS tabelas (ninguem as altera depois)
-function M.compute(bk, n, pd, pvars)
+function M.compute(bk, n, pd, pvars, pseudo)
+  local book = bk
+  if pseudo then
+    book = bk.pe[pseudo]
+    if not book then return nil end
+  end
   sync(bk, n.parent)
   local anc = bk.anc
   local found, nf = {}, 0
@@ -597,7 +709,7 @@ function M.compute(bk, n, pd, pvars)
           if not c or c == 0 then ok = false break end
         end
       end
-      if ok and match(n, r.sel, 1) then
+      if ok and match(n, r.sel, 1) and (not r.cq or contains(n, r.cq)) then
         local i = nf
         while i > 0 and found[i].k > r.k do found[i + 1] = found[i] i = i - 1 end
         found[i + 1] = r
@@ -605,10 +717,16 @@ function M.compute(bk, n, pd, pvars)
       end
     end end
   end
-  look(bk.any)
-  look(bk.byTag[n.tag])
-  if n.cls then for c in pairs(n.cls) do look(bk.byClass[c]) end end
-  if n.attrs.id then look(bk.byId[n.attrs.id]) end
+  look(book.any)
+  look(book.byTag[n.tag])
+  if n.cls then for c in pairs(n.cls) do look(book.byClass[c]) end end
+  if n.attrs.id then look(book.byId[n.attrs.id]) end
+  if pseudo then
+    -- sem "content" nao ha caixa
+    local any = false
+    for j = 1, nf do for _, d in ipairs(found[j].d) do if d[1] == "content" then any = true end end end
+    if not any then return nil end
+  end
   local node = bk.share[pd]
   if not node then node = {} bk.share[pd] = node end
   for j = 1, nf do
@@ -617,13 +735,24 @@ function M.compute(bk, n, pd, pvars)
     if not x then x = {} node[r] = x end
     node = x
   end
-  local style = n.attrs.style
+  local style = not pseudo and n.attrs.style
   if style then
     local x = node[style]
     if not x then x = {} node[style] = x end
     node = x
   end
-  if node.d then return node.d, node.vars end
+  -- atributo antigo align="center": vale se o CSS nao disser outra coisa
+  local al = not pseudo and n.attrs.align
+  if al and n.tag ~= "img" and n.tag ~= "table" then
+    al = al:lower()
+    local x = node[al]
+    if not x then x = {} node[al] = x end
+    node = x
+  else al = nil end
+  if node.d then
+    if not pseudo and (node.d["container-type"] or node.d.container) then n.box = node.d end
+    return node.d, node.vars
+  end
   if style then found[nf + 1] = {d = inlineDecls(bk, style), l = 95} end
   local vars, own, imps = pvars, false, nil
   local function setVar(d)
@@ -683,6 +812,7 @@ function M.compute(bk, n, pd, pvars)
     for _, q in ipairs(found[j].d) do if not q[3] and not q[4] then put(q) end end
   end
   if imps then for _, q in ipairs(imps) do if not q.d[4] then put(q.d) end end end
+  if al and not d["text-align"] then d["text-align"] = al == "center" and "-webkit-center" or al end
   for _, p in ipairs(INHERIT) do if d[p] == nil then d[p] = pd[p] end end
   if d.color == "currentcolor" or d.color == "currentColor" then d.color = pd.color end
   if d.color and not V.color(d.color) then d.color = pd.color end
@@ -696,6 +826,7 @@ function M.compute(bk, n, pd, pvars)
   end
   d.fs = r
   node.d, node.vars = d, vars
+  if not pseudo and (d["container-type"] or d.container) then n.box = d end
   return d, vars
 end
 return M

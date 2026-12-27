@@ -46,6 +46,12 @@ local function attributes(s, ent)
     if t[name] == nil and name:sub(1, 2) ~= "on" and name ~= "srcset" then
       t[name] = v:find("&", 1, true) and ent(v) or v
     end
+    -- do srcset so a primeira opcao: a lista inteira pesa muito na memoria
+    if name == "srcset" then
+      v = v:match("^[%s,]*(%S+)")
+      v = v and v:gsub(",$", "")
+      if v then t.srcset = v:find("&", 1, true) and ent(v) or v end
+    end
     i = b + 1
   end
   return t
