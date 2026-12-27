@@ -407,6 +407,60 @@ function M.paint(root, cols, T0, T1, getimg)
       bg[y][x], bits[y][x], bc[y][x], corner[y][x] = d[3], d[5], d[4], d[4]
     end
   end
+  -- small boxes drawn by points (a disc, the bars of a menu button) take an odd number of points
+  -- around the point of their centre, so that shapes with the same centre stay concentric
+  local function odd(px, unit) return 2 * floor(px / unit / 2) + 1 end
+  local function disc(x, y, w, h, col, clip, op)
+    local dw, dh = CW / 2, CH / 3
+    local nx, ny = odd(w, dw), odd(h, dh)
+    local cx, cy = floor((x + w / 2) / dw), floor((y + h / 2) / dh)
+    for r = floor((cy - (ny - 1) / 2) / 3) + 1, floor((cy + (ny - 1) / 2) / 3) + 1 do
+      for p = floor((cx - (nx - 1) / 2) / 2) + 1, floor((cx + (nx - 1) / 2) / 2) + 1 do
+        local set = {}
+        for i = 0, 5 do
+          local ex, ey = ((p - 1) * 2 + i % 2 - cx) / nx, ((r - 1) * 3 + floor(i / 2) - cy) / ny
+          if ex * ex + ey * ey <= 0.25 then set[#set + 1] = 2 ^ i end
+        end
+        if #set == 6 then fill(p - 1, r - 1, p, r, clip, (flat(col, op)))
+        elseif #set > 0 and r >= T0 and r <= T1 and p >= 1 and p <= cols then
+          local b = bg[r][p]
+          if ch[r][p] == " " and not sub[r][p] then sub[r][p] = {b, b, b, b, b, b} end
+          edge(p, r, set, col, clip, op)
+        end
+      end
+    end
+  end
+  local function isBar(f)
+    local s = f.b.s
+    return s.bg and not s.hid and f.h * Z <= 3 and f.w * Z >= 6 and f.w * Z <= 32 and #f.kids == 0 and #f.runs == 0
+  end
+  -- equal bars one above the other get the same whole number of points between them, centred as a group:
+  -- dy = from the top of the bar to where it is drawn
+  local function stack(f)
+    local list, dh = {}, CH / 3
+    for _, k in ipairs(f.kids) do if isBar(k.f) then list[#list + 1] = k end end
+    table.sort(list, function(a, b) if a.x ~= b.x then return a.x < b.x end return a.y < b.y end)
+    local i = 1
+    while i <= #list do
+      local a, j = list[i], i
+      while list[j + 1] and list[j + 1].x == a.x and list[j + 1].f.w == a.f.w do j = j + 1 end
+      local n, z = j - i, list[j]
+      local pitch = n > 0 and max(2, rnd((z.y - a.y) / n / dh)) * dh or 0
+      local top = (a.y + z.y + z.f.h) / 2 - n * pitch / 2
+      for q = i, j do list[q].f.dy = top + (q - i) * pitch - list[q].y end
+      i = j + 1
+    end
+  end
+  local function bar(f, x, y, col, clip, op)
+    local dw, n = CW / 2, odd(f.w, CW / 2)
+    local c0, r = floor((x + f.w / 2) / dw) - (n - 1) / 2, floor((y + (f.dy or f.h / 2)) / (CH / 3))
+    for c = c0, c0 + n - 1 do edge(floor(c / 2) + 1, floor(r / 3) + 1, {2 ^ (c % 2 + r % 3 * 2)}, col, clip, op) end
+  end
+  local function textless(f)
+    if #f.runs > 0 then return false end
+    for _, k in ipairs(f.kids) do if not textless(k.f) then return false end end
+    return true
+  end
   -- small box with text in the middle (button, badge, field): the text does not leave the line (its neighbours are on it); the background fits around it
   local function centre(f, y, y1, y2)
     local first, last, top, bot, seen = nil, nil, 1e9, -1e9, 0
@@ -469,7 +523,10 @@ function M.paint(root, cols, T0, T1, getimg)
         if s.grad then fill(x1, y1, x2, y2, clip, gradient(s.grad, x1, y1, x2 - x1, y2 - y1, op), s.grad.stops[1][1][4] > 0.5) end
       end
       local rad = s.radius and (type(s.radius) == "function" and s.radius(min(f.w, f.h)) or s.radius) or 0
-      if rad * Z >= 6 and (s.bg or s.grad) and x2 - x1 >= 2 and y2 - y1 >= 2 then
+      if isBar(f) then bar(f, x, y, s.bg, clip, op)
+      elseif s.bg and rad >= min(f.w, f.h) * 0.45 and math.abs(f.w - f.h) <= 2 and f.h * Z >= 20 and f.w * Z <= 48 and textless(f) then
+        disc(x, y, f.w, f.h, s.bg, clip, op)
+      elseif rad * Z >= 6 and (s.bg or s.grad) and x2 - x1 >= 2 and y2 - y1 >= 2 then
         roundBox(x1, y1, x2, y2, clip, rad * Z >= 14 and y2 - y1 >= 2 and 2 or 1, back)
       else back() end
       local bi = s.bgimg
@@ -572,6 +629,7 @@ function M.paint(root, cols, T0, T1, getimg)
     end
     if s.clip then clip = {max(clip[1], x1), max(clip[2], y1), min(clip[3], x2), min(clip[4], y2)} end
     if clip[1] >= clip[3] or clip[2] >= clip[4] then return end
+    stack(f)
     for _, k in ipairs(f.kids) do
       if k.f.b.s.z and k.f.b.s.z < 0 then context(k.f, x + k.x, y + k.y, clip, op) end
     end
