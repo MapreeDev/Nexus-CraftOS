@@ -1,0 +1,3 @@
+hi static dep a/b .txt 12 42
+function 1 dep
+await no topo

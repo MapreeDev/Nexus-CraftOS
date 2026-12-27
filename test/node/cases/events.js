@@ -1,0 +1,28 @@
+const EventEmitter = require('events')
+const util = require('util')
+const e = new EventEmitter()
+e.on('x', function (a) { console.log('on', a, this === e) })
+e.once('x', a => console.log('once', a))
+e.prependListener('x', () => console.log('primeiro'))
+console.log(e.emit('x', 1), e.emit('x', 2), e.emit('y'))
+console.log(e.listenerCount('x'), e.eventNames())
+e.removeAllListeners('x')
+console.log(e.listenerCount('x'))
+try { e.emit('error', new Error('sem ouvinte')) } catch (err) { console.log(err.message) }
+class S extends EventEmitter { go() { this.emit('go', 'classe') } }
+const s = new S()
+s.on('go', v => console.log(v))
+s.go()
+function Old() { EventEmitter.call(this) }
+util.inherits(Old, EventEmitter)
+const o = new Old()
+o.on('z', () => console.log('z de Old', Old.super_ === EventEmitter))
+o.emit('z')
+const app = function () {}
+Object.assign(app, EventEmitter.prototype)
+app.on('m', () => console.log('mixin'))
+app.emit('m')
+EventEmitter.once(e, 'ready').then(([v]) => console.log('ready', v))
+e.emit('ready', 9)
+const f = () => console.log('nunca')
+e.on('q', f); e.off('q', f); e.emit('q')

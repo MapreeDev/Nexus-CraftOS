@@ -1,0 +1,17 @@
+const util = require('util')
+console.log(util.format('%s %d %i %j %% %s', 'a', '3.5', '3.5', { b: 1 }, null), 'resto', 2)
+console.log(util.format('%s', { a: { b: {} } }), util.format('%s', [1, [2]]))
+console.log({ a: 1, b: 'x', 'c d': [1, 2], e: null, f: undefined, g: true })
+console.log([], {}, [undefined, -0], 'solto', 1.5)
+console.log({ n: { m: { l: { k: 1 } } }, fn() {}, arrow: () => 1, s: Symbol('s') })
+console.log(new Map([[1, 'um'], ['dois', { x: 2 }]]), new Set([1, 2]), /ab+c/g, new Date(0))
+class P { constructor() { this.x = 1 } }
+console.log(new P(), [new P()], P, Object.create(null))
+const cyc = { name: 'c' }; cyc.self = cyc
+console.log(util.inspect(cyc).includes('[Circular *1]'))
+console.log({ palavra: 'uma frase bem comprida para passar da largura da linha', outra: 'mais uma frase comprida aqui' })
+const later = (x, cb) => x ? cb(null, x * 2) : cb(new Error('zero'))
+const p = util.promisify(later)
+p(21).then(v => console.log('promisify', v))
+p(0).catch(e => console.log('promisify', e.message))
+console.log(util.isDeepStrictEqual({ a: [1] }, { a: [1] }), util.isDeepStrictEqual([1], ['1']))

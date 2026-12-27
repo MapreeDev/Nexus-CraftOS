@@ -1,0 +1,15 @@
+sync
+tick 1 arg
+promise 1
+microtask
+promise 2
+tick em promise
+timeout 0 x y
+tick em timer
+promise em timer
+immediate
+tick em immediate
+immediate 2
+timeout 10
+intervalo 3
+exit 0

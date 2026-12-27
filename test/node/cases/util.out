@@ -1,0 +1,20 @@
+a 3.5 3 {"b":1} % null resto 2
+{ a: [Object] } [ 1, [Array] ]
+{ a: 1, b: 'x', 'c d': [ 1, 2 ], e: null, f: undefined, g: true }
+[] {} [ undefined, -0 ] solto 1.5
+{
+  n: { m: { l: [Object] } },
+  fn: [Function: fn],
+  arrow: [Function: arrow],
+  s: Symbol(s)
+}
+Map(2) { 1 => 'um', 'dois' => { x: 2 } } Set(2) { 1, 2 } /ab+c/g 1970-01-01T00:00:00.000Z
+P { x: 1 } [ P { x: 1 } ] [class P] [Object: null prototype] {}
+true
+{
+  palavra: 'uma frase bem comprida para passar da largura da linha',
+  outra: 'mais uma frase comprida aqui'
+}
+true false
+promisify 42
+promisify zero

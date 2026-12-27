@@ -1,0 +1,10 @@
+/a/c/d . /a/c a/b
+/a/b c.js c .gz 
+../../d false / { root: '/', dir: '/h/u', base: 'f.txt', ext: '.txt', name: 'f' } /x/y.z
+[Object: null prototype] { a: '1', b: [ '2', '3' ], c: 'á x', d: '' } a=1&b=2&b=3&c=x%20y%26
+http: pc3:8080 pc3 8080 /p/a ?x=1&x=2&y=a+b #h http://pc3:8080
+1 [ '1', '2' ] a b null true
+http://pc3:8080/q?k=v http://other/z https://e.com/ http://pc3:8080/r
+q=c%26d&n=1&n=2 [ [ 'q', 'c&d' ], [ 'n', '1' ], [ 'n', '2' ] ] { a: '1', b: '2' }
+/s 1 2 ?a=1&b=2 1
+TypeError ERR_INVALID_URL
