@@ -23,14 +23,18 @@ http.get = function(o)
   local i, s = o.url:match("^https://r%.test/(%d+)/(.*)")
   if i then got[tonumber(i)] = s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end) end
   local h, head, b = low(o.headers), {["Content-Type"] = "text/plain"}, ""
+  -- o aviso do resultado vai para outra origem: sem CORS a promessa dele falharia
+  if i then head["Access-Control-Allow-Origin"] = "https://exemplo.test" end
   if o.url == "https://exemplo.test/" then head["Content-Type"], b = "text/html", table.concat(html)
   elseif o.url:find("/rel$") then b = o.url:match("test(/.*)")
   elseif o.url:find("/eco$") then
-    assert(not (h.cookie or h.host or h.origin or h["sec-fetch-mode"]), "cabecalho proibido")
+    -- o Origin e do navegador, nunca o que o script tentou mandar
+    assert(not (h.cookie == "x=1" or h.host or h.origin ~= (o.method ~= "GET" and "https://exemplo.test" or nil) or h["sec-fetch-mode"]), "cabecalho proibido")
     b = table.concat({o.method or "GET", h["x-token"] or "", h["content-type"] or "", "", o.body or ""}, "|")
   elseif o.url:find("/h$") then head["X-Total"], head["Set-Cookie"] = "7", "a=b"
   elseif o.url:find("/login$") then head["Set-Cookie"] = "vis=1; Path=/; Expires=Wed, 21 Oct 2099 07:28:00 GMT,seg=2; HttpOnly,fora=3; Max-Age=0"
   elseif o.url:find("/quem$") then b = h.cookie or "-"
+    if o.url:find("outro") then head["Access-Control-Allow-Origin"], head["Access-Control-Allow-Credentials"] = "https://exemplo.test", "true" end
   end
   return {getResponseHeaders = function() return head end, readAll = function() return b end,
     getResponseCode = function() return 200 end, close = function() end}
