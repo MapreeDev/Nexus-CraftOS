@@ -1,8 +1,9 @@
--- document.write de um script da pagina: entra logo depois dele, sem erro (o duckduckgo usa)
+-- o que o duckduckgo pede na carga: document.write (entra logo depois do script) e link.relList.supports
 _ENV = _ENV or _G
 if jit then jit.off() end
 dofile("test/sim.lua")
 local page = [[<title>W</title><body><p>antes</p><script>document.write('<p>escrito <b>um</b></p>'); document.writeln('<p>dois</p>')</script><p>depois</p>
+<script>var l = document.createElement('link'); if (!l.relList.supports('prefetch') || l.relList.supports('preload')) document.write('<p>relList errado</p>')</script>
 <script>setTimeout(function(){ document.write('<p>tarde</p>') }, 10)</script>]]
 http.get = function() return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end, readAll = function() return page end,
   getResponseCode = function() return 200 end, close = function() end} end
@@ -18,5 +19,6 @@ t = table.concat(t, "\n")
 assert(t:find("antes.-escrito um.-dois.-depois"), "falhou: fora de ordem\n" .. t .. log)
 -- depois da carga nao ha onde escrever: a pagina fica
 assert(not t:find("tarde"), "falhou: escreveu depois da carga\n" .. t)
+assert(not t:find("relList errado"), "falhou: relList\n" .. t)
 assert(not log:find("error"), "falhou: " .. log)
 print("WRITE OK")

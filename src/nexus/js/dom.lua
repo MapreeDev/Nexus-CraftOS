@@ -612,6 +612,8 @@ local EL_GET = {
   innerText = text, innerHTML = inner,
   outerHTML = function(n) local out = {} html(n, out) return table.concat(out) end,
   style = styleObj, classList = classList, dataset = dataset,
+  -- so "prefetch": quem espera o onload de um preload ficaria parado
+  relList = function() return obj{supports = fn("supports", 1, function(_, rel) return str(rel) == "prefetch" end)} end,
   value = value,
   checked = function(n) if n.on == nil then return n.attrs.checked ~= nil end return n.on end,
   selectedIndex = function(n) return (selected(n)) - 1 end,
