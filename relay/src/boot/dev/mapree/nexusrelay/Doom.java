@@ -157,7 +157,7 @@ public final class Doom implements AutoCloseable {
     }
 
     /** o lado do computador por HTTP, na porta do relay (sem o mod); o id e o que ele declara */
-    void control(HttpExchange x) throws IOException {
+    public void control(HttpExchange x) throws IOException {
         var u = x.getRequestURI();
         var query = String.valueOf(u.getRawQuery());
         var id = Pattern.compile("(?:^|&)id=(\\d{1,9})(?:&|$)").matcher(query);

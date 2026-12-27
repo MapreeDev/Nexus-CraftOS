@@ -20,6 +20,7 @@ final class DoomTest {
         refusals();
         pipe();
         sessions(Path.of(args[0]));
+        lua(Path.of(args[0]));
         System.out.println("doom OK");
         System.exit(0);
     }
@@ -226,6 +227,33 @@ final class DoomTest {
         w.close();
         t.join(2000);
         check(!t.isAlive() && out.toString().equals("7 200 2\nok"), "cano: " + out);
+    }
+
+    /** src/nexus/doom.lua de verdade contra o relay por HTTP, com o Doom falso */
+    static void lua(Path jar) throws Exception {
+        if (!new java.io.File("/usr/bin/luajit").canExecute()) {
+            System.out.println("ponta a ponta do Doom: sem luajit, pulado");
+            return;
+        }
+        var wad = Files.writeString(Files.createTempFile("jogo", ".wad"), "bom");
+        try (var doom = new Doom(new DoomConfig(true, jar.toString(), wad.toString(), 2, 96), l -> {
+        })) {
+            var server = new Relay(WebTest.net()).serve(new java.net.InetSocketAddress("127.0.0.1", 0));
+            server.createContext("/doom/", doom::control);
+            try {
+                var p = new ProcessBuilder("/usr/bin/luajit", "test/doom_e2e.lua", "http://127.0.0.1:" + server.getAddress().getPort())
+                        .directory(Path.of("..").toFile()).inheritIO().start();
+                boolean done = p.waitFor(40, TimeUnit.SECONDS);
+                if (!done) p.destroyForcibly();
+                check(done && p.exitValue() == 0, "ponta a ponta do Doom");
+                for (int i = 0; i < 100 && !doom.processes().isEmpty(); i++) Thread.sleep(20);
+                check(doom.processes().isEmpty(), "a partida ficou aberta depois de sair");
+            } finally {
+                server.stop(0);
+                ((java.util.concurrent.ExecutorService) server.getExecutor()).shutdown();
+                Files.delete(wad);
+            }
+        }
     }
 
     static Reply ask(Doom doom, long computer, String target) throws Exception {

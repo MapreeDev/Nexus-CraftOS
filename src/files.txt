@@ -1,4 +1,6 @@
+doom.lua
 nexus.lua
+nexus/doom.lua
 nexus/engine/css.lua
 nexus/engine/dom.lua
 nexus/engine/forms.lua
