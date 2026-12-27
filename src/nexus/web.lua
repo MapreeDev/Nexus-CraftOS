@@ -720,10 +720,11 @@ local function nodeAt(pg, px, py)
   local X, Y, hit = (px - 0.5) * cw, (py - 0.5) * ch, nil
   local function inside(x, y, w, h) return X >= x and X < x + w and Y >= y and Y < y + h end
   -- a modal's fixed box over the point hides what is under it
-  local modal
+  local modal, z = nil, nil
   if (js or parsed) and locked((js and js.p or parsed).root) then
     for _, k in ipairs(pg.fr.kids) do
-      if k.f.b.s.pos == "fixed" and inside(k.x, k.y, k.f.w or 0, k.f.h or 0) then modal = k end
+      local kz = k.z or k.f.b.s.z or 0
+      if k.f.b.s.pos == "fixed" and (not z or kz >= z) and inside(k.x, k.y, k.f.w or 0, k.f.h or 0) then modal, z = k, kz end
     end
   end
   local function reachable(n)

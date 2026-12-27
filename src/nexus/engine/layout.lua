@@ -1650,15 +1650,19 @@ end
 -- ===== positioned =====
 local function resolveAbs(fr, root)
   local list = {}
-  local function walk(f, x, y, inside)
+  -- layer: z of the outermost stacking context around a fixed box, which it cannot leave
+  local function walk(f, x, y, inside, layer)
     for _, a in ipairs(f.abs) do
       local fixed = a.b.s.pos == "fixed"
       if fixed == (root and fixed or false) and (fixed or not inside) then
-        list[#list + 1] = {b = a.b, x = x + a.x, y = y + a.y}
+        list[#list + 1] = {b = a.b, x = x + a.x, y = y + a.y, z = fixed and layer or nil}
       end
     end
     for _, k in ipairs(f.kids) do
-      if k.f.hasAbs and (root or k.f.b.s.pos == "static") then walk(k.f, x + k.x, y + k.y, inside or k.f.b.s.pos ~= "static") end
+      local s = k.f.b.s
+      if k.f.hasAbs and (root or s.pos == "static") then
+        walk(k.f, x + k.x, y + k.y, inside or s.pos ~= "static", layer or k.z or (s.pos ~= "static" and s.z) or (s.op < 1 and 0) or nil)
+      end
     end
   end
   walk(fr, 0, 0, false)
@@ -1689,6 +1693,7 @@ local function resolveAbs(fr, root)
     elseif T then y = T + mt elseif B then y = ch - B - f.h - mb else y = a.y - s.b1 + mt end
     if ks.pos == "fixed" and (T or B) then y = y + V.top end
     put(fr, f, x + s.b4, y + s.b1)
+    fr.kids[#fr.kids].z = a.z
     -- labels stuck to the left and right on the same line: the fixed letter is wider than the site's,
     -- so the left one backs off instead of disappearing under it
     if f.h <= 2 * CH and f.w < fr.w / 2 then

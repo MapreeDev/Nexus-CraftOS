@@ -634,13 +634,13 @@ function M.paint(root, cols, T0, T1, getimg)
     if clip[1] >= clip[3] or clip[2] >= clip[4] then return end
     stack(f)
     for _, k in ipairs(f.kids) do
-      if k.f.b.s.z and k.f.b.s.z < 0 then context(k.f, x + k.x, y + k.y, clip, op) end
+      if k.f.b.s.z and k.f.b.s.z < 0 then context(k.f, x + k.x, y + k.y, clip, op, list) end
     end
     for i, k in ipairs(f.kids) do
       local ks = k.f.b.s
       if ks.z and ks.z < 0 then
       elseif ks.pos ~= "static" or ks.tx or ks.op < 1 or (ks.z and (s.inner == "flex" or s.inner == "grid")) then
-        list[#list + 1] = {f = k.f, x = x + k.x, y = y + k.y, clip = clip, op = op, z = ks.z or 0, o = k.f.b.ord * 1000 + #list % 1000}
+        list[#list + 1] = {f = k.f, x = x + k.x, y = y + k.y, clip = clip, op = op, z = k.z or ks.z or 0, o = k.f.b.ord * 1000 + #list % 1000}
       else one(k.f, x + k.x, y + k.y, clip, op, list) end
       -- grid with 1 to 3 px gaps over the parent's background: the gap disappears in rounding and becomes a stroke
       if s.bg and s.inner == "grid" and not s.hid and ks.pos == "static" and ks.bg then
@@ -666,14 +666,28 @@ function M.paint(root, cols, T0, T1, getimg)
       if not r.b.s.hid then (r.big and bigText or text)(x + r.x, y + r.y, r.t, r.b.s, r.b.link, clip, op * (r.b.s.out == "inline" and r.b.s.op or 1), r.big) end
     end
   end
-  function context(f, x, y, clip, op)
+  local function above(a, b) if a.z ~= b.z then return a.z > b.z end return a.o > b.o end
+  -- outer: the list of the stacking context around f
+  function context(f, x, y, clip, op, outer)
     if y + f.e1 < (T0 - 1) * CH or y + f.e0 > T1 * CH then return end
     local list = {}
     local s = f.b.s
     local dx, dy = shift(s, f)
     one(f, x + dx, y + dy, clip, op * s.op, list)
-    table.sort(list, function(a, b) if a.z ~= b.z then return a.z < b.z end return a.o < b.o end)
-    for _, k in ipairs(list) do context(k.f, k.x, k.y, k.clip, k.op) end
+    table.sort(list, function(a, b) return above(b, a) end)
+    -- z-index auto makes no stacking context: what it raises is ordered among the outer ones
+    local own = not outer or s.z or s.pos == "fixed" or s.op < 1 or s.tx or s.ty
+    while not own and list[1] and list[#list].z > 0 do
+      local k, i = table.remove(list), #outer + 1
+      while i > 1 and above(outer[i - 1], k) do i = i - 1 end
+      table.insert(outer, i, k)
+    end
+    local i = 1
+    while list[i] do -- it grows while being drawn
+      local k = list[i]
+      context(k.f, k.x, k.y, k.clip, k.op, own and list or outer)
+      i = i + 1
+    end
   end
   -- body/html background covers the whole screen
   local function canvasBg(f)
