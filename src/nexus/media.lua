@@ -1,0 +1,218 @@
+-- media: acha o video de uma pagina (e de players em iframe) e poe o botao de tocar no lugar
+local W = ...
+local floor, max, min = math.floor, math.max, math.min
+local M = {}
+
+local function attrs(s)
+  local out = {}
+  s = s:gsub("([%w%-:_]+)%s*=%s*([\"'])(.-)%2", function(k, _, v) out[k:lower()] = v return " " end)
+  for k, v in s:gmatch("([%w%-:_]+)%s*=%s*([^%s\"'>]+)") do out[k:lower()] = v end
+  for k in s:gsub("=%s*[^%s>]+", ""):gmatch("[%w%-]+") do out[k:lower()] = out[k:lower()] or "" end
+  return out
+end
+-- blob: e data: nao sao enderecos que o relay possa baixar
+local function link(base, href)
+  if not href or href == "" or href:find("^%s*blob:") or href:find("^%s*data:") then return end
+  return W.resolve(base, href)
+end
+-- cada <nome ...>: atributos e, se pedido, o miolo ate o fechamento
+local function tags(html, low, name, inner, fn)
+  local i = 1
+  while true do
+    local a, b = low:find("<" .. name .. "[%s/>]", i)
+    if not a then return end
+    local e = low:find(">", b, true)
+    if not e then return end
+    local z = inner and low:find("</" .. name, e, true)
+    fn(attrs(html:sub(b, e - 1)), z and html:sub(e + 1, z - 1))
+    i = e + 1
+  end
+end
+-- o melhor entre os <source>: mp4 e HLS antes do resto
+local function source(base, list)
+  local best, score
+  for _, a in ipairs(list) do
+    local u = link(base, a.src)
+    local t = (a.type or ""):lower()
+    if u and not t:find("^audio/") and not t:find("dash") then
+      local s = (t:find("mp4") or t:find("mpegurl") or u:find("%.mp4") or u:find("%.m3u8")) and 2 or 1
+      if not score or s > score then best, score = u, s end
+    end
+  end
+  return best
+end
+-- iframe com cara de player: os de anuncio e de mapa ficam de fora
+local function player(a, u)
+  if (tonumber(a.width) or 100) < 60 or (tonumber(a.height) or 100) < 60 or u:find("maps") then return false end
+  local allow = a.allow or ""
+  local low = u:lower()
+  return a.allowfullscreen ~= nil or allow:find("autoplay") ~= nil or allow:find("fullscreen") ~= nil or allow:find("encrypted") ~= nil
+    or low:find("player") ~= nil or low:find("embed") ~= nil or low:find("video") ~= nil
+end
+
+-- o que o HTML declara: {media = {{url=, poster=}}, frames = {url}, poster=}
+function M.scan(html, base)
+  local found = {media = {}, frames = {}}
+  local seen = {}
+  local function add(u, poster) if u and not seen[u] then seen[u] = true found.media[#found.media + 1] = {url = u, poster = poster} end end
+  local function frame(u) if u and not seen[u] then seen[u] = true found.frames[#found.frames + 1] = u end end
+  html = html:gsub("<!%-%-.-%-%->", "")
+  local ld = {}
+  html = html:gsub("<([sS][cCtT][rRyY][iIlL][pPeE][tT]?)([^>]*)>(.-)</%1%s*>", function(_, a, body)
+    if a:find("ld+json", 1, true) then ld[#ld + 1] = body:gsub("\\/", "/"):gsub("\\u0026", "&") end
+    return " "
+  end)
+  local low = html:lower()
+  local og, image = {}, nil
+  tags(html, low, "meta", false, function(a)
+    local k = (a.property or a.name or ""):lower()
+    if k == "og:video" or k == "og:video:url" or k == "og:video:secure_url" then og[#og + 1] = link(base, a.content)
+    elseif k == "og:video:type" then og.type = a.content
+    elseif k == "og:image" then image = link(base, a.content) end
+  end)
+  local thumb, content, embed
+  for _, body in ipairs(ld) do
+    if body:find("VideoObject", 1, true) then
+      content = content or link(base, body:match('"contentUrl"%s*:%s*"([^"]+)"'))
+      embed = embed or link(base, body:match('"embedUrl"%s*:%s*"([^"]+)"'))
+      thumb = thumb or link(base, body:match('"thumbnailUrl"%s*:%s*%[?%s*"([^"]+)"'))
+    end
+  end
+  found.poster = image or thumb
+  tags(html, low, "video", true, function(a, body)
+    local sources = {a}
+    if body and not link(base, a.src) then
+      sources = {}
+      tags(body, body:lower(), "source", false, function(s) sources[#sources + 1] = s end)
+    end
+    add(source(base, sources), link(base, a.poster) or found.poster)
+  end)
+  for _, u in ipairs(og) do if W.isMedia(u) or (og.type or ""):find("^video/") then add(u, found.poster) end end
+  add(content, thumb or image)
+  tags(html, low, "iframe", false, function(a)
+    local u = link(base, a.src or a["data-src"])
+    if u and player(a, u) then frame(u) end
+  end)
+  frame(embed)
+  for _, u in ipairs(og) do frame(u) end
+  return found
+end
+
+-- alvo {url=} ou {frame=} -> {url=, ref=} ou {id=} (YouTube), ou nil e o motivo em uma linha
+function M.resolve(target, page, youtube)
+  local first = target.url or target.frame
+  local id = youtube(first)
+  if id then return {id = id} end
+  if target.url then return {url = target.url, ref = target.ref or page} end
+  local queue, asked, why = {{target.frame, page, 1}}, 0, nil
+  while queue[1] and asked < 5 do
+    local u, ref, depth = unpack(table.remove(queue, 1))
+    id = youtube(u)
+    if id then return {id = id} end
+    if W.isMedia(u) then return {url = u, ref = ref} end
+    asked = asked + 1
+    local html, kind, code, final = W.get(u, nil, ref)
+    if not html then why = "N\227o abri o player: " .. tostring(kind)
+    elseif code >= 400 then why = "O player recusou o acesso (HTTP " .. code .. ")"
+    else
+      local found = M.scan(html, final)
+      if found.media[1] then return {url = found.media[1].url, ref = final} end
+      if depth < 2 then for _, f in ipairs(found.frames) do queue[#queue + 1] = {f, final, depth + 1} end end
+    end
+  end
+  return nil, why or "N\227o achei o v\237deo: o player s\243 monta por script"
+end
+
+local Page = {}
+Page.__index = Page
+function M.page(html, url)
+  return setmetatable({static = M.scan(html, url), url = url, items = {}}, Page)
+end
+-- os players que estao na arvore agora (os do HTML e os que o script criou)
+function Page:update(root)
+  local items, static, base = {}, self.static, self.url
+  local function item(n, t)
+    if t and #items < 8 then t.node = n items[#items + 1] = t end
+  end
+  local function walk(n)
+    for _, c in ipairs(n.children) do
+      local a = c.attrs
+      if c.tag == "video" then
+        if not (a.autoplay and a.loop and a.muted) then -- fundo animado nao e player
+          local sources = {a}
+          if not link(base, a.src) then
+            sources = {}
+            for _, s in ipairs(c.children) do if s.tag == "source" then sources[#sources + 1] = s.attrs end end
+          end
+          local u, m = source(base, sources), static.media[1]
+          item(c, u and {url = u, poster = a.poster} or m and {url = m.url, poster = a.poster or m.poster}
+            or static.frames[1] and {frame = static.frames[1], poster = a.poster})
+        end
+      elseif c.tag == "iframe" then
+        local u = link(base, a.src or a["data-src"])
+        if u and player(a, u) then
+          c.ghost = nil -- ocupa o lugar dele na pagina
+          item(c, {frame = u})
+        end
+      elseif c.tag and c.tag ~= "svg" then walk(c) end
+    end
+  end
+  walk(root)
+  -- so declarado (og:video, JSON-LD), sem elemento: botao solto
+  if not items[1] then
+    local m = static.media[1]
+    item(nil, m and {url = m.url, poster = m.poster} or static.frames[1] and {frame = static.frames[1]})
+  end
+  self.items = items
+end
+function Page:first() return self.items[1] end
+
+local LABEL = " \16 Tocar v\237deo "
+-- at: no -> {x, y, largura, altura} em px na montagem pg
+function Page:draw(v, pg, at)
+  local side = max(0, floor((v.w - pg.w) / 2))
+  local plays = {}
+  v.plays = plays
+  local fg, bg = v.dark or "f", v.light or "0"
+  local function put(x, y, s, f, b)
+    v.t.setCursorPos(x, y)
+    v.t.blit(s, f:rep(#s), b:rep(#s))
+  end
+  local placed = false
+  for _, it in ipairs(self.items) do
+    local box = it.node and at[it.node]
+    if box then
+      placed = true
+      local x = side + floor(box[1] * pg.zoom / 8) + 1
+      local w = min(v.w - x + 1, max(4, floor(box[3] * pg.zoom / 8 + 0.5)))
+      local top = floor(box[2] * pg.zoom / 12) - v.scroll + 2
+      local bottom = top + max(1, floor(box[4] * pg.zoom / 12 + 0.5)) - 1
+      local a, z = max(2, top), min(v.h - 1, bottom)
+      if w >= 3 and a <= z then
+        if not it.poster then for y = a, z do put(x, y, (" "):rep(w), bg, fg) end end
+        local label = w >= #LABEL and LABEL or " \16 "
+        local mid = max(a, min(z, floor((top + bottom) / 2)))
+        put(x + floor((w - #label) / 2), mid, label, fg, bg)
+        plays[#plays + 1] = {x, a, x + w - 1, z, it}
+      end
+    end
+  end
+  if not placed and self.items[1] then
+    local x = max(1, v.w - #LABEL + 1)
+    put(x, 2, LABEL:sub(1, v.w), fg, bg)
+    plays[1] = {x, 2, v.w, 2, self.items[1]}
+  end
+  -- por que nao tocou: no alto da pagina, em quantas linhas precisar
+  local note = self.note or ""
+  for i = 0, (#note - 1) / v.w do
+    local s = note:sub(i * v.w + 1, (i + 1) * v.w)
+    put(1, 2 + i, s .. (" "):rep(v.w - #s), fg, bg)
+  end
+end
+function Page:hit(v, x, y)
+  for _, r in ipairs(v.plays or {}) do
+    if x >= r[1] and x <= r[3] and y >= r[2] and y <= r[4] then return r[5] end
+  end
+end
+
+return M

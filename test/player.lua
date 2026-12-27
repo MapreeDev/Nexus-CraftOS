@@ -1,0 +1,212 @@
+-- o navegador inteiro: botao no lugar do player, tela de video, volume, voltar, inicio e arquivos
+_ENV = _ENV or _G
+dofile("test/sim.lua")
+local fails, show = 0, print
+local function eq(a, b, m) if a ~= b then fails = fails + 1 show("FALHOU " .. m .. ": " .. tostring(a) .. " ~= " .. tostring(b)) end end
+-- os relogios nao disparam sozinhos: o player rearma o dele para sempre
+local timers = 0
+os.startTimer = function() timers = timers + 1 return timers end
+-- relogio de mentira: cada rodada de eventos vale 100 ms (o redesenho apos o script espera 200)
+local rounds = 0
+os.epoch = function() return os.clock() * 1000 + rounds * 100 end
+local VOL = {}
+local spk = {playAudio = function(_, vol) VOL[#VOL + 1] = vol or "nil" return true end, stop = function() end}
+peripheral = {getNames = function() return {"spk"} end, hasType = function(n, k) return k == "speaker" and n == "spk" end, wrap = function() return spk end}
+MONS = {}
+package.preload["cc.audio.dfpwm"] = function() return {make_decoder = function() return function(s) local t = {} for i = 1, 8 do t[i] = 0 end return t end end} end
+
+local pages = {
+  ["https://site.test/ver"] = [[<title>Ver</title><body><p>topo<p>a<p>b<p>c<p>d<p>e<p>f<p>g<p>h<p>i<video poster="capa.png" width=320 height=96 src="filme.mp4"></video><p>fim<p>j<p>k<p>l<p>m<p>n<p>o<p>p<p>q<p>r]],
+  ["https://site.test/topo"] = [[<title>Topo</title><video width=320 height=96 src="filme.mp4"></video><p>embaixo]],
+  ["https://site.test/frame"] = [[<title>Frame</title><p>aqui<iframe src="/player" allowfullscreen width=320 height=96></iframe>]],
+  ["https://site.test/player"] = [[<video><source src="/hls/a.m3u8" type="application/vnd.apple.mpegurl"></video>]],
+  ["https://site.test/nada"] = [[<title>Nada</title><p>aqui<iframe src="/vazio" allowfullscreen width=320 height=96></iframe>]],
+  ["https://site.test/vazio"] = [[<script>montar()</script>]],
+  ["https://site.test/js"] = [[<title>JS</title><div id=c></div><script>var v = document.createElement('video'); v.width = 320; v.height = 96; v.src = '/js.mp4'; document.getElementById('c').appendChild(v)</script>]],
+}
+local fetched = {}
+http.checkURL = function() return true end
+http.get = function(o)
+  local u = type(o) == "table" and o.url or o
+  fetched[#fetched + 1] = u
+  if not pages[u] then return nil, "sem rede" end
+  return {getResponseHeaders = function() return {["Content-Type"] = "text/html"} end, getResponseCode = function() return 200 end,
+    readAll = function() return pages[u] end, close = function() end}
+end
+http.request = function(o)
+  if o.url == "https://site.test/ver" then return true end
+  Q[#Q + 1] = {"http_failure", o.url, "sem rede"}
+  return true
+end
+-- o relay (mod): 30 s de video preto com som
+local REL, sizes = {}, {}
+local refuse
+nexus_relay = {request = function(path)
+  REL[#REL + 1] = path
+  local id, body, code = #REL, "ok", 200
+  if path:find("^/open") then
+    sizes = {}
+    for w, h in path:match("&s=([%dx,]+)"):gmatch("(%d+)x(%d+)") do sizes[#sizes + 1] = w * h * 3 end
+    body = "abc 30 2\nFilme"
+    if refuse then code, body = 502, refuse end
+  elseif path:find("^/c/") then
+    local head, parts = {40, 20, 40, 12000}, {string.rep("\0", 12000)}
+    for _, n in ipairs(sizes) do
+      parts[#parts + 1] = string.rep("\0", 48) .. string.rep(" ", n * 40)
+      head[#head + 1] = #parts[#parts]
+    end
+    body = table.concat(head, " ") .. "\n" .. table.concat(parts)
+  end
+  Q[#Q + 1] = {"nexus_relay_response", id, code, body}
+  return id
+end}
+local disk = {["a.txt"] = "conteudo do arquivo", ["musica.dfpwm"] = string.rep("x", 30000)}
+fs = {
+  open = function(p, m)
+    if m == "rb" then return disk[p] and {readAll = function() return disk[p] end, close = function() end} end
+    return {write = function() end, close = function() end}
+  end,
+  list = function(p) local out = {} for k in pairs(disk) do out[#out + 1] = k end return out end,
+  isDir = function(p) return p == "" end,
+  exists = function(p) return disk[p] ~= nil end,
+  getSize = function(p) return #disk[p] end,
+}
+textutils = {unserialize = function() return nil end}
+settings = {get = function(_, d) return d end}
+
+local function find(t, s)
+  for y = 1, t.h do
+    local x = t.rows[y] and t.rows[y][1]:find(s, 1, true)
+    if x then return x, y end
+  end
+end
+local function dump() local r = {} for y = 1, PC.h do r[#r + 1] = PC.rows[y] and PC.rows[y][1] or "" end return table.concat(r, "\n") end
+local function send(...) for _, e in ipairs{...} do Q[#Q + 1] = e end coroutine.yield(true) end
+-- espera o texto aparecer (ate 20 rodadas sem eventos)
+local function see(s, m)
+  for _ = 1, 20 do
+    if find(PC, s) then return true end
+    send({"nada"})
+  end
+  eq(nil, s, (m or "na tela") .. "\n" .. dump())
+end
+local function touch(s)
+  if not see(s, "tocar em") then return end
+  local x, y = find(PC, s)
+  send({"mouse_click", 1, x, y})
+end
+local function typed(s)
+  local ev = {}
+  for c in s:gmatch(".") do ev[#ev + 1] = {"char", c} end
+  ev[#ev + 1] = {"key", "enter"}
+  send(unpack(ev))
+end
+local function last(prefix) for i = #REL, 1, -1 do if REL[i]:find(prefix, 1, true) == 1 then return REL[i] end end return "" end
+local function browse(steps, arg)
+  local script, over = coroutine.wrap(function() coroutine.yield(true) steps() coroutine.yield(false) end), false
+  Q = {}
+  function IDLE()
+    if over then return end
+    if not script() then over = true return end
+    rounds = rounds + 1
+    return table.remove(Q, 1) or {"nada"}
+  end
+  local ok, r = pcall(assert(loadfile("/nexus/web.lua")), arg)
+  eq(ok, true, "navegador: " .. tostring(r))
+end
+
+browse(function()
+  -- inicio
+  see("Player de v\237deo")
+  see("Arquivos")
+  -- pagina com <video>: botao no lugar, tocar, volume, sair na mesma rolagem
+  typed("https://site.test/ver")
+  see("topo")
+  send({"mouse_scroll", 1, 5, 5}, {"mouse_scroll", 1, 5, 5})
+  send({"nada"})
+  local before = dump()
+  eq(find(PC, "topo"), nil, "rolou")
+  touch("Tocar v\237deo")
+  see("Filme", "player aberto")
+  eq(last("/open?"):match("^/open%?u=([^&]*)&r=([^&]*)"), "https%3A%2F%2Fsite.test%2Ffilme.mp4", "endereco para o relay")
+  eq(last("/open?"):match("&r=([^&]*)"), "https%3A%2F%2Fsite.test%2Fver", "pagina de origem")
+  see("pausar" and "||")
+  for _ = 1, 6 do send({"nada"}) end
+  eq(VOL[#VOL], 1, "volume inicial")
+  send({"key", "up"})
+  for _ = 1, 3 do send({"timer", -1}) end
+  local x, y = find(PC, " +")
+  eq(y, 1, "botao de volume na barra de cima, sem apertar a de baixo")
+  send({"mouse_click", 1, x + 1, y})
+  eq(find(PC, "vol 150") ~= nil, true, "volume na barra\n" .. dump())
+  send({"key", "down"})
+  send({"mouse_click", 1, 2, 1})
+  see("Tocar v\237deo", "voltou para a pagina")
+  eq(dump(), before, "mesma rolagem")
+  eq(last("/close/"), "/close/abc", "fechou a sessao")
+  -- iframe: segue o player
+  typed("https://site.test/frame")
+  touch("Tocar v\237deo")
+  see("Filme")
+  eq(last("/open?"):match("^/open%?u=([^&]*)"), "https%3A%2F%2Fsite.test%2Fhls%2Fa.m3u8", "video do iframe")
+  eq(last("/open?"):match("&r=([^&]*)"), "https%3A%2F%2Fsite.test%2Fplayer", "referer e o player")
+  send({"key", "backspace"})
+  see("aqui")
+  typed("https://site.test/nada")
+  touch("Tocar v\237deo")
+  see("monta por script", "motivo em uma linha")
+  -- recusa do relay: aparece no player e fica na barra ao voltar
+  refuse = "Este v\237deo tem DRM"
+  typed("https://site.test/topo")
+  touch("Tocar v\237deo")
+  see("tem DRM")
+  send({"key", "backspace"})
+  see("embaixo")
+  see("tem DRM", "motivo na barra")
+  refuse = nil
+  -- criado por script
+  typed("https://site.test/js")
+  touch("Tocar v\237deo")
+  see("Filme")
+  eq(last("/open?"):match("^/open%?u=([^&]*)"), "https%3A%2F%2Fsite.test%2Fjs.mp4", "video criado por script")
+  send({"key", "backspace"})
+  -- endereco direto e a busca do "play"
+  typed("play site.test/direto.mp4")
+  see("Filme", "play abre o player")
+  eq(last("/open?"):match("^/open%?u=([^&]*)"), "https%3A%2F%2Fsite.test%2Fdireto.mp4", "direto")
+  send({"key", "backspace"})
+  see("Tocar v\237deo")
+  typed("play gatos")
+  see("ok")
+  eq(last("/search"), "/search?q=gatos", "play com texto vira busca no YouTube")
+end)
+
+browse(function()
+  touch("Player de v\237deo")
+  typed("site.test/outro.webm")
+  see("Filme", "o botao do inicio abre o player")
+  send({"key", "backspace"})
+  for _ = 1, 3 do send({"mouse_click", 1, 2, 1}) end
+  touch("Arquivos")
+  see("musica.dfpwm")
+  touch("a.txt")
+  see("conteudo do arquivo")
+  touch("voltar")
+  local n = #VOL
+  touch("musica.dfpwm")
+  see("0:05", "audio do disco")
+  for _ = 1, 6 do send({"nada"}) end
+  eq(#VOL > n, true, "tocou no alto-falante")
+  send({"key", "backspace"})
+  see("a.txt", "voltou aos arquivos")
+  -- pagina de fora nao alcanca o disco
+  pages["https://mal.test/"] = '<title>Mal</title><p><a href="browser:file:a.txt">ARQ</a><p><a href="browser:arquivos">LISTA</a>'
+  typed("mal.test/")
+  touch("ARQ")
+  eq(find(PC, "conteudo"), nil, "nao leu o disco")
+  send({"mouse_click", 1, 2, 1})
+  touch("LISTA")
+  eq(find(PC, "musica"), nil, "nao listou o disco: " .. dump())
+end)
+print = show
+print(fails == 0 and "PLAYER OK" or ("PLAYER " .. fails .. " falhas"))

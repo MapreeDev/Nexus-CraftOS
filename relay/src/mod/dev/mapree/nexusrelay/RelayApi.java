@@ -28,7 +28,7 @@ public final class RelayApi implements ILuaAPI {
 
     @LuaFunction
     public final long request(String path) throws LuaException {
-        if (path.length() > 512 || !path.matches("/[!-~]*")) throw new LuaException("caminho inv\u00e1lido");
+        if (path.length() > 4096 || !path.matches("/[!-~]*")) throw new LuaException("caminho inv\u00e1lido");
         if (pending.get() >= 8) throw new LuaException("pedidos demais");
         pending.incrementAndGet();
         long id = IDS.incrementAndGet();

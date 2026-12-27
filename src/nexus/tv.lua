@@ -70,7 +70,9 @@ local function missing(id, fetch)
     notice .. video
 end
 
--- tocar{relay=, id=video, t=segundo, views=fn, detect=fn, decode=fn}; volta quando o jogador sai
+local volume = 1 -- 0 a 3, como o speaker.playAudio; vale ate fechar o navegador
+-- tocar{relay=, id=video (ou query="u=...&r=..."), t=segundo, views=fn, detect=fn, decode=fn}
+-- volta quando o jogador sai, com o motivo se o video nao tocou
 local function play(o)
   local views, spk = o.views(), {}
   for _, n in ipairs(peripheral.getNames()) do
@@ -119,7 +121,7 @@ local function play(o)
     chunks, fly, nfly, nxt, ndec, lastk = {}, {}, 0, 0, 0, nil
     ended, err = false, nil
     dec = #spk > 0 and require("cc.audio.dfpwm").make_decoder()
-    openPath = "/open?v=" .. o.id .. "&s=" .. table.concat(list, ",") .. "&t=" .. base
+    openPath = "/open?" .. (o.query or "v=" .. o.id) .. "&s=" .. table.concat(list, ",") .. "&t=" .. base
     msg("carregando...")
     ask(openPath)
   end
@@ -162,7 +164,7 @@ local function play(o)
         else
           local buf = part
           if skip > 0 then buf = {} for i = skip + 1, #part do buf[#buf + 1] = part[i] end end
-          if not s.p.playAudio(buf) then break end
+          if not s.p.playAudio(buf, volume) then break end
           s.at = s.at + #buf
         end
       end
@@ -195,11 +197,12 @@ local function play(o)
   local function clock(s) s = floor(s) return ("%d:%02d"):format(floor(s / 60), s % 60) end
   local function chrome()
     local st = err and "erro" or ended and "fim" or paused and "pausado" or not t0 and "carregando" or ""
+    if st == "" and volume ~= 1 then st = "vol " .. floor(volume * 100 + 0.5) end
     local low = (paused or ended) and " >  " or " || "
     low = low .. " <<  >>  " .. clock(base + now()) .. "/" .. clock(dur) .. " " .. st
     for _, v in ipairs(views) do
-      local a, z = (" <  " .. title):sub(1, v.w), low:sub(1, v.w)
-      a, z = a .. (" "):rep(v.w - #a), z .. (" "):rep(v.w - #z)
+      local a, z = (" <  " .. title):sub(1, v.w - 5), low:sub(1, v.w)
+      a, z = a .. (" "):rep(v.w - 5 - #a) .. " - + ", z .. (" "):rep(v.w - #z)
       if bars[v] ~= a .. z then
         bars[v] = a .. z
         for y, s in pairs({[1] = a, [v.h] = z}) do
@@ -287,9 +290,14 @@ local function play(o)
     elseif paused then paused = false
     else paused = true stop() end
   end
+  local function louder(d) volume = max(0, min(3, volume + d)) end
   local function touch(v, x, y)
-    if y == 1 then return x <= 3 end
-    if y == v.h and x > 4 and x <= 12 then seek(x <= 8 and -10 or 10) else toggle() end
+    if y == 1 then
+      if x >= v.w - 4 then louder(x <= v.w - 2 and -0.25 or 0.25) end
+      return x <= 3
+    end
+    if y == v.h and x > 4 and x <= 12 then seek(x <= 8 and -10 or 10)
+    else toggle() end
   end
 
   layout()
@@ -308,6 +316,7 @@ local function play(o)
       elseif k == "key" and not e[3] then
         local c = e[2]
         if c == keys.space then toggle() elseif c == keys.left then seek(-10) elseif c == keys.right then seek(10)
+        elseif c == keys.up then louder(0.25) elseif c == keys.down then louder(-0.25)
         elseif c == keys.backspace then return end
       elseif k == "mouse_click" then if touch(views[#views], e[3], e[4]) then return end
       elseif k == "monitor_touch" then
@@ -324,6 +333,7 @@ local function play(o)
   hush()
   close()
   if not ok then error(why, 0) end
+  return err
 end
 
 return {find = find, get = get, missing = missing, play = play}

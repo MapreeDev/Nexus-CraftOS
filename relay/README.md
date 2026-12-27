@@ -21,7 +21,15 @@ local id = nexus_relay.request("/ok")
 local _, n, status, body = os.pullEvent("nexus_relay_response")
 ```
 
-Pedidos: `/ok`, `/home`, `/search?q=`, `/open?v=ID&s=LxA,...&t=s`, `/c/<sid>/<n>`, `/close/<sid>`. Só aceita IDs do YouTube, nunca endereços. No máximo 8 pedidos em andamento por computador e 4 vídeos ao mesmo tempo no servidor.
+Pedidos: `/ok`, `/home`, `/search?q=`, `/open?v=ID&s=LxA,...&t=s` (YouTube), `/open?u=URL&r=PAGINA&s=...&t=s` (vídeo de um site), `/c/<sid>/<n>`, `/close/<sid>`. No máximo 8 pedidos em andamento por computador e 4 vídeos ao mesmo tempo no servidor.
+
+## Vídeos de outros sites
+
+Arquivo (MP4 H.264+AAC, WebM, TS...) ou HLS (`.m3u8`: lista mestre, segmentos TS e fMP4, som separado, AES-128 com chave por URL). Lê em fluxo: só o que falta para tocar, a partir do ponto pedido.
+
+Quem escolhe o endereço é o jogador, então toda a rede passa pelo `Net.java` (o FFmpeg não abre conexão nem arquivo): só `http`/`https`; o nome é resolvido uma vez, todos os IPs têm de ser públicos (nada de loopback, rede privada, link-local, metadados de nuvem, IPv6 equivalente) e a conexão vai para o IP conferido; cada redirecionamento, segmento, chave e trecho inicial passa pela mesma regra. Tetos: 5 redirecionamentos, 30 s para abrir, 2 GB, 6 horas, 1080p, lista de 2 MB.
+
+Não toca: DRM (SAMPLE-AES, Widevine, FairPlay, MP4 cifrado), transmissão ao vivo, o que exige login, captcha ou verificação de robô, e player que monta o vídeo por script (MSE). Nada disso é contornado.
 
 A conversão roda num processo Java filho, criado no primeiro pedido: `-Xmx320m`, prioridade baixa, sai após 5 minutos parado e junto com o servidor (a entrada dele fecha).
 
@@ -116,5 +124,5 @@ Os filmes livres são da Blender Foundation (CC BY).
 ## Desenvolver
 
 - `./build.sh [versão]`: baixa as dependências de `deps.txt` (conferindo o SHA-256) e gera `build/nexus-relay.jar`. Sem Gradle.
-- `./test.sh`: compila e testa.
+- `./test.sh`: compila e testa; com LuaJIT instalado, roda também o navegador contra um relay e um servidor de mídia locais (`test/e2e.lua`).
 - `luajit test/tv.lua play` (na raiz, com o relay rodando na porta 8791): o player do Nexus contra o relay. O site da Blender responde 429 se os testes forem repetidos em sequência; espere um minuto.

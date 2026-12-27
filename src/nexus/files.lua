@@ -1,0 +1,206 @@
+-- files: explorador de arquivos (so leitura) e o que toca direto do disco, sem relay
+local W = ...
+local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
+local F = {}
+local ROOT, VIEW = "local/arquivos", "local/arquivo/"
+local BIG = 100000 -- texto maior que isso aparece cortado
+local KINDS = {png = "imagem", jpg = "imagem", jpeg = "imagem", webp = "imagem", svg = "imagem", nfp = "desenho", bimg = "v\237deo",
+  dfpwm = "\225udio", html = "p\225gina", htm = "p\225gina", txt = "texto", md = "texto", lua = "texto", json = "texto", cfg = "texto",
+  log = "texto", mp4 = "MP4", webm = "MP4", mov = "MP4", mkv = "MP4", m4v = "MP4"}
+local PLAYS = {dfpwm = true, bimg = true, nfp = true}
+
+local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
+-- o nome do arquivo sao bytes: cada um vira %XX no endereco
+local function enc(s) return (s:gsub("[^%w%._%-]", function(c) return ("%%%02X"):format(c:byte()) end)) end
+local function ext(path) return (path:match("%.(%w+)$") or ""):lower() end
+local function name(path) return path:match("([^/]*)$") end
+local function join(dir, n) return dir == "" and n or dir .. "/" .. n end
+local function read(path)
+  local f = assert(fs.open(path, "rb"))
+  local s = f.readAll() or ""
+  f.close()
+  return s
+end
+local function size(n)
+  if n < 1024 then return n .. " B" end
+  if n < 1048576 then return ("%.1f KB"):format(n / 1024) end
+  return ("%.1f MB"):format(n / 1048576)
+end
+local function frame(title, body)
+  return "<title>" .. esc(title) .. "</title><style>body{margin:0;background:#1c1917;color:#fafaf9}h3{color:#ff9233;margin:8px 16px}" ..
+    "p,pre{margin:8px 16px}a{color:#fafaf9;display:block;padding:0 16px}.d{color:#60a5fa}small{color:#a8a29e}img{display:block;max-width:100%;margin:0 auto}</style>" .. body
+end
+local function back(path)
+  return '<a class=d href="browser:file:' .. enc(path:match("^(.*)/") or "") .. '">\27 voltar</a>'
+end
+
+local function listing(dir)
+  if not fs.isDir(dir) then return frame("Arquivos", "<p>Essa pasta n\227o existe") end
+  local dirs, files = {}, {}
+  for _, n in ipairs(fs.list(dir)) do
+    local t = fs.isDir(join(dir, n)) and dirs or files
+    t[#t + 1] = n
+  end
+  table.sort(dirs)
+  table.sort(files)
+  local out = {"<h3>/" .. esc(dir) .. "</h3>"}
+  if dir ~= "" then out[#out + 1] = back(dir) end
+  local function add(n, tail, class)
+    out[#out + 1] = "<a" .. class .. ' href="browser:file:' .. enc(join(dir, n)) .. '">' .. esc(n) .. tail .. "</a>"
+  end
+  for _, n in ipairs(dirs) do add(n, "/", " class=d") end
+  for _, n in ipairs(files) do add(n, " <small>" .. size(fs.getSize(join(dir, n))) .. " " .. (KINDS[ext(n)] or "arquivo") .. "</small>", "") end
+  if #dirs + #files == 0 then out[#out + 1] = "<p>Pasta vazia" end
+  return frame(dir == "" and "Arquivos" or name(dir), table.concat(out))
+end
+local function view(path)
+  local n = name(path)
+  if not fs.exists(path) or fs.isDir(path) then return frame(n, back(path) .. "<p>Esse arquivo n\227o existe") end
+  local e, images = ext(path), nil
+  if KINDS[e] == "imagem" then
+    local src = "http://nexus.disk/" .. enc(path)
+    return frame(n, back(path) .. '<img src="' .. src .. '">'), {[src] = read(path)}
+  end
+  if KINDS[e] == "MP4" then
+    return frame(n, back(path) .. "<p>O CraftOS n\227o decodifica MP4, e mandar o arquivo do disco ao relay n\227o \233 suportado: publique-o na rede e abra o endere\231o (<i>play https://...</i>).")
+  end
+  local s = read(path)
+  if e == "html" or e == "htm" then return W.decode(s), nil, false end
+  if s:sub(1, 4096):find("%z") then return frame(n, back(path) .. "<p>Arquivo bin\225rio (" .. size(#s) .. ")") end
+  local cut = #s > BIG and "<p>(s\243 o come\231o)" or ""
+  return frame(n, back(path) .. "<pre>" .. W.decode(s:sub(1, BIG)):gsub("&", "&amp;"):gsub("<", "&lt;") .. "</pre>" .. cut)
+end
+-- pagina de um endereco local/arquivos... ou local/arquivo/...; depois, as imagens dela e se e do
+-- proprio explorador (um .html do disco nao ganha os links de arquivo)
+function F.page(url)
+  if url:find(VIEW, 1, true) ~= 1 then return listing(W.urldecode(url:sub(#ROOT + 2))), nil, true end
+  local html, images, own = view(W.urldecode(url:sub(#VIEW + 1)))
+  return html, images, own ~= false
+end
+
+-- ===== tocar do disco =====
+-- imagens em celulas: {w=, h=, lines = {{texto, frente, fundo}}, secs=, pal=}
+local DEFAULT = {0xF0F0F0, 0xF2B233, 0xE57FD8, 0x99B2F2, 0xDEDE6C, 0x7FCC19, 0xF2B2CC, 0x4C4C4C,
+  0x999999, 0x4C99B2, 0xB266E5, 0x3366CC, 0x7F664C, 0x57A64E, 0xCC4C4C, 0x111111}
+local function palette(...)
+  local p = {}
+  for i = 1, 16 do p[i] = DEFAULT[i] end
+  for _, t in ipairs{...} do
+    for i, c in pairs(t) do
+      p[i + 1] = c[2] and floor(c[1] * 255) * 65536 + floor(c[2] * 255) * 256 + floor(c[3] * 255) or c[1]
+    end
+  end
+  local out = {}
+  for i = 1, 16 do out[i] = string.char(floor(p[i] / 65536) % 256, floor(p[i] / 256) % 256, p[i] % 256) end
+  return table.concat(out)
+end
+local function bimg(s)
+  local t = textutils.unserialize(s)
+  assert(type(t) == "table" and type(t[1]) == "table", "bimg sem quadros")
+  local out = {}
+  for i, f in ipairs(t) do
+    out[i] = {lines = f, pal = palette(t.palette or {}, f.palette or {}), secs = #t > 1 and (f.duration or t.secondsPerFrame or 0.05) or 1}
+  end
+  return out
+end
+local function nfp(s)
+  local lines = {}
+  for l in (s:gsub("\r", "") .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = {(" "):rep(#l), ("0"):rep(#l), l} end
+  while lines[1] and lines[#lines][3] == "" do lines[#lines] = nil end
+  return {{lines = lines, pal = palette(), secs = 1}}
+end
+-- um quadro do tamanho da tela, centrado; transparente vira texto branco em fundo preto
+local function cells(lines, w, h)
+  local width = 0
+  for _, l in ipairs(lines) do width = max(width, #l[1]) end
+  local x, y = max(0, floor((w - width) / 2)), max(0, floor((h - #lines) / 2))
+  local out = {}
+  for r = 1, h do
+    local l = lines[r - y]
+    for i, blank in ipairs{" ", "0", "f"} do
+      local s = l and l[i] or ""
+      if i > 1 then s = s:gsub(" ", blank) end
+      s = blank:rep(x) .. s
+      out[#out + 1] = (s .. blank:rep(w)):sub(1, w)
+    end
+  end
+  return table.concat(out)
+end
+
+-- a mesma conversa do relay (tv.lua nao sabe a diferenca): /open, /c/sid/n, /close
+local function source(path)
+  local e, title = ext(path), name(path)
+  local data = read(path)
+  local frames, sound, secs, fps
+  if e == "dfpwm" then
+    local label = title:sub(1, 40)
+    sound, secs, fps = data, #data / 6000, 1
+    frames = {{lines = {{label, ("0"):rep(#label), ("f"):rep(#label)}}, pal = palette(), secs = secs}}
+  else
+    frames = e == "nfp" and nfp(data) or bimg(data)
+    secs = 0
+    for _, f in ipairs(frames) do secs = secs + f.secs end
+    fps = #frames > 1 and max(1, min(20, floor(1 / frames[1].secs + 0.5))) or 1
+  end
+  local sizes, base = {}, 0
+  local function at(t)
+    for _, f in ipairs(frames) do
+      if t < f.secs then return f end
+      t = t - f.secs
+    end
+    return frames[#frames]
+  end
+  local function chunk(k)
+    local start = base + k * 2
+    local n = min(2 * fps, ceil((secs - start) * fps - 0.001))
+    if n <= 0 then return 410, "fim" end
+    local al = sound and sound:sub(start * 6000 + 1, start * 6000 + 12000) or ""
+    local grp = #frames > 1 and 1 or n
+    local head, body = {n, fps, grp, #al}, {al}
+    for _, s in ipairs(sizes) do
+      local out, made = {}, {}
+      for j = 0, n - 1 do
+        local f = at(start + j / fps)
+        made[f] = made[f] or cells(f.lines, s[1], s[2])
+        if j % grp == 0 then out[#out + 1] = f.pal end
+        out[#out + 1] = made[f]
+      end
+      body[#body + 1] = table.concat(out)
+      head[#head + 1] = #body[#body]
+    end
+    return 200, table.concat(head, " ") .. "\n" .. table.concat(body)
+  end
+  local asked = {}
+  return {
+    request = function(p)
+      asked[#asked + 1] = p
+      os.queueEvent("nexus_disk", #asked)
+    end,
+    read = function(ev)
+      local p = ev[1] == "nexus_disk" and asked[ev[2]]
+      if not p then return end
+      local list = p:match("^/open%?.-&s=([%dx,]+)")
+      if list then
+        sizes, base = {}, floor(tonumber(p:match("&t=(%d+)")) or 0)
+        for w, h in list:gmatch("(%d+)x(%d+)") do sizes[#sizes + 1] = {tonumber(w), tonumber(h)} end
+        return p, 200, "0 " .. ceil(secs) .. " 2\n" .. title
+      end
+      local k = p:match("^/c/0/(%d+)")
+      if k then return p, chunk(tonumber(k)) end
+      return p, 200, "ok"
+    end,
+  }
+end
+
+-- toque num item: endereco para abrir, ou nil e a fonte para o player
+function F.open(encoded)
+  local path = W.urldecode(encoded)
+  if fs.isDir(path) then return path == "" and ROOT or ROOT .. "/" .. enc(path) end
+  if PLAYS[ext(path)] and fs.exists(path) then
+    local ok, s = pcall(source, path)
+    if ok then return nil, s end
+  end
+  return VIEW .. enc(path)
+end
+
+return F

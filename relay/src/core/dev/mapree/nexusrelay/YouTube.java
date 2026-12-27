@@ -20,7 +20,21 @@ final class YouTube {
     static final String BLOQUEIO = "O YouTube pediu confirma\u00e7\u00e3o de que n\u00e3o \u00e9 um rob\u00f4. Tente de novo mais tarde.";
     static final Pattern ID = Pattern.compile("[\\w-]{11}");
 
-    record Info(String title, int duration, String video, String audio, String userAgent) {}
+    record Info(String title, int duration, String videoUrl, String audioUrl, String userAgent) implements Clip {
+        private boolean muxed() {
+            return audioUrl == null || audioUrl.equals(videoUrl);
+        }
+
+        @Override
+        public Media video(int[][] sizes, double start) throws IOException {
+            return new Media(videoUrl, sizes, muxed(), start, userAgent);
+        }
+
+        @Override
+        public Media audio(double start) throws IOException {
+            return muxed() ? null : new Media(audioUrl, new int[0][], true, start, userAgent);
+        }
+    }
 
     record Item(String id, String title, String channel, long seconds) {}
 

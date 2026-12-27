@@ -124,11 +124,17 @@ local function cookies(host, https)
   if out[1] then return table.concat(out, "; ") end
 end
 -- uma ida ao servidor, sem seguir redirecionamento; devolve resposta e cabecalhos, ou nil e o erro
-local function fetch(url, post)
+local function fetch(url, post, referer)
   local proto, host = url:match("^(%a+)://([^/?#:]+)")
   host = (host or ""):lower()
   local headers = {["User-Agent"] = UA, ["Accept-Language"] = "pt-BR,pt;q=0.9,en;q=0.8", Cookie = cookies(host, proto == "https")}
   if post then headers["Content-Type"] = "application/x-www-form-urlencoded" end
+  if referer then -- como os navegadores: a pagina inteira na mesma origem, so a origem fora dela
+    local from = referer:match("^https?://[^/?#]+")
+    if from and not (referer:find("^https:") and url:find("^http:")) then
+      headers.Referer = from == url:match("^https?://[^/?#]+") and referer:gsub("#.*", "") or from .. "/"
+    end
+  end
   local send = post and http.post or http.get
   local r, err, bad
   for try = 1, post and 1 or 3 do -- POST nunca e repetido sozinho
@@ -143,13 +149,26 @@ local function fetch(url, post)
   if h["set-cookie"] then keep(host, h["set-cookie"]) end
   return r, h
 end
+-- endereco direto de um video: o navegador nao baixa, quem toca e o relay
+local FILES = {mp4 = true, m4v = true, webm = true, m3u8 = true, mov = true, mkv = true}
+function M.isMedia(url)
+  local ext = (url or ""):match("^https?://[^/?#]+/[^?#]*%.(%w+)")
+  return ext ~= nil and FILES[ext:lower()] == true and (url:match("^[^?#]*"):sub(-#ext) == ext)
+end
+-- pagina feita para um endereco que e midia: <img> ou <video>
+local function wrap(tag, url)
+  local src = url:gsub("&", "&amp;"):gsub('"', "&quot;"):gsub("<", "&lt;")
+  return '<style>body{margin:0;background:#111}img,video{display:block;margin:0 auto;max-width:100%}video{width:100%}</style><title>' .. (src:match("([^/?]+)[^/]*$") or "midia")
+    .. '</title><' .. tag .. ' src="' .. src .. '"></' .. tag .. '>'
+end
 -- corpo, tipo, codigo e endereco final; com "post" (corpo ja codificado) faz POST
-function M.get(url, post)
+function M.get(url, post, referer)
   local r, h, code
   for _ = 1, 8 do
     local valid, why = http.checkURL(url)
     if not valid then return nil, tostring(why) end
-    r, h = fetch(url, post)
+    if not post and M.isMedia(url) then return wrap("video", url), "text/html", 200, url end
+    r, h = fetch(url, post, referer)
     if not r then return nil, h end
     code = r.getResponseCode()
     local to = code >= 300 and code < 400 and h.location and M.resolve(url, h.location)
@@ -159,14 +178,16 @@ function M.get(url, post)
     if code ~= 307 and code ~= 308 then post = nil end
   end
   local kind = (h["content-type"] or ""):lower()
+  if kind:find("^video/") or kind:find("mpegurl") then
+    r.close()
+    return wrap("video", url), "text/html", code, url
+  end
   local body = r.readAll() or ""
   r.close()
   local pic = kind:match("^image/([%w%-%.]+)")
   if pic then
     if not (pic == "png" or pic == "jpeg" or pic == "jpg" or pic == "svg" or pic == "webp") then return nil, "formato de imagem sem suporte (" .. pic .. ")" end
-    local src = url:gsub("&", "&amp;"):gsub('"', "&quot;"):gsub("<", "&lt;")
-    return '<style>body{margin:0;background:#111}img{display:block;margin:0 auto;max-width:100%}</style><title>' .. (src:match("([^/?]+)[^/]*$") or "imagem")
-      .. '</title><img src="' .. src .. '">', "text/html", code, url
+    return wrap("img", url), "text/html", code, url
   end
   if kind ~= "" and not (kind:find("text") or kind:find("html") or kind:find("json") or kind:find("xml")) then
     return nil, "nao e pagina de texto (" .. kind .. ")"

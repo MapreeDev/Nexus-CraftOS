@@ -23,7 +23,14 @@ public final class Relay {
     private final Map<String, Session> sessions = new LinkedHashMap<>();
     private final SecureRandom random = new SecureRandom();
 
+    private final Net net;
+
     Relay() {
+        this(new Net());
+    }
+
+    Relay(Net net) {
+        this.net = net;
         var timer = Executors.newSingleThreadScheduledExecutor(r -> {
             var t = new Thread(r);
             t.setDaemon(true);
@@ -109,7 +116,7 @@ public final class Relay {
                         return Reply.text(200, "ok");
                     }
                     var r = s.get(m.group(3) == null ? 0 : Integer.parseInt(m.group(3)));
-                    if (r.status() == 502) YouTube.forget(s.info); // o endereco pode ter vencido
+                    if (r.status() == 502 && s.clip instanceof YouTube.Info i) YouTube.forget(i); // o endereco pode ter vencido
                     return r;
                 }
             }
@@ -122,6 +129,7 @@ public final class Relay {
 
     private Reply open(Map<String, String> q) throws IOException {
         var id = q.getOrDefault("v", "");
+        var url = q.get("u");
         List<int[]> sizes = new ArrayList<>();
         boolean bad = false;
         for (var s : q.getOrDefault("s", "").split(",")) {
@@ -131,10 +139,10 @@ public final class Relay {
             bad |= w < 8 || w > 164 || h < 3 || h > 81;
             sizes.add(new int[] {w, h});
         }
-        if (!YouTube.ID.matcher(id).matches() || sizes.isEmpty() || bad) return Reply.text(400, "pedido inv\u00e1lido");
+        if (url == null && !YouTube.ID.matcher(id).matches() || sizes.isEmpty() || bad) return Reply.text(400, "pedido inv\u00e1lido");
         int start = (int) Math.max(0, Math.min(86400, Double.parseDouble(q.getOrDefault("t", "0"))));
-        var info = YouTube.info(id);
-        var session = new Session(info, sizes.toArray(int[][]::new), start);
+        Clip clip = url == null ? YouTube.info(id) : Web.open(net, url, q.get("r"));
+        var session = new Session(clip, sizes.toArray(int[][]::new), start);
         var sid = String.format("%012x", random.nextLong() >>> 16);
         synchronized (sessions) {
             sessions.put(sid, session);
@@ -143,7 +151,7 @@ public final class Relay {
                 sessions.remove(oldest).close();
             }
         }
-        return Reply.text(200, sid + " " + info.duration() + " " + Session.SECS + "\n" + info.title());
+        return Reply.text(200, sid + " " + clip.duration() + " " + Session.SECS + "\n" + clip.title());
     }
 
     private void reap() {
