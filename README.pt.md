@@ -43,7 +43,7 @@ Para responder no próprio comando, acrescente `--lang pt` ou `--lang en`, e `--
 
 ### Espaço
 
-Um computador costuma ter 1 MB. O Nexus ocupa cerca de 360 KB. O resto é baixado na primeira vez que você usa:
+Um computador costuma ter 1 MB. O Nexus ocupa cerca de 400 KB. O resto é baixado na primeira vez que você usa:
 
 | Parte | Baixa quando | Tamanho (cerca de) |
 |---|---|---|

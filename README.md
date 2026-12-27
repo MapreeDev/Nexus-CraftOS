@@ -43,7 +43,7 @@ To answer in the command itself, add `--lang en` or `--lang pt`, and `--to compu
 
 ### Space
 
-A computer usually has 1 MB. Nexus takes about 360 KB. The rest is downloaded the first time you use it:
+A computer usually has 1 MB. Nexus takes about 400 KB. The rest is downloaded the first time you use it:
 
 | Part | Downloaded when | Size (about) |
 |---|---|---|
