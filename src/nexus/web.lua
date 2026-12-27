@@ -373,9 +373,10 @@ local function imager()
     end
     n0 = os.epoch("utc")
   end
-  local shown, dirty = 0, false
+  -- relay: a photo brought its own size; waits for the ones still pending before the remount
+  local shown, dirty, relay = 0, false, false
   while true do
-    local rest, did, relay = {}, false, false
+    local rest, did = {}, false
     local q = queue
     queue = {}
     for _, p in ipairs(q) do
@@ -418,7 +419,7 @@ local function imager()
     end
     for _, p in ipairs(queue) do rest[#rest + 1] = p end
     queue = rest
-    if relay and #rest == 0 then start({redraw = true})
+    if relay and #rest == 0 then relay = false start({redraw = true})
     elseif did then
       dirty = true
       -- junta varias fotos em um redesenho so
