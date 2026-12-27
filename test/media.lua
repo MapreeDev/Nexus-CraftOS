@@ -33,6 +33,13 @@ f = M.scan([[<iframe src="https://ads.test/b" width="1" height="1"></iframe><ifr
 <iframe src="/player?id=2" allowfullscreen></iframe><iframe data-src="https://v.test/embed/3"></iframe>]], PAGE)
 eq(table.concat(f.frames, " "), "https://site.test/player?id=2 https://v.test/embed/3", "so iframes com cara de player")
 
+-- DASH: the relay plays it, so .mpd addresses and dash sources count
+eq(W.isMedia("https://a.com/v/manifest.mpd?k=1"), true, "mpd is media")
+f = M.scan([[<video><source src="m.mpd" type="application/dash+xml"></video>]], PAGE)
+eq(f.media[1] and f.media[1].url, "https://site.test/ver/m.mpd", "dash source")
+f = M.scan([[<video><source src="a.webm" type="video/webm"><source src="stream?id=1" type="application/dash+xml"></video>]], PAGE)
+eq(f.media[1] and f.media[1].url, "https://site.test/ver/stream?id=1", "dash before webm")
+
 -- siga o iframe ate dois niveis, com o Referer de cada pagina
 local web, asked = {}, {}
 W.get = function(u, post, referer)

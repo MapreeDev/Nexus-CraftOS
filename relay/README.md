@@ -29,6 +29,8 @@ Arquivo (MP4 H.264+AAC, WebM, TS...) ou HLS (`.m3u8`: lista mestre, segmentos TS
 
 HLS ao vivo (lista sem `#EXT-X-ENDLIST`): entra nos três últimos segmentos, relê a lista e acompanha a borda; o player mostra "ao vivo", sem tempo nem avanço, e voltar de uma pausa vai para a borda. Termina no `ENDLIST`, depois de 20 s (ou 3 segmentos) sem novidade, ou em 6 horas.
 
+DASH (`.mpd`): one period, with `SegmentTemplate` (`$Number$` or `$Time$`, with or without `SegmentTimeline`), `SegmentList` or one file per `BaseURL`, audio in a separate set. Not supported: DRM (`ContentProtection`), live (`type="dynamic"`), several periods. The manifest is parsed with DTDs disabled and capped at 2 MB and 5000 segments.
+
 Quem escolhe o endereço é o jogador, então toda a rede passa pelo `Net.java` (o FFmpeg não abre conexão nem arquivo): só `http`/`https`; o nome é resolvido uma vez, todos os IPs têm de ser públicos (nada de loopback, rede privada, link-local, metadados de nuvem, IPv6 equivalente) e a conexão vai para o IP conferido; cada redirecionamento, segmento, chave e trecho inicial passa pela mesma regra. Tetos: 5 redirecionamentos, 30 s para abrir, 2 GB, 6 horas, 1080p, lista de 2 MB.
 
 Não toca: DRM (SAMPLE-AES, Widevine, FairPlay, MP4 cifrado), o que exige login, captcha ou verificação de robô, e player que monta o vídeo por script (MSE). Nada disso é contornado.

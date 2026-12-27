@@ -100,6 +100,7 @@ final class WebTest {
             mp4(site);
             hls(site);
             live(site);
+            dash(site);
             refused(site);
         }
     }
@@ -329,6 +330,92 @@ final class WebTest {
             check(Math.abs(got - 40) <= 3 && System.currentTimeMillis() - t < 20_000, "parada: " + got + " quadros");
         } finally {
             Web.stallMillis = 20_000;
+        }
+    }
+
+    static String mpd(String attributes, String... sets) {
+        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- comment -->\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" " + attributes
+                + "><Period>" + String.join("", sets) + "</Period></MPD>";
+    }
+
+    static String set(String type, String inside) {
+        return "<AdaptationSet mimeType=\"" + type + "/mp4\">" + inside + "</AdaptationSet>";
+    }
+
+    static void dash(Site site) throws Exception {
+        var relay = new Relay(net());
+        var four = "type=\"static\" mediaPresentationDuration=\"PT4.0S\"";
+        var template = "<SegmentTemplate initialization=\"init.mp4\" media=\"f$Number$.m4s\" startNumber=\"0\" timescale=\"1000\" duration=\"2000\"/>";
+        site.put("/t.mpd", mpd(four, set("video", template + "<Representation id=\"v\" bandwidth=\"1\"/>")));
+        expect(play(relay, site.url("/t.mpd"), 0), 4, 80, "dash template");
+        site.log.clear();
+        expect(play(relay, site.url("/t.mpd"), 2), 4, 40, "dash from 2 s");
+
+        // nested BaseURL, $RepresentationID$, $Time$ with a timeline; picks the smallest that fills the screen; audio in another set
+        for (var f : List.of("init.mp4", "f0.m4s", "f1.m4s")) site.files.put("/d/e/p-" + f, site.files.get("/" + f));
+        site.files.put("/d/e/p-0.seg", site.files.get("/f0.m4s"));
+        site.files.put("/d/e/p-2000.seg", site.files.get("/f1.m4s"));
+        var timeline = "<SegmentTemplate initialization=\"$RepresentationID$-init.mp4\" media=\"$RepresentationID$-$Time$.seg\" timescale=\"1000\">"
+                + "<SegmentTimeline><S t=\"0\" d=\"2000\" r=\"1\"/></SegmentTimeline></SegmentTemplate>";
+        site.put("/base.mpd", "<MPD type=\"static\" mediaPresentationDuration=\"PT0H0M4S\"><BaseURL>d/</BaseURL><Period><BaseURL>e/</BaseURL>"
+                + set("video", timeline + "<Representation id=\"big\" height=\"1080\" bandwidth=\"9\"/><Representation id=\"av1\" height=\"240\""
+                        + " codecs=\"av01.0\" bandwidth=\"1\"/><Representation id=\"p\" height=\"360\" bandwidth=\"2\"/>")
+                + set("audio", timeline + "<Representation id=\"p\" bandwidth=\"1\"/>") + "</Period></MPD>");
+        site.log.clear();
+        expect(play(relay, site.url("/base.mpd"), 0), 4, 80, "dash BaseURL and timeline");
+        check(site.log.stream().noneMatch(s -> s.contains("big") || s.contains("av1")), "wrong pick: " + site.log);
+
+        // SegmentList, then a zero-padded number in a template
+        site.put("/l.mpd", mpd(four, set("video", "<Representation id=\"v\"><SegmentList duration=\"2\"><Initialization sourceURL=\"init.mp4\"/>"
+                + "<SegmentURL media=\"f0.m4s\"/><SegmentURL media=\"f1.m4s\"/></SegmentList></Representation>")));
+        expect(play(relay, site.url("/l.mpd"), 0), 4, 80, "dash list");
+        site.files.put("/n00.m4s", site.files.get("/f0.m4s"));
+        site.files.put("/n01.m4s", site.files.get("/f1.m4s"));
+        site.put("/n.mpd", mpd(four, set("video", "<Representation id=\"v\">" + template.replace("f$Number$", "n$Number%02d$") + "</Representation>")));
+        expect(play(relay, site.url("/n.mpd"), 0), 4, 80, "dash padded number");
+
+        // a single file with byte ranges
+        var all = new java.io.ByteArrayOutputStream();
+        var at = new ArrayList<Integer>();
+        for (var f : List.of("init.mp4", "f0.m4s", "f1.m4s")) {
+            at.add(all.size());
+            all.writeBytes(site.files.get("/" + f));
+        }
+        at.add(all.size());
+        site.files.put("/all.mp4", all.toByteArray());
+        java.util.function.IntFunction<String> range = i -> at.get(i) + "-" + (at.get(i + 1) - 1);
+        site.put("/r.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>all.mp4</BaseURL><SegmentList duration=\"2\">"
+                + "<Initialization range=\"" + range.apply(0) + "\"/><SegmentURL mediaRange=\"" + range.apply(1) + "\"/><SegmentURL mediaRange=\""
+                + range.apply(2) + "\"/></SegmentList></Representation>")));
+        expect(play(relay, site.url("/r.mpd"), 0), 4, 80, "dash ranges");
+
+        // BaseURL only: one whole file, read like any MP4 (with Range)
+        site.put("/u.mpd", mpd("mediaPresentationDuration=\"PT2S\"", set("video", "<Representation id=\"v\"><BaseURL>clip.mp4</BaseURL></Representation>"),
+                set("audio", "<Representation id=\"a\"><BaseURL>clip.mp4</BaseURL></Representation>")));
+        expect(play(relay, site.url("/u.mpd"), 0), 2, 40, "dash single file");
+
+        var plain = set("video", template + "<Representation id=\"v\"/>");
+        site.put("/drm.mpd", mpd(four, set("video", "<ContentProtection schemeIdUri=\"urn:mpeg:dash:mp4protection:2011\"/>" + template
+                + "<Representation id=\"v\"/>")));
+        check(said(relay, site.url("/drm.mpd")).contains("DRM"), "ContentProtection");
+        site.put("/vivo.mpd", mpd("type=\"dynamic\"", plain));
+        check(said(relay, site.url("/vivo.mpd")).contains("ao vivo"), "live dash");
+        site.put("/dois.mpd", mpd(four, plain).replace("</Period>", "</Period><Period></Period>"));
+        check(said(relay, site.url("/dois.mpd")).contains("per\u00edodos"), "several periods");
+        site.put("/fora.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>http://interno.test/x.mp4</BaseURL></Representation>")));
+        check(said(relay, site.url("/fora.mpd")).contains("privado"), "private BaseURL");
+        site.put("/file.mpd", mpd(four, set("video", "<Representation id=\"v\"><BaseURL>file:///etc/passwd</BaseURL></Representation>")));
+        check(said(relay, site.url("/file.mpd")).contains("n\u00e3o aceito"), "BaseURL file");
+        // hostile XML: DTDs are not read (no external entities, no expansion bombs)
+        site.put("/xxe.mpd", "<?xml version=\"1.0\"?><!DOCTYPE MPD [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><MPD><Period>&x;</Period></MPD>");
+        check(said(relay, site.url("/xxe.mpd")).contains("sem sentido"), "DTD");
+        site.put("/muitos.mpd", mpd(four, set("video", "<Representation id=\"v\"><SegmentTemplate media=\"$Time$\"><SegmentTimeline>"
+                + "<S d=\"1\" r=\"999999999\"/></SegmentTimeline></SegmentTemplate></Representation>")));
+        check(said(relay, site.url("/muitos.mpd")).contains("longo"), "too many segments");
+        for (var bad : new String[] {"<MPD>", "<MPD/>", mpd(four, set("audio", "<Representation id=\"a\"/>")),
+                mpd("mediaPresentationDuration=\"xx\"", plain)}) {
+            site.put("/mau.mpd", bad);
+            said(relay, site.url("/mau.mpd"));
         }
     }
 

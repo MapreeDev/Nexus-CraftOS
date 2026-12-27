@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.*;
 
-/** Video de um endereco qualquer: arquivo (MP4, WebM...) ou HLS, lido em fluxo pela guarda de rede. */
+/** Video de um endereco qualquer: arquivo (MP4, WebM...), HLS ou DASH, lido em fluxo pela guarda de rede. */
 final class Web {
     private static final int PLAYLIST = 2 << 20, TRIES = 3, LONGEST = 6 * 3600;
     private static final long SKIP = 512 << 10, PROBE_MILLIS = 30_000;
@@ -22,12 +22,19 @@ final class Web {
     static Clip open(Net net, String url, String page) throws IOException {
         long limit = System.currentTimeMillis() + PROBE_MILLIS;
         URI uri;
-        String head;
         try (var r = answered(net, url, page, 0)) {
             uri = r.uri();
             var in = r.body();
-            head = new String(in.readNBytes(7), StandardCharsets.ISO_8859_1);
-            if (head.equals("#EXTM3U")) return hls(net, playlist(head, in), uri, url, page, limit);
+            var head = in.readNBytes(7);
+            var start = new String(head, StandardCharsets.ISO_8859_1);
+            if (start.equals("#EXTM3U")) return hls(net, playlist(head, in), uri, url, page, limit);
+            // a DASH manifest: XML with <MPD near the start
+            var more = new ByteArrayOutputStream();
+            more.writeBytes(head);
+            if (start.stripLeading().startsWith("<") || start.startsWith("\u00ef\u00bb\u00bf<")) more.writeBytes(in.readNBytes(1024));
+            if (more.toString(StandardCharsets.ISO_8859_1).contains("<MPD")) {
+                return dash(net, rest(more.toByteArray(), in), uri, url, page, limit);
+            }
         }
         var title = title(uri);
         int duration;
@@ -124,14 +131,33 @@ final class Web {
             picture = variant.uri();
             list = media(net, picture, page);
         }
-        var video = list;
-        var audio = sound == null ? null : media(net, sound, page);
-        var videoAt = picture;
-        var audioAt = sound;
-        int duration = video.live() ? 0 : (int) Math.round(video.seconds());
-        if (duration > LONGEST) throw new IOException("V\u00eddeo longo demais (mais de 6 horas)");
-        try (var probe = new Media(limited(new Parts(net, video, videoAt, edge(video), page), limit), new int[0][], false, 0, null)) {
-            probe.check();
+        var audio = sound == null ? null : new Track(media(net, sound, page), sound);
+        var video = new Track(list, picture);
+        return clip(net, video, audio, video.list().live() ? 0 : (int) Math.round(video.list().seconds()), url, page, limit);
+    }
+
+    private static Clip dash(Net net, byte[] text, URI uri, String url, String page, long limit) throws IOException {
+        var mpd = Dash.parse(text, uri);
+        var video = new Track(mpd.video().list(), mpd.video().file());
+        var audio = mpd.audio() == null ? null : new Track(mpd.audio().list(), mpd.audio().file());
+        return clip(net, video, audio, mpd.seconds(), url, page, limit);
+    }
+
+    /** segments (list, re-read from at when live) or a single file (list null) */
+    private record Track(Hls.Playlist list, URI at) {
+        boolean live() {
+            return list != null && list.live();
+        }
+    }
+
+    private static Clip clip(Net net, Track video, Track audio, int seconds, String url, String page, long limit) throws IOException {
+        if (seconds > LONGEST) throw new IOException("V\u00eddeo longo demais (mais de 6 horas)");
+        Source first = video.list() == null ? new Progressive(net, video.at().toString(), page)
+                : new Parts(net, video.list(), video.at(), edge(video.list()), page);
+        int duration;
+        try (var probe = new Media(limited(first, limit), new int[0][], false, 0, null)) {
+            int said = probe.check();
+            duration = video.list() == null && seconds == 0 ? said : seconds;
         }
         var title = title(Net.parse(url));
         return new Clip() {
@@ -152,29 +178,29 @@ final class Web {
 
             @Override
             public Media video(int[][] sizes, double start) throws IOException {
-                return from(video, videoAt, sizes, audio == null, start);
+                return from(video, sizes, audio == null, start);
             }
 
             @Override
             public Media audio(double start) throws IOException {
-                return audio == null ? null : from(audio, audioAt, new int[0][], true, start);
+                return audio == null ? null : from(audio, new int[0][], true, start);
             }
 
             // comeca no segmento do instante pedido: os anteriores nem sao baixados. Ao vivo, na borda
-            private Media from(Hls.Playlist list, URI at, int[][] sizes, boolean withSound, double start) throws IOException {
-                // ao vivo a lista de quando abriu ja pode ter andado
-                if (list.live()) return new Media(follow(at), sizes, withSound, 0, null);
+            private Media from(Track track, int[][] sizes, boolean withSound, double start) throws IOException {
+                var list = track.list();
+                if (list == null) return new Media(new Progressive(net, track.at().toString(), page), sizes, withSound, start, null);
+                if (list.live()) {
+                    // the playlist read on open may have moved on
+                    var now = media(net, track.at(), page);
+                    return new Media(new Parts(net, now, track.at(), edge(now), page), sizes, withSound, 0, null);
+                }
                 int first = 0;
                 double before = 0;
                 while (first < list.parts().size() - 1 && before + list.parts().get(first).seconds() <= start) {
                     before += list.parts().get(first++).seconds();
                 }
-                return new Media(new Parts(net, list, at, first, page), sizes, withSound, start - before, null);
-            }
-
-            private Parts follow(URI at) throws IOException {
-                var now = media(net, at, page);
-                return new Parts(net, now, at, edge(now), page);
+                return new Media(new Parts(net, list, track.at(), first, page), sizes, withSound, start - before, null);
             }
         };
     }
@@ -186,16 +212,22 @@ final class Web {
 
     private static Hls.Playlist media(Net net, URI uri, String page) throws IOException {
         try (var r = answered(net, uri.toString(), page, 0)) {
-            var list = Hls.parse(playlist("", r.body()), r.uri());
+            var list = Hls.parse(playlist(new byte[0], r.body()), r.uri());
             if (list.parts().isEmpty()) throw new IOException("Lista de v\u00eddeo sem segmentos");
             return list;
         }
     }
 
-    private static String playlist(String head, InputStream in) throws IOException {
-        var rest = in.readNBytes(PLAYLIST + 1);
-        if (rest.length > PLAYLIST) throw new IOException("Lista de v\u00eddeo grande demais");
-        return head + new String(rest, StandardCharsets.UTF_8);
+    private static String playlist(byte[] head, InputStream in) throws IOException {
+        return new String(rest(head, in), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] rest(byte[] head, InputStream in) throws IOException {
+        var more = in.readNBytes(PLAYLIST + 1);
+        if (more.length > PLAYLIST) throw new IOException("Lista de v\u00eddeo grande demais");
+        var all = Arrays.copyOf(head, head.length + more.length);
+        System.arraycopy(more, 0, all, head.length, more.length);
+        return all;
     }
 
     private static String title(URI uri) {

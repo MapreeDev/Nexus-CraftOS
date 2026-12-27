@@ -28,14 +28,14 @@ local function tags(html, low, name, inner, fn)
     i = e + 1
   end
 end
--- o melhor entre os <source>: mp4 e HLS antes do resto
+-- the best <source>: mp4, HLS and DASH before the rest
 local function source(base, list)
   local best, score
   for _, a in ipairs(list) do
     local u = link(base, a.src)
     local t = (a.type or ""):lower()
-    if u and not t:find("^audio/") and not t:find("dash") then
-      local s = (t:find("mp4") or t:find("mpegurl") or u:find("%.mp4") or u:find("%.m3u8")) and 2 or 1
+    if u and not t:find("^audio/") then
+      local s = (t:find("mp4") or t:find("mpegurl") or t:find("dash") or u:find("%.mp4") or u:find("%.m3u8") or u:find("%.mpd")) and 2 or 1
       if not score or s > score then best, score = u, s end
     end
   end

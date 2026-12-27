@@ -40,7 +40,7 @@ final class Hls {
     }
 
     // o resultado passa pela mesma regra de esquema de qualquer endereco
-    private static URI at(URI base, String ref) throws IOException {
+    static URI at(URI base, String ref) throws IOException {
         try {
             return Net.parse(base.resolve(ref.strip().replace(" ", "%20")).toString());
         } catch (IllegalArgumentException e) {
