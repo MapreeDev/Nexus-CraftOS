@@ -172,11 +172,17 @@ function M.request(o, cb)
   pending[id] = {to = to, cb = cb, timer = os.startTimer(o.timeout or M.TIMEOUT)}
   local function refuse(code) os.queueEvent("nexus_net", to, {v = 1, kind = "e", id = id, seq = 1, n = 1, data = "", code = code}) end
   local body = o.body or ""
-  if to == me and not ports[port] then return refuse("ECONNREFUSED") end
-  if to ~= me and not online() then return refuse("ENETUNREACH") end
-  if #body > M.MAXBODY then return refuse("EMSGSIZE") end
+  if to == me and not ports[port] then refuse("ECONNREFUSED") return id end
+  if to ~= me and not online() then refuse("ENETUNREACH") return id end
+  if #body > M.MAXBODY then refuse("EMSGSIZE") return id end
   local meta = {port = port, method = (o.method or (o.body and "POST" or "GET")):upper(), path = (path:gsub(" ", "%%20")), headers = o.headers or {}}
   if not send(to, "q", id, meta, body) then refuse("ENETUNREACH") end
+  return id
+end
+function M.cancel(id)
+  local p = pending[id]
+  if p then pending[id] = nil os.cancelTimer(p.timer) end
+  return p ~= nil
 end
 
 ---------------------------------------------------------------- no lugar do http do CraftOS (navegador)

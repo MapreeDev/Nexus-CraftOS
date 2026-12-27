@@ -1,6 +1,9 @@
 -- web: navegador com HTML e CSS de verdade, no computador e nos monitores
 local DIR = "/nexus"
-local W = dofile(DIR .. "/webnet.lua")
+-- rede do jogo (ws/http em pcN): no lugar do http do CraftOS, que nao enxerga outros computadores
+local net = assert(loadfile(DIR .. "/net.lua", nil, _ENV))()
+local http = net.wrap(http)
+local W = assert(loadfile(DIR .. "/webnet.lua", nil, _ENV))(http)
 local E = assert(loadfile(DIR .. "/engine/init.lua", nil, _ENV))(DIR .. "/engine")
 local tv = assert(loadfile(DIR .. "/tv.lua", nil, _ENV))()
 local native = term.current()
@@ -85,6 +88,7 @@ local function address(s)
   if s:lower():match("^%s*nexusnet%s*$") then return "local/nexusnet" end
   local q = s:match("^%s*[yY][tT] +(.-)%s*$")
   if q and q ~= "" then return "https://www.youtube.com/results?search_query=" .. W.urlencode(q) end
+  if not s:find("://") and net.parse("http://" .. s) then return "http://" .. s end
   return W.normalize(s)
 end
 
@@ -661,6 +665,7 @@ local function request(u, method, body, headers, cb)
   for k, x in pairs(headers or {}) do h[k] = x end
   local post = method == "POST"
   u = u:gsub("#.*", "")
+  if not u:match("^%a[%w+.-]*:") then u = W.resolve(s.url, u) or u end -- fetch("/api")
   local ok = (method == "GET" or post) and u:match("^https?://")
     and pcall(http.request, {url = u, headers = h, body = post and (body or "") or nil, method = method, binary = true, timeout = 8})
   if not ok then s.tasks[#s.tasks + 1] = function() cb(0, "", "", u) end os.queueEvent("web_js") return end
@@ -1306,7 +1311,7 @@ drawAll()
 local arg1 = table.concat({...}, " ")
 url = arg1 ~= "" and address(arg1) or "local/home"
 go(url, true)
-local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter)
+local ok, err = pcall(parallel.waitForAny, ui, worker, imager, scripter, net.run)
 for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end

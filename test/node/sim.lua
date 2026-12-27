@@ -127,7 +127,7 @@ function M.world()
         return unpack(e)
       end,
     }
-    env.os, env.fs, env._G = os_, fs, env
+    env.os, env.fs, env._G, env._ENV = os_, fs, env, env
     env.peripheral = {
       getNames = function() return C.modem and {"back"} or {} end,
       hasType = function(_, t) return t == "modem" end,

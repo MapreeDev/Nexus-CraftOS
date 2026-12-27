@@ -486,15 +486,27 @@ native = obj{
       redirect = R.T(redirect), timeout = type(timeout) == "number" and timeout > 0 and timeout / 1000 or nil}
     if body ~= nil and body ~= NULL then o.body = bytes(body) end
     hold(1)
+    local live, id = true, nil
     local function done(err, status, h, data)
+      if not live then return end
+      live = false
       hold(-1)
       guard(R.call, cb, nil, err or NULL, status or 0, h and headerObj(h) or obj(), data and R.bytes.pour(data) or NULL)
       drain()
     end
-    if net.parse(url) then return net.request(o, done) end
-    if not (http and http.request(o)) then return later(function() done("ENOTFOUND") end) end
-    waiting[url] = waiting[url] or {}
-    table.insert(waiting[url], done)
+    local cancel = fn(function()
+      if not live then return end
+      live = false
+      hold(-1)
+      if id then net.cancel(id) end
+    end)
+    if net.parse(url) then id = net.request(o, done)
+    elseif not (http and http.request(o)) then later(function() done("ENOTFOUND") end)
+    else
+      waiting[url] = waiting[url] or {}
+      table.insert(waiting[url], done)
+    end
+    return cancel
   end),
 }
 

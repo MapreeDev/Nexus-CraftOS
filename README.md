@@ -43,6 +43,14 @@ Para ter som, encoste um speaker no computador. O YouTube pode recusar vÃ­deos; 
 
 O [NexusNet](nexusnet/README.md) mantÃ©m uma pasta `/shared` igual em todos os computadores da base, por modem, e se atualiza sozinho. Abra pelo botÃ£o **NexusNet** da pÃ¡gina inicial: um PC vira o LAB e os outros o encontram.
 
+## Node
+
+`node arquivo.js [args]`, `node -e "código"` ou só `node` (REPL; `.exit` sai, Ctrl+T encerra) rodam JavaScript no computador, sem DOM. O motor é o mesmo do navegador.
+
+- `require` e `import`, `node_modules` e `package.json` (só `main` e `type`), módulos `events`, `path`, `fs`, `util`, `assert`, `url`, `querystring`, `os`, `timers`, `process`, `buffer`, `http`/`https` e `fetch`.
+- O CC: Tweaked não escuta TCP. `server.listen(8080)` atende pela rede do jogo (modem com ou sem fio): o endereço é `http://pcN:8080/`, com N = id do computador, e o navegador Nexus abre esse endereço. `localhost` funciona sem modem. Corpo de até 256 KB.
+- Fora: `net`/`tls`, `child_process`, `cluster`, streams completos, `npm install`, WebAssembly, `import ... with {}`.
+
 ## Desenvolver
 
 - `src/`: cÃ³pia exata do que vai para o computador. `nexus.lua` abre `nexus/web.lua`; o motor fica em `nexus/engine/`.
