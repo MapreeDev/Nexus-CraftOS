@@ -98,8 +98,9 @@ final class SoundCloudTest {
         for (var f : new String[] {"f0.m4s", "f1.m4s"}) whole.write(Files.readAllBytes(fix.resolve("web").resolve(f)));
         site.files.put("/whole.m4s", whole.toByteArray());
         site.put("/f.m3u8", "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4.0,\nwhole.m4s\n#EXT-X-ENDLIST\n");
-        double middle = play(new SoundCloud.Track(net, "music", 4, site.url("/f.m3u8"), true, null), 3);
-        check(Math.abs(middle - 1) < 0.2, "from 3 s of 4: " + middle);
+        var one = new SoundCloud.Track(net, "music", 4, site.url("/f.m3u8"), true, null);
+        double full = play(one, 0), middle = play(one, 3);
+        check(full > 3.8 && Math.abs(full - 3 - middle) < 0.1, "from 3 s of " + full + ": " + middle);
         double file = play(new SoundCloud.Track(net, "music", 2, site.url("/clip.mp4"), false, null), 0);
         check(Math.abs(file - 2) < 0.2, "file: " + file);
     }

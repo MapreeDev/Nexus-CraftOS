@@ -2,6 +2,7 @@ package dev.mapree.nexusrelay;
 
 import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.InfoItem;
+import org.schabi.newpipe.extractor.Page;
 import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.channel.ChannelInfo;
 import org.schabi.newpipe.extractor.channel.tabs.*;
@@ -22,6 +23,7 @@ final class SoundCloud {
     static final Pattern TRACK = Pattern.compile(NAME + "/(?!(?:tracks|albums|sets|reposts|followers|following|likes|comments|popular-tracks)$)" + NAME);
     /** artist or artist/sets/name */
     static final Pattern LIST = Pattern.compile(NAME + "(?:/sets/" + NAME + ")?");
+    private static final int MOST = 30; // tracks on the page of an artist or playlist
     // an address is signed for about the length of the track: a later opening asks for a new one
     private static final long FRESH = 60_000, PAGE = 900_000;
 
@@ -123,12 +125,20 @@ final class SoundCloud {
         return page("list " + path, () -> {
             if (path.contains("/")) {
                 var info = PlaylistInfo.getInfo(ServiceList.SoundCloud, SITE + path);
-                return new Listing(info.getName(), items(info.getRelatedItems(), 30));
+                // only the first few come whole; the others are asked for a page at a time
+                List<InfoItem> all = new ArrayList<>(info.getRelatedItems());
+                var next = info.getNextPage();
+                for (int i = 0; i < 3 && all.size() < MOST && Page.isValid(next); i++) {
+                    var more = PlaylistInfo.getMoreItems(ServiceList.SoundCloud, SITE + path, next);
+                    all.addAll(more.getItems());
+                    next = more.getNextPage();
+                }
+                return new Listing(info.getName(), items(all, MOST));
             }
             var info = ChannelInfo.getInfo(ServiceList.SoundCloud, SITE + path);
             var tab = info.getTabs().stream().filter(t -> t.getContentFilters().contains(ChannelTabs.TRACKS)).findFirst();
             return new Listing(info.getName(), tab.isEmpty() ? List.of()
-                    : items(ChannelTabInfo.getInfo(ServiceList.SoundCloud, tab.get()).getRelatedItems(), 30));
+                    : items(ChannelTabInfo.getInfo(ServiceList.SoundCloud, tab.get()).getRelatedItems(), MOST));
         });
     }
 
