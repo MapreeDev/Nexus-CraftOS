@@ -135,6 +135,18 @@ Quem joga não instala nada a mais. O relay também pode rodar fora do jogo. Op�
 
 Encoste um speaker no computador para ouvir. Numa página com vídeo, o Nexus mostra um botão para tocar. Um arquivo de vídeo aberto em **Arquivos** pode ter até 8 MB.
 
+### Atualizar todos os aparelhos de uma vez
+
+Um computador, a central, atualiza o Nexus de todos os outros: computadores, celulares (pocket computers) e turtles.
+
+1. Na central, abra **Aparelhos** e aperte **Usar este PC como central**. Ele reinicia. Deixe-o ligado, com um modem.
+2. Em cada aparelho, uma vez: encoste um modem, rode `nexus update` e depois `nexus join`. Ele reinicia.
+3. Daí em diante, aperte **Atualizar todos** em **Aparelhos** (ou rode `nexus update all` na central).
+
+A página mostra o que aconteceu com cada aparelho. Um que estava desligado ou longe é atualizado assim que volta. Um Nexus aberto reabre sozinho, e os outros programas continuam rodando. `nexus leave` tira um aparelho.
+
+A ordem só diz "atualize": os arquivos sempre vêm deste repositório. Isso não é protegido: quem tiver um modem no alcance pode fingir ser a central e fazer um aparelho baixar de novo o Nexus publicado.
+
 ### Speakers em outros cômodos, sem cabo
 
 O som de um vídeo também pode sair nos speakers de outros computadores.

@@ -343,6 +343,7 @@ printError(%q)
 end
 
 settings.set("nexus.lang", lang)
+settings.set("nexus.updated", os.epoch("utc")) -- which devices are behind (nexus/fleet.lua)
 pcall(settings.save) -- full disk: the choice holds until the computer restarts
 print(t("install.done"))
 if root ~= "" then print(t("install.keep_disk")) end

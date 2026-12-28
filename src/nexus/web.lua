@@ -556,7 +556,7 @@ local function render(p, ready_, quiet, measure, laid)
         r.title = i18n.t("web.unstyled_tag") .. " " .. (r.title or "")
       end
       pg = r
-      pg.home, pg.net, pg.files, pg.data, pg.sound, pg.media, pg.verified = p.home, p.net, p.files, p.data, p.sound, p.media, p.verified
+      pg.home, pg.net, pg.files, pg.data, pg.sound, pg.fleet, pg.media, pg.verified = p.home, p.net, p.files, p.data, p.sound, p.fleet, p.media, p.verified
       made[key] = pg
     end
     v.page = pg
@@ -1255,7 +1255,7 @@ local function work(j)
       if why then html = errorHtml(j.url, why)
       else html, images, own = nav.mod("files").page(j.url) end
       for u, d in pairs(images or {}) do bytes[u] = d end
-    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/dados" then html = data.page() elseif j.url == "local/rede" then html = net.sites() elseif j.url == "local/peripherals" then html = nav.mod("peripherals").page() elseif j.url == "local/sound" then html = nav.mod("speakers").page() else
+    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/dados" then html = data.page() elseif j.url == "local/rede" then html = net.sites() elseif j.url == "local/peripherals" then html = nav.mod("peripherals").page() elseif j.url == "local/sound" then html = nav.mod("speakers").page() elseif j.url == "local/fleet" then html = nav.mod("fleet").page() else
       setStatus(i18n.t("web.opening"))
       -- page of the game network: says whether it came verified (net.verify)
       local b, kind, code, final
@@ -1285,6 +1285,7 @@ local function work(j)
     p.title = p.title or j.url
     p.verified = j.verified
     p.sound = j.url == "local/sound"
+    p.fleet = j.url == "local/fleet"
     p.home, p.net, p.files, p.data = j.url == "local/home", j.url == "local/nexusnet", own, j.url == "local/dados"
     if not disk and (html:find("<[vViI][iIfF]") or html:find("og:video", 1, true) or html:find("VideoObject", 1, true)) then
       p.media = nav.mod("media").page(html, j.url)
@@ -1629,6 +1630,7 @@ local function click(v, x, y)
   if hit == "browser:arquivos" and pg.home then go("local/arquivos") return end
   if hit == "browser:peripherals" and pg.home then go("local/peripherals") return end
   if hit == "browser:sound" and pg.home then go("local/sound") return end
+  if hit == "browser:fleet" and pg.home then os.queueEvent("nexus_fleet", "look") go("local/fleet") return end
   if hit == "browser:rede" and pg.home then go("local/rede") return end
   if hit == "browser:lang" and pg.home then nav.language() return end
   -- only the explorer's own pages reach the disk
@@ -1642,6 +1644,11 @@ local function click(v, x, y)
   if site then data.clear(site ~= "*" and site or nil) go("local/dados", true) return end
   local what, who = hit:match("^browser:speaker:(%a+):(%d*)$")
   if what and pg.sound then nav.mod("speakers").tap(what, tonumber(who)) go("local/sound", true) return end
+  what, who = hit:match("^browser:fleet:(%a+):(%d*)$")
+  if what and pg.fleet then
+    if nav.mod("fleet").tap(what, tonumber(who)) then nav.restart, alive = true, false end
+    return
+  end
   local role = pg.net and hit:match("^browser:net:(%a+)$")
   if role then netRole, alive = role, false return end
   -- the tap opened a menu shown only by :hover: the next tap follows the link
@@ -1683,6 +1690,8 @@ function nav.play(target)
 end
 local function ui()
   nav.ui = coroutine.running()
+  local shared = (_ENV or _G)._G or _G
+  local installed = shared.__nexus_updated -- fleet.lua changes it after an update made beside the browser
   local timer, ctrl
   local ZKEY = {}
   for d, names in pairs{[1] = {"equals", "numPadAdd"}, [-1] = {"minus", "numPadSubtract"}, [0] = {"zero", "numPad0"}} do
@@ -1691,11 +1700,16 @@ local function ui()
   while alive do
     local e = {os.pullEvent()}
     local k, main = e[1], views[#views]
+    if shared.__nexus_updated ~= installed then nav.reopen, alive = true, false break end
     if (k == "key" or k == "key_up") and (e[2] == keys.leftCtrl or e[2] == keys.rightCtrl) then ctrl = k == "key" end
     local asked = identity.event(e) -- the identity notice uses the input before the page
     -- gesture on the page (not on the browser bars): unlocks its sound
     if not asked and js and (k == "char" or k == "key" or (k == "mouse_click" or k == "monitor_touch") and e[4] > 1) then sound.gesture(js) end
     if asked then
+    elseif k == "nexus_fleet_news" then nav.news = nav.news or os.startTimer(0.5) -- many devices answer at once: one reload
+    elseif k == "timer" and e[2] == nav.news then
+      nav.news = nil
+      if url == "local/fleet" and not F.active() then go(url, true) end
     elseif k == "web_save" then nav.saving = os.startTimer(2)
     elseif k == "timer" and e[2] == nav.saving then nav.saving, nav.unsaved = nil, nil data.save()
     elseif versionReply(e) or k == "timer" and nav.timer(e[2]) then -- new version notice; link held by the script
@@ -1802,7 +1816,7 @@ for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end
     v.t.setBackgroundColor(colors.black) v.t.setTextColor(colors.white) v.t.clear() v.t.setCursorPos(1, 1)
-    if not alive and v.touch and not nav.speaker then v.t.write(i18n.t(netRole and "web.installing_nexusnet" or "launcher.updating")) end
+    if not alive and v.touch and not nav.speaker and not nav.restart then v.t.write(i18n.t(netRole and "web.installing_nexusnet" or "launcher.updating")) end
   end)
 end
 if not ok then error(err, 0) end
@@ -1820,4 +1834,5 @@ if netRole then -- the installer restarts the PC; if it comes back, something we
 end
 if nav.speaker then return "speaker" end
 if nav.reopen then return "reopen" end
+if nav.restart then return "restart" end
 if not alive then return "update" end -- nexus.lua updates and reopens

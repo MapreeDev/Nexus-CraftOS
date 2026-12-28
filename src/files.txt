@@ -16,6 +16,7 @@ nexus/engine/webp.lua
 nexus/engine/webpl.lua
 nexus/fetch.lua
 nexus/files.lua
+nexus/fleet.lua
 nexus/frame.lua
 nexus/get.lua
 nexus/gpu.lua

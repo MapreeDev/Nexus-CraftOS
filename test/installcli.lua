@@ -54,6 +54,7 @@ settings = {get = function(k, d) if prefs[k] == nil then return d end return pre
   set = function(k, v) prefs[k] = v end, save = function() return true end}
 shell = {getRunningProgram = function() return running end}
 sleep = function() end
+os.epoch = function() return 5000 end
 http = {get = function(o)
   local n = o.url:match("^base/(.*)") or o.url:match("/src/(.*)")
   local body = n and real("src/" .. n) or INSTALLER
@@ -309,6 +310,17 @@ for _, size in ipairs{{51, 19}, {39, 13}, {26, 20}} do
     end
   end
 end
+-- the update a central asks for (nexus/fleet.lua) runs this installer beside another program: nothing on its screen
+reset()
+assert(install("base/", nil, "--lang", "pt"))
+files["nexus/web.lua"], NEXUS_DIR, running, screen, prefs["nexus.updated"] = "old", "/nexus", "nexus.lua", {"PROGRAM"}, nil
+loadfile = function(path) return native((path:gsub("^/nexus", "src/nexus"))) end
+local F = assert(loadfile("/nexus/fleet.lua"))(nil, function(k) return k end)
+local updated, why = F.update()
+loadfile = native
+assert(updated, "failed: " .. tostring(why))
+assert(files["nexus/web.lua"] ~= "old" and prefs["nexus.updated"] == 5000, "failed: not updated")
+assert(screen[1] == "PROGRAM" and not screen[2], "failed: drew over the program:\n" .. text())
 -- the installation may be on a disk: a "/nexus/..." path in the code would miss it
 for name in real("src/files.txt"):gmatch("[^\n]+") do
   if name:find("%.lua$") then

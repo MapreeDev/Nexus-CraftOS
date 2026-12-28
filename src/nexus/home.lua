@@ -2,7 +2,7 @@
 local VERSION, new, zap, t = ...
 local apps = {{t("home.video"), "browser:edit:play ", t("home.video_hint")}, {t("files.title"), "browser:arquivos", t("home.files_hint")},
   {t("peripherals.title"), "browser:peripherals", t("home.peripherals_hint")}, {t("sound.title"), "browser:sound", t("home.sound_hint")},
-  {"NexusNet", "browser:nexusnet", t("home.nexusnet_hint")}, {"Doom", "browser:doom", t("home.doom_hint")}, {t("home.lan"), "browser:rede", t("home.lan_hint")}}
+  {t("fleet.title"), "browser:fleet", t("home.fleet_hint")}, {"NexusNet", "browser:nexusnet", t("home.nexusnet_hint")}, {"Doom", "browser:doom", t("home.doom_hint")}, {t("home.lan"), "browser:rede", t("home.lan_hint")}}
 if zap then apps[#apps + 1] = {"Zap", "http://pc" .. zap .. "/", t("home.zap_hint")} end
 local function links(class, list)
   local out = {'<div class="' .. class .. '">'}

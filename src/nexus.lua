@@ -1,5 +1,5 @@
 -- Nexus: browser for CraftOS
--- usage: nexus [site or search] | nexus update | nexus speaker      Ctrl+T exits
+-- usage: nexus [site or search] | nexus update [all] | nexus join [central] | nexus leave | nexus speaker      Ctrl+T exits
 local args = {...}
 NEXUS_DIR = "/" .. fs.combine(fs.getDir(shell.getRunningProgram()), "nexus") -- here or on a disk
 local t = assert(loadfile(NEXUS_DIR .. "/i18n.lua", nil, _ENV))(NEXUS_DIR).t
@@ -24,8 +24,32 @@ if #args == 1 and args[1] == "update" then
   return
 end
 
--- this computer plays the sound another one sends
-local function speaker() return assert(loadfile(NEXUS_DIR .. "/speaker.lua", nil, _ENV))(NEXUS_DIR, t) end
+-- one computer updates the others (nexus/fleet.lua)
+local function fleet() return assert(loadfile(NEXUS_DIR .. "/fleet.lua", nil, _ENV))(nil, t) end
+if args[1] == "fleet" and (#args == 1 or #args == 2 and args[2] == "first") then return fleet().run(args[2] == "first") end
+if #args == 2 and args[1] == "update" and args[2] == "all" then
+  if fleet().central() ~= os.getComputerID() then printError(t("fleet.not_central")) return end
+  os.queueEvent("nexus_fleet", "order")
+  print(t("fleet.ordered"))
+  return
+end
+if args[1] == "join" and (#args == 1 or #args == 2 and tonumber(args[2])) then
+  local joined, why = fleet().join(tonumber(args[2]))
+  if not joined then printError(why) return end
+  sleep(2)
+  os.reboot()
+  return
+end
+if #args == 1 and args[1] == "leave" then
+  fleet().leave()
+  print(t("fleet.left"))
+  return
+end
+
+-- this computer plays the sound another one sends; "reload": Nexus was updated meanwhile
+local function speaker()
+  repeat local e = assert(loadfile(NEXUS_DIR .. "/speaker.lua", nil, _ENV))(NEXUS_DIR, t) until e ~= "reload"
+end
 if #args == 1 and args[1] == "speaker" then return speaker() end
 
 local tries = 0
@@ -35,6 +59,7 @@ while tries < 5 do
   local ok, e = pcall(f, table.unpack(args))
   assert(loadfile(NEXUS_DIR .. "/get.lua", nil, _ENV))().release() -- closed: its parts may leave a full disk
   if ok and e == "speaker" then return speaker() end
+  if ok and e == "restart" then os.reboot() return end
   if e == "Terminated" or ok and e ~= "update" and e ~= "reopen" then return end
   if e == "reopen" then -- already updated: just open again
     args = {}

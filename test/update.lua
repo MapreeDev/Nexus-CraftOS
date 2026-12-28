@@ -124,6 +124,9 @@ eq(returned, "update", "signal for nexus.lua")
 local function launcher(installer, results, ...)
   local runs, log, env = {}, {}, {}
   env.pcall, env.error, env.tostring, env.table, env.assert = pcall, error, tostring, table, assert
+  env.tonumber = tonumber
+  env.os = {getComputerID = function() return 1 end, reboot = function() log[#log + 1] = "reboot" end,
+    queueEvent = function(...) log[#log + 1] = table.concat({...}, " ") end}
   -- the installer runs in the program's environment, as in the game
   env.load = function(s, name) local f, e = load(s, name) if f then setfenv(f, env) end return f, e end
   env.print = function(s) log[#log + 1] = tostring(s) end
@@ -143,6 +146,13 @@ local function launcher(installer, results, ...)
     if p == "/nexus/i18n.lua" then return lf("src/nexus/i18n.lua") end
     if p == "/nexus/lang/en.lua" then return lf("src/nexus/lang/en.lua") end
     if p == "/nexus/get.lua" then return function() return {release = function() log[#log+1] = "released" end} end end
+    if p == "/nexus/fleet.lua" then
+      return function()
+        return {central = function() return results.central end, leave = function() log[#log + 1] = "left" end,
+          join = function(id) log[#log + 1] = "join " .. tostring(id) if results.alone then return nil, "nobody" end return true end,
+          run = function(first) log[#log + 1] = "service " .. tostring(first) end}
+      end
+    end
     eq(p, "/nexus/web.lua", "opens the browser")
     return function(...)
       runs[#runs + 1] = select("#", ...)
@@ -181,5 +191,20 @@ runs, text = launcher('error("Terminated", 0)', {}, "update")
 eq(#runs, 0, "Ctrl+T during nexus update quits") eq(text:find("Terminated", 1, true), nil, "Ctrl+T is not an error")
 runs = launcher(nil, {}, "update", "minecraft")
 eq(#runs, 1, "a search that starts with update still opens the browser")
+
+-- one computer updating the others: the commands
+local function says(want, results, ...)
+  local n, out = launcher(nil, results, ...)
+  eq(#n, 0, want .. ": the browser stays closed")
+  eq(out:find(want, 1, true) ~= nil, true, want .. " in: " .. out)
+  return out
+end
+says("nexus_fleet order", {central = 1}, "update", "all")
+eq(says(assert(loadfile("src/nexus/lang/pt.lua"))()["fleet.not_central"], {central = 2}, "update", "all"):find("nexus_fleet", 1, true), nil, "a member gives no order")
+eq(says("join nil", {}, "join"):find("reboot", 1, true) ~= nil, true, "joining restarts") says("join 12", {}, "join", "12")
+eq(says("nobody", {alone = true}, "join"):find("reboot", 1, true), nil, "no central, no restart")
+says("left", {}, "leave") says("service false", {}, "fleet") says("service true", {}, "fleet", "first")
+runs = launcher(nil, {}, "join", "minecraft") eq(#runs, 1, "a search that starts with join")
+runs = launcher(nil, {"restart"}, "shop.test") eq(#runs, 1, "a restart does not reopen")
 
 print(fails == 0 and "UPDATE OK" or fails .. " failures")

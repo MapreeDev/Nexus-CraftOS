@@ -135,6 +135,18 @@ Players install nothing extra. The relay can also run outside the game. Options,
 
 Put a speaker next to the computer to hear them. On a page with a video, Nexus shows a button to play it. A video file opened in **Files** can be up to 8 MB.
 
+### Update every device at once
+
+One computer, the central, updates Nexus on all the others: computers, pocket computers and turtles.
+
+1. On the central, open **Devices** and press **Make this the central**. It restarts. Leave it on, with a modem.
+2. On each device, once: attach a modem, run `nexus update` and then `nexus join`. It restarts.
+3. From then on, press **Update all** in **Devices** (or run `nexus update all` on the central).
+
+The page shows what happened to each device. One that is off or out of range is updated as soon as it is back. An open Nexus reopens by itself, and other programs keep running. `nexus leave` takes a device out.
+
+The order says only "update": the files always come from this repository. It is not protected: anyone with a modem in range can pretend to be the central and make a device download the published Nexus again.
+
 ### Speakers in other rooms, without cables
 
 The sound of a video can also play on speakers of other computers.

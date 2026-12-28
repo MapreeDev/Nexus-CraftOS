@@ -117,6 +117,8 @@ end
 
 look()
 draw()
+local shared = (_ENV or getfenv())._G or _G
+local installed = shared.__nexus_updated
 local timer
 while true do
   local e = {os.pullEvent()}
@@ -140,6 +142,7 @@ while true do
     local m = heard(e)
     if m then receive(m) end
   end
+  if not stream and shared.__nexus_updated ~= installed then return "reload" end
   if stream then
     feed()
     timer = timer or os.startTimer(0.05)
