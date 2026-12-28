@@ -69,7 +69,7 @@ This mode has video, public addresses, Doom and the graphics card. It does not h
 
 ## Video
 
-Sources: YouTube, videos on other sites (MP4, WebM, TS and others), HLS (including live), DASH (on demand only), and files from a computer's disk.
+Sources: YouTube, SoundCloud (the cover stays on the screen), videos on other sites (MP4, WebM, TS and others), HLS (including live), DASH (on demand only), and files from a computer's disk.
 
 Limits:
 

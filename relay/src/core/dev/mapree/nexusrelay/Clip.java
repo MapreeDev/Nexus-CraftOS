@@ -14,8 +14,13 @@ interface Clip {
         return false;
     }
 
-    /** the picture, from "start"; with the sound too when audio() is null */
+    /** the picture, from "start"; with the sound too when audio() is null. Null: only sound, with cover() on the screen */
     Media video(int[][] sizes, double start) throws IOException;
+
+    /** image file shown when there is no picture; null when there is none */
+    default byte[] cover() throws IOException {
+        return null;
+    }
 
     /** the sound, when it comes apart from the picture */
     default Media audio(double start) throws IOException {

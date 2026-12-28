@@ -99,6 +99,7 @@ In the video player: Space pauses, Left / Right jump 10 seconds, Up / Down chang
 | `tweaked.cc` | opens the site |
 | any words | searches on DuckDuckGo |
 | `yt cats` | searches YouTube (needs the relay) |
+| `sc lofi` | searches SoundCloud (needs the relay) |
 | `play cats` or `play <address>` | opens the video player (needs the relay) |
 | `nexusnet` | shared folder page |
 | `local/dados` | what sites saved on this computer |
@@ -110,7 +111,7 @@ In the video player: Space pauses, Left / Right jump 10 seconds, Up / Down chang
 
 | Without the relay | The relay adds |
 |---|---|
-| Websites, pictures, forms, logins, JavaScript | Video with sound: YouTube, videos on sites, video files on your disk |
+| Websites, pictures, forms, logins, JavaScript | Video with sound: YouTube, SoundCloud, videos on sites, video files on your disk |
 | Monitors, and a list of every attached peripheral | Doom (the server owner turns it on) |
 | Files: pages, text, pictures, `.dfpwm`, `.bimg`, `.nfp` | A public internet address for a program on your computer (off by default) |
 | Sites between computers, `.local` names, NexusNet, Node | 3D graphics (WebGPU), if it also has a graphics card |
@@ -179,6 +180,7 @@ To turn JavaScript on again: `set nexus.js true`.
 - **Some sites do not open** or look incomplete: very large pages, sites built on heavy JavaScript, and sites that block unknown browsers.
 - **No DRM.** Protected videos do not play. Videos behind a login or captcha do not play either. Nexus does not get around any block.
 - YouTube may refuse to give a video.
+- Some SoundCloud tracks are protected or only for subscribers: those do not play.
 - Forms do not upload files.
 - A computer in the game is slow. Heavy pages take a while.
 

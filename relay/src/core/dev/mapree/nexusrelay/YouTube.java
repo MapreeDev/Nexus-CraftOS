@@ -42,14 +42,24 @@ final class YouTube {
         }
     }
 
-    record Item(String id, String title, String channel, long seconds) {}
+    record Item(String id, String title, String channel, long seconds) implements Relay.Card {
+        @Override
+        public String link() {
+            return "https://www.youtube.com/watch?v=" + id;
+        }
+
+        @Override
+        public String image() {
+            return "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg";
+        }
+    }
 
     record Listing(String title, List<Item> items) {}
 
     private static final Pattern CHANNEL = Pattern.compile("(channel/|c/|user/|@)([\\p{L}\\p{N}._-]{1,64})");
     private static final Pattern PLAYLIST = Pattern.compile("[\\w-]{10,64}");
 
-    private record Cached<T>(long until, T value) {}
+    record Cached<T>(long until, T value) {}
 
     // open movies from Blender (CC BY), straight from the official site: they play even when YouTube refuses
     private static final String B = "https://download.blender.org/";
@@ -70,7 +80,8 @@ final class YouTube {
     private static final Map<String, Cached<Listing>> LISTS = new ConcurrentHashMap<>();
     private static boolean ready;
 
-    private static synchronized void init() {
+    /** the extractor, shared with SoundCloud */
+    static synchronized void init() {
         if (!ready) NewPipe.init(new Http(), new Localization("pt", "BR"), new ContentCountry("BR"));
         ready = true;
     }

@@ -64,18 +64,35 @@ local function netPage()
   return table.concat(out)
 end
 
--- ===== YouTube =====
--- returns "video", id  or  "page", path on the relay  or  nothing
-local function youtube(u)
+-- ===== YouTube and SoundCloud =====
+-- SoundCloud: first parts of an address that are not an artist, and second parts that are not a track
+local NOT_ARTIST, NOT_TRACK = {}, {}
+for w in ("charts discover download imprint jobs login logout messages mobile notifications pages people popular search settings signin signup stations stream tags terms-of-use upload you"):gmatch("%S+") do NOT_ARTIST[w] = true end
+for w in ("albums comments followers following likes popular-tracks reposts sets tracks"):gmatch("%S+") do NOT_TRACK[w] = true end
+local function soundcloud(path)
+  local q = path:match("^/search[^?]*%?.-q=([^&#]*)")
+  if q then return "page", "/sc/search?q=" .. q end
+  path = path:gsub("[?#].*", ""):gsub("/+$", ""):lower()
+  if path == "" or path == "/discover" then return "page", "/sc/home" end
+  local artist, rest = path:match("^/([%w_%-]+)(.*)$")
+  if not artist or NOT_ARTIST[artist] then return end
+  local track = rest:match("^/([%w_%-]+)$")
+  if track and not NOT_TRACK[track] then return "video", "sc=" .. artist .. "/" .. track end
+  if rest:match("^/sets/[%w_%-]+$") then return "page", "/sc/list?p=" .. artist .. rest end
+  if rest == "" or rest == "/tracks" or rest == "/popular-tracks" then return "page", "/sc/list?p=" .. artist end
+end
+-- returns "video", what the relay opens  or  "page", path on the relay  or  nothing
+local function streaming(u)
   local host, path = u:match("^https?://([^/?]+)(.*)$")
   if not host then return end
   host = host:lower():gsub("^www%.", ""):gsub("^m%.", "")
   local id
+  if host == "soundcloud.com" then return soundcloud(path) end
   if host == "youtu.be" then id = path:match("^/([%w_%-]+)")
   elseif host ~= "youtube.com" then return
   elseif path:match("^/watch%?") then id = path:match("[?&]v=([%w_%-]+)")
   else id = path:match("^/shorts/([%w_%-]+)") or path:match("^/embed/([%w_%-]+)") end
-  if id and #id == 11 then return "video", id end
+  if id and #id == 11 then return "video", "v=" .. id end
   if path == "" or path == "/" then return "page", "/home" end
   local q = path:match("^/results%?.-search_query=([^&]*)")
   if q then return "page", "/search?q=" .. q end
@@ -104,6 +121,8 @@ local function address(s)
   if s:lower():match("^%s*nexusnet%s*$") then return "local/nexusnet" end
   local q = s:match("^%s*[yY][tT] +(.-)%s*$")
   if q and q ~= "" then return "https://www.youtube.com/results?search_query=" .. W.urlencode(q) end
+  q = s:match("^%s*[sS][cC] +(.-)%s*$")
+  if q and q ~= "" then return "https://soundcloud.com/search?q=" .. W.urlencode(q) end
   if not s:find("://") and net.parse("http://" .. s) then return "http://" .. s end
   -- ws://zap.local in the bar opens the site: the page makes the connection itself
   local ws = s:match("^%s*wss?(://.*)$")
@@ -1219,13 +1238,13 @@ local function work(j)
       os.queueEvent("web_done", url)
       return
     end
-    local yt, id = youtube(j.url)
+    local yt, id = streaming(j.url)
     local tv = yt and not nav.part("video") and nav.mod("tv")
     local via = tv and tv.find()
     if yt == "video" and via then -- the player runs in the ui tab
       if j.gen ~= gen then error(CANCEL, 0) end
       queue, nav.auto = {}, nil
-      nav.watch("v=" .. id, via, true)
+      nav.watch(id, via, true)
       return
     end
     pics, queue, ready, notes, born = {}, {}, {}, {}, os.epoch("utc")
@@ -1252,6 +1271,7 @@ local function work(j)
         if not j.post then key, j.key = final, final end
       end
       if via and not code then html = errorHtml(j.url, i18n.t("web.video_service_down", {err = tostring(b)}))
+      elseif via and code == 404 and id:find("^/sc/") then html = errorHtml(j.url, i18n.t("tv.relay_no_soundcloud"))
       elseif via then html = code < 400 and i18n.page(b) or errorHtml(j.url, i18n.relay(tostring(b)))
       elseif not b then html = errorHtml(j.url, kind)
       elseif not b:find("%S") then html = errorHtml(j.url, i18n.t("web.empty_page", {code = code}))
@@ -1634,7 +1654,7 @@ local function click(v, x, y)
     if u then nav.follow(u) end
   end
 end
--- leave: the page is the video itself (YouTube); on leaving, go back to the previous one
+-- leave: the page is the video itself (YouTube, SoundCloud); on leaving, go back to the previous one
 function nav.watch(query, relay, leave)
   video, status = {query = query, relay = relay, leave = leave}, ""
   os.queueEvent("web_tv")
@@ -1649,7 +1669,7 @@ function nav.play(target)
     drawAll()
   end
   local found, why = nav.mod("media").resolve(target, url, function(u)
-    local kind, id = youtube(u)
+    local kind, id = streaming(u)
     return kind == "video" and id or nil
   end)
   if not found then return say(why) end
@@ -1659,7 +1679,7 @@ function nav.play(target)
   local via = nav.mod("tv").find()
   if not via then return say(i18n.t("web.no_relay_jar")) end
   setStatus("")
-  nav.watch(found.id and "v=" .. found.id or "u=" .. W.urlencode(found.url) .. "&r=" .. W.urlencode(found.ref), via)
+  nav.watch(found.id or "u=" .. W.urlencode(found.url) .. "&r=" .. W.urlencode(found.ref), via)
 end
 local function ui()
   nav.ui = coroutine.running()

@@ -106,12 +106,12 @@ local id = nexus_relay.request("/ok")
 local _, n, status, body = os.pullEvent("nexus_relay_response")
 ```
 
-Video: `/ok`, `/home`, `/search?q=`, `/list?p=` or `?c=`, `/open?v=ID&s=WxH,...&t=s` (YouTube), `/open?u=URL&r=PAGE&s=...` (a site), `/c/<sid>/<n>`, `/close/<sid>`; `&e=` in any `/open` picks the sound mode (`normal`, `bass`, `voice`, `night`, `off`: `Tone.java`); disk video: `/up?size=N`, `/up/<id>?at=N` (the piece is the body) and `/open?f=<id>&s=...`. Tunnel, Doom and GPU have their own paths and mod globals.
+Video: `/ok`, `/home`, `/search?q=`, `/list?p=` or `?c=`, `/open?v=ID&s=WxH,...&t=s` (YouTube), `/open?u=URL&r=PAGE&s=...` (a site), `/sc/home`, `/sc/search?q=`, `/sc/list?p=ARTIST[/sets/NAME]`, `/open?sc=ARTIST/TRACK&s=...` (SoundCloud), `/c/<sid>/<n>`, `/close/<sid>`; `&e=` in any `/open` picks the sound mode (`normal`, `bass`, `voice`, `night`, `off`: `Tone.java`); disk video: `/up?size=N`, `/up/<id>?at=N` (the piece is the body) and `/open?f=<id>&s=...`. Tunnel, Doom and GPU have their own paths and mod globals.
 
 Design notes:
 
 - FFmpeg is used as libraries (bytedeco, LGPL), not as the `ffmpeg` program, which needs `avdevice` and with it X11 and sound libraries that servers lack.
-- YouTube goes through NewPipeExtractor. When YouTube changes, update its version in `deps.txt`.
+- YouTube and SoundCloud go through NewPipeExtractor. When one of them changes, update its version in `deps.txt`.
 - Addresses chosen by players go only through `Net.java`.
 
 ## Releases

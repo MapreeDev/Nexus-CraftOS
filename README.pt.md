@@ -99,6 +99,7 @@ No player de vídeo: espaço pausa, setas esquerda / direita pulam 10 segundos, 
 | `tweaked.cc` | abre o site |
 | quaisquer palavras | busca no DuckDuckGo |
 | `yt gatos` | busca no YouTube (precisa do relay) |
+| `sc lofi` | busca no SoundCloud (precisa do relay) |
 | `play gatos` ou `play <endereço>` | abre o player de vídeo (precisa do relay) |
 | `nexusnet` | página da pasta compartilhada |
 | `local/dados` | o que os sites guardaram neste computador |
@@ -110,7 +111,7 @@ No player de vídeo: espaço pausa, setas esquerda / direita pulam 10 segundos, 
 
 | Sem o relay | O relay acrescenta |
 |---|---|
-| Sites, fotos, formulários, login, JavaScript | Vídeo com som: YouTube, vídeos de sites, arquivos de vídeo do seu disco |
+| Sites, fotos, formulários, login, JavaScript | Vídeo com som: YouTube, SoundCloud, vídeos de sites, arquivos de vídeo do seu disco |
 | Monitores, e a lista de todos os periféricos conectados | Doom (o dono do servidor liga) |
 | Arquivos: páginas, texto, fotos, `.dfpwm`, `.bimg`, `.nfp` | Um endereço público na internet para um programa do seu computador (vem desligado) |
 | Sites entre computadores, nomes `.local`, NexusNet, Node | Gráficos 3D (WebGPU), se ele também tiver placa de vídeo |
@@ -179,6 +180,7 @@ Para ligar o JavaScript de novo: `set nexus.js true`.
 - **Alguns sites não abrem** ou aparecem incompletos: páginas muito grandes, sites feitos com muito JavaScript e sites que bloqueiam navegadores desconhecidos.
 - **Sem DRM.** Vídeo protegido não toca. Vídeo atrás de login ou captcha também não. O Nexus não contorna bloqueio nenhum.
 - O YouTube pode recusar um vídeo.
+- Algumas faixas do SoundCloud são protegidas ou só para assinantes: essas não tocam.
 - Formulários não enviam arquivos.
 - O computador do jogo é lento. Páginas pesadas demoram.
 

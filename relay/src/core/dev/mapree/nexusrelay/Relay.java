@@ -21,6 +21,33 @@ public final class Relay {
             .t b{color:#ff0033}.t .s{background:#3d3d3d;padding:0 16px;flex:1}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;padding:16px}
             img{width:100%;aspect-ratio:4/3;object-fit:cover}.c{color:#aaaaaa}h3{margin:16px 16px 0;color:#ff0033}""";
 
+    /** something to play, on a page of the relay */
+    interface Card {
+        String link();
+
+        /** null: no picture */
+        String image();
+
+        String title();
+
+        String channel();
+
+        long seconds();
+    }
+
+    private enum Site {
+        YOUTUBE("YouTube", "https://www.youtube.com/", "yt", "#ff0033"), SOUNDCLOUD("SoundCloud", "https://soundcloud.com/", "sc", "#ff7733");
+
+        final String name, home, word, color;
+
+        Site(String name, String home, String word, String color) {
+            this.name = name;
+            this.home = home;
+            this.word = word;
+            this.color = color;
+        }
+    }
+
     private final Map<String, Session> sessions = new LinkedHashMap<>();
     private final SecureRandom random = new SecureRandom();
     private final Uploads uploads = new Uploads();
@@ -122,8 +149,7 @@ public final class Relay {
                 case "/ok": return Reply.text(200, "ok");
                 case "/home": return home();
                 case "/search": {
-                    var s = q.getOrDefault("q", "").strip();
-                    s = s.substring(0, Math.min(100, s.length()));
+                    var s = words(q);
                     var items = s.isEmpty() ? List.<YouTube.Item>of() : YouTube.search(s, 12);
                     return page(s + " - YouTube", Collections.singletonMap(null, items));
                 }
@@ -132,6 +158,18 @@ public final class Relay {
                     if (url == null) return Reply.text(400, Msg.of("invalid_request", "invalid request"));
                     var list = YouTube.list(url);
                     return page(list.title() + " - YouTube", Map.of(list.title(), list.items()));
+                }
+                case "/sc/home": return musicHome();
+                case "/sc/search": {
+                    var s = words(q);
+                    var items = s.isEmpty() ? List.<SoundCloud.Item>of() : SoundCloud.search(s);
+                    return page(Site.SOUNDCLOUD, s + " - SoundCloud", Collections.singletonMap(null, items));
+                }
+                case "/sc/list": {
+                    var p = q.getOrDefault("p", "");
+                    if (!SoundCloud.LIST.matcher(p).matches()) return Reply.text(400, Msg.of("invalid_request", "invalid request"));
+                    var list = SoundCloud.list(p);
+                    return page(Site.SOUNDCLOUD, list.title() + " - SoundCloud", Map.of(list.title(), list.items()));
                 }
                 case "/open": return open(q);
                 case "/up": {
@@ -161,6 +199,7 @@ public final class Relay {
                     }
                     var r = s.get(m.group(3) == null ? 0 : Integer.parseInt(m.group(3)));
                     if (r.status() == 502 && s.clip instanceof YouTube.Info i) YouTube.forget(i); // the address may have expired
+                    if (r.status() == 502 && s.clip instanceof SoundCloud.Track i) SoundCloud.forget(i);
                     return r;
                 }
             }
@@ -172,10 +211,16 @@ public final class Relay {
         }
     }
 
+    private static String words(Map<String, String> q) {
+        var s = q.getOrDefault("q", "").strip();
+        return s.substring(0, Math.min(100, s.length()));
+    }
+
     private Reply open(Map<String, String> q) throws IOException {
         var id = q.getOrDefault("v", "");
         var url = q.get("u");
         var file = q.get("f");
+        var music = q.get("sc");
         List<int[]> sizes = new ArrayList<>();
         boolean bad = false;
         for (var s : q.getOrDefault("s", "").split(",")) {
@@ -185,12 +230,12 @@ public final class Relay {
             bad |= w < 8 || w > 164 || h < 3 || h > 81;
             sizes.add(new int[] {w, h});
         }
-        boolean what = file != null ? ID.matcher(file).matches() : url != null || YouTube.ID.matcher(id).matches();
+        boolean what = file != null ? ID.matcher(file).matches() : music != null ? SoundCloud.TRACK.matcher(music).matches() : url != null || YouTube.ID.matcher(id).matches();
         if (!what || sizes.isEmpty() || bad) return Reply.text(400, Msg.of("invalid_request", "invalid request"));
         int start = (int) Math.max(0, Math.min(86400, Double.parseDouble(q.getOrDefault("t", "0"))));
         Clip clip;
         if (file == null) {
-            clip = url == null ? YouTube.info(id) : Web.open(net, url, q.get("r"));
+            clip = music != null ? SoundCloud.track(net, music) : url == null ? YouTube.info(id) : Web.open(net, url, q.get("r"));
         } else {
             var data = uploads.get(file);
             if (data == null) return uploads.has(file) ? Reply.text(409, Msg.of("upload_incomplete", "The video did not arrive whole")) : Uploads.gone();
@@ -249,15 +294,32 @@ public final class Relay {
         return new Reply(200, body.getBytes(StandardCharsets.UTF_8), r.type());
     }
 
+    private static Reply musicHome() throws IOException {
+        Map<String, List<SoundCloud.Item>> sections = new LinkedHashMap<>();
+        sections.put(Msg.of("sc_trending", "Trending"), SoundCloud.trending());
+        return page(Site.SOUNDCLOUD, "SoundCloud", sections);
+    }
+
     static Reply page(String title, Map<String, List<YouTube.Item>> sections) {
-        var b = new StringBuilder("<!doctype html><title>").append(escape(title)).append("</title><style>").append(CSS)
-                .append("</style><div class=t><a href=\"https://www.youtube.com/\"><b>YouTube</b></a><a class=s href=\"browser:edit:yt \">").append(Msg.of("yt_search", "Search video...")).append("</a></div>");
+        return page(Site.YOUTUBE, title, sections);
+    }
+
+    static Reply music(String title, Map<String, List<SoundCloud.Item>> sections) {
+        return page(Site.SOUNDCLOUD, title, sections);
+    }
+
+    private static Reply page(Site site, String title, Map<String, ? extends List<? extends Card>> sections) {
+        var search = site == Site.YOUTUBE ? Msg.of("yt_search", "Search video...") : Msg.of("sc_search", "Search music...");
+        var b = new StringBuilder("<!doctype html><title>").append(escape(title)).append("</title><style>").append(CSS.replace("#ff0033", site.color))
+                .append("</style><div class=t><a href=\"").append(site.home).append("\"><b>").append(site.name)
+                .append("</b></a><a class=s href=\"browser:edit:").append(site.word).append(" \">").append(search).append("</a></div>");
         sections.forEach((name, items) -> {
             if (name != null) b.append("<h3>").append(escape(name)).append("</h3>");
             b.append("<div class=g>");
-            for (var x : items) {
-                b.append("<a href=\"https://www.youtube.com/watch?v=").append(x.id()).append("\"><img src=\"https://i.ytimg.com/vi/").append(x.id())
-                        .append("/mqdefault.jpg\" alt=\"\"><div>").append(escape(x.title())).append("</div><div class=c>")
+            for (Card x : items) {
+                b.append("<a href=\"").append(escape(x.link())).append("\">");
+                if (x.image() != null) b.append("<img src=\"").append(escape(x.image())).append("\" alt=\"\">");
+                b.append("<div>").append(escape(x.title())).append("</div><div class=c>")
                         .append(escape(x.channel())).append(' ').append(clock(x.seconds())).append("</div></a>");
             }
             b.append("</div>");

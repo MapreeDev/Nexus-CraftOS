@@ -151,6 +151,29 @@ final class Web {
         }
     }
 
+    /** only the sound of an address the relay chose itself: an HLS list or a file */
+    static Media sound(Net net, String url, boolean hls, double start) throws IOException {
+        var uri = Net.parse(url);
+        return from(net, new Track(hls ? media(net, uri, null) : null, uri), null, new int[0][], true, start);
+    }
+
+    // starts at the segment of the requested instant: earlier ones are not even downloaded. Live: at the edge
+    private static Media from(Net net, Track track, String page, int[][] sizes, boolean withSound, double start) throws IOException {
+        var list = track.list();
+        if (list == null) return new Media(new Progressive(net, track.at().toString(), page), sizes, withSound, start, null);
+        if (list.live()) {
+            // the playlist read on open may have moved on
+            var now = media(net, track.at(), page);
+            return new Media(new Parts(net, now, track.at(), edge(now), page), sizes, withSound, 0, null);
+        }
+        int first = 0;
+        double before = 0;
+        while (first < list.parts().size() - 1 && before + list.parts().get(first).seconds() <= start) {
+            before += list.parts().get(first++).seconds();
+        }
+        return new Media(new Parts(net, list, track.at(), first, page), sizes, withSound, start - before, null);
+    }
+
     private static Clip clip(Net net, Track video, Track audio, int seconds, String url, String page, long limit) throws IOException {
         if (seconds > LONGEST) throw new IOException(Msg.of("video_too_long_6h", "The video is too long (over 6 hours)"));
         Source first = video.list() == null ? new Progressive(net, video.at().toString(), page)
@@ -179,29 +202,12 @@ final class Web {
 
             @Override
             public Media video(int[][] sizes, double start) throws IOException {
-                return from(video, sizes, audio == null, start);
+                return from(net, video, page, sizes, audio == null, start);
             }
 
             @Override
             public Media audio(double start) throws IOException {
-                return audio == null ? null : from(audio, new int[0][], true, start);
-            }
-
-            // starts at the segment of the requested instant: earlier ones are not even downloaded. Live: at the edge
-            private Media from(Track track, int[][] sizes, boolean withSound, double start) throws IOException {
-                var list = track.list();
-                if (list == null) return new Media(new Progressive(net, track.at().toString(), page), sizes, withSound, start, null);
-                if (list.live()) {
-                    // the playlist read on open may have moved on
-                    var now = media(net, track.at(), page);
-                    return new Media(new Parts(net, now, track.at(), edge(now), page), sizes, withSound, 0, null);
-                }
-                int first = 0;
-                double before = 0;
-                while (first < list.parts().size() - 1 && before + list.parts().get(first).seconds() <= start) {
-                    before += list.parts().get(first++).seconds();
-                }
-                return new Media(new Parts(net, list, track.at(), first, page), sizes, withSound, start - before, null);
+                return audio == null ? null : from(net, audio, page, new int[0][], true, start);
             }
         };
     }

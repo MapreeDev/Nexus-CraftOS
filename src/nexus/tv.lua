@@ -1,4 +1,4 @@
--- tv: Nexus video player; the relay (nexus-relay.jar) turns YouTube into frames and DFPWM
+-- tv: Nexus video player; the relay (nexus-relay.jar) turns YouTube and SoundCloud into frames and DFPWM
 local floor, max, min = math.floor, math.max, math.min
 local i18n = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))((NEXUS_DIR or "/nexus"))
 local t = i18n.t
@@ -98,23 +98,26 @@ local function upload(relay, data, title)
     end,
   }
 end
--- page for when there is no relay; with an id, shows the cover and the video title
-local function missing(id, fetch)
+-- page for when there is no relay; with what would be opened (v=id or sc=artist/track), shows the cover and the title
+local function missing(what, fetch)
+  local id, track = (what or ""):match("^v=(.+)"), (what or ""):match("^sc=(.+)")
   local notice = "<p>" .. t("tv.no_relay_jar") .. ' <a href="' .. RELEASE .. '">' .. t("tv.download_link") .. "</a></p>"
   local video = ""
-  if id then
-    local body = fetch("https://www.youtube.com/oembed?format=json&url=https://youtu.be/" .. id)
+  if id or track then
+    local body = fetch(id and "https://www.youtube.com/oembed?format=json&url=https://youtu.be/" .. id
+      or "https://soundcloud.com/oembed?format=json&url=https://soundcloud.com/" .. track)
     local ok, info = pcall(textutils.unserialiseJSON, body or "")
-    local title = ok and type(info) == "table" and info.title or t("tv.youtube_video")
-    video = "<h3>" .. title:gsub("&", "&amp;"):gsub("<", "&lt;") .. "</h3>" ..
-      '<img src="https://i.ytimg.com/vi/' .. id .. '/hqdefault.jpg" alt="">'
+    info = ok and type(info) == "table" and info or {}
+    local cover = id and "https://i.ytimg.com/vi/" .. id .. "/hqdefault.jpg" or info.thumbnail_url
+    video = "<h3>" .. (info.title or id and t("tv.youtube_video") or "SoundCloud"):gsub("&", "&amp;"):gsub("<", "&lt;") .. "</h3>" ..
+      (cover and '<img src="' .. cover:gsub('"', "") .. '" alt="">' or "")
   end
-  return '<title>YouTube</title><style>body{margin:0;background:#0f0f0f;color:#f1f1f1}img{width:100%}h3,p{margin:8px 16px}a{color:#ff9233}</style>' ..
+  return '<title>Nexus</title><style>body{margin:0;background:#0f0f0f;color:#f1f1f1}img{width:100%}h3,p{margin:8px 16px}a{color:#ff9233}</style>' ..
     notice .. video
 end
 
 local volume = 1 -- 0 to 3, as in speaker.playAudio; kept until the browser closes
--- play{relay=, id=video (or query="u=...&r=..."), t=second, views=fn, detect=fn, decode=fn}
+-- play{relay=, query="v=id" or "sc=artist/track" or "u=...&r=..." (or id=video), t=second, views=fn, detect=fn, decode=fn}
 -- returns when the player exits, with the reason if the video did not play
 local function play(o)
   local views, spk = o.views(), {}
@@ -320,6 +323,8 @@ local function play(o)
     local f = fly[u]
     if u == openPath then
       openPath = nil
+      -- a relay from before SoundCloud does not know what it was asked for
+      if code == 400 and (o.query or ""):find("^sc=") then said = t("tv.relay_no_soundcloud") end
       err = said ~= "" and said or t("tv.service_down", {code = tostring(code or body)})
       msg(err)
     elseif f and code == 410 then

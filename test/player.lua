@@ -43,7 +43,7 @@ http.request = function(o)
 end
 -- the relay (mod): 30 s of black video with sound
 local REL, sizes = {}, {}
-local refuse, live, hold
+local refuse, live, hold, refusal, old
 nexus_relay = {request = function(path)
   REL[#REL + 1] = path
   local id, body, code = #REL, "ok", 200
@@ -51,7 +51,8 @@ nexus_relay = {request = function(path)
     sizes = {}
     for w, h in path:match("&s=([%dx,]+)"):gmatch("(%d+)x(%d+)") do sizes[#sizes + 1] = w * h * 3 end
     body = live and "abc 0 2 vivo\nCanal" or "abc 30 2\nFilme"
-    if refuse then code, body = 502, refuse end
+    if refuse then code, body = refusal or 502, refuse end
+  elseif old and path:find("^/sc/") then code, body = 404, "[nothing_here] nothing here"
   elseif path:find("^/c/") then
     local head, parts = {40, 20, 40, 12000}, {string.rep("\0", 12000)}
     for _, n in ipairs(sizes) do
@@ -203,6 +204,34 @@ browse(function()
     see("ok")
     eq(last("/list"), to, from)
   end
+  -- SoundCloud: pages of the relay, and a track opens the player
+  for _, c in ipairs{{"", "/sc/home"}, {"discover", "/sc/home"}, {"search?q=lo-fi", "/sc/search?q=lo-fi"}, {"search/sounds?q=a%20b&x=1", "/sc/search?q=a%20b"},
+    {"Artista", "/sc/list?p=artista"}, {"artista/tracks", "/sc/list?p=artista"}, {"artista/sets/as-boas?si=1", "/sc/list?p=artista/sets/as-boas"}} do
+    typed("https://soundcloud.com/" .. c[1])
+    see("ok")
+    eq(REL[#REL], c[2], "soundcloud " .. c[1])
+  end
+  typed("sc gatos e")
+  see("ok")
+  eq(REL[#REL]:match("^/sc/search%?q=gatos.+e$") ~= nil, true, "sc searches: " .. REL[#REL])
+  local n = #REL
+  typed("https://soundcloud.com/stream")
+  see("no network", "an address that is not music opens as a site")
+  eq(#REL, n, "not a request to the relay")
+  typed("https://m.soundcloud.com/Artista/uma-faixa?si=abc#t=1")
+  see("Filme")
+  eq(last("/open?"):match("^/open%?(.-)&s="), "sc=artista/uma-faixa", "track")
+  send({"key", "backspace"})
+  -- a relay from before SoundCloud
+  refuse, refusal = "[invalid_request] invalid request", 400
+  typed("https://soundcloud.com/artista/uma-faixa")
+  see("conhece o SoundCloud", "old relay, track")
+  send({"key", "backspace"})
+  refuse, refusal = nil, nil
+  old = true
+  typed("https://soundcloud.com/outro")
+  see("conhece o SoundCloud", "old relay, page")
+  old = nil
 end)
 
 browse(function()

@@ -126,16 +126,16 @@ local function blogger(u)
   found = found:gsub("\\+u(%x%x%x%x)", function(h) return string.char(tonumber(h, 16) % 256) end):gsub("\\+$", "")
   return {url = found, ref = u}
 end
--- target {url=} or {frame=} -> {url=, ref=} or {id=} (YouTube), or nil and the reason in one line
-function M.resolve(target, page, youtube)
+-- target {url=} or {frame=} -> {url=, ref=} or {id=} (YouTube, SoundCloud), or nil and the reason in one line
+function M.resolve(target, page, streaming)
   local first = target.url or target.frame
-  local id = youtube(first)
+  local id = streaming(first)
   if id then return {id = id} end
   if target.url then return {url = target.url, ref = target.ref or page} end
   local queue, asked, why, scripted = {{target.frame, page, 1}}, 0, nil, nil
   while queue[1] and asked < 5 do
     local u, ref, depth = unpack(table.remove(queue, 1))
-    id = youtube(u)
+    id = streaming(u)
     if id then return {id = id} end
     if W.isMedia(u) then return {url = u, ref = ref} end
     local clip, refused = blogger(u)

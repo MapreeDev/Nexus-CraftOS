@@ -36,17 +36,20 @@ final class Session {
         try (var video = clip.video(sizes, start); var sound = clip.audio(start)) {
             var audio = sound == null ? video : sound;
             var dfpwm = new Dfpwm();
+            var still = video == null ? still() : null;
             for (; ; k++) {
                 synchronized (this) {
                     while (!dead && k >= wanted + AHEAD) wait(1000);
                     if (dead) return;
                 }
-                while (!dead && video.frames.size() < Media.FPS * SECS && !video.eof) video.pump();
+                while (!dead && video != null && video.frames.size() < Media.FPS * SECS && !video.eof) video.pump();
                 while (!dead && audio.audio.size() < AUDIO * 8 && !audio.eof) audio.pump();
                 if (dead) return;
-                if (video.frames.isEmpty()) break;
+                if (video == null ? audio.audio.size() < 8 : video.frames.isEmpty()) break;
                 byte[] pcm = tone.apply(audio.audio.take(Math.min(AUDIO * 8, audio.audio.size() / 8 * 8)));
-                byte[] chunk = chunk(video, dfpwm.encode(pcm, pcm.length));
+                // a cover does not move: 1 frame per second is enough
+                byte[] chunk = video == null ? chunk(Collections.nCopies((pcm.length + Media.RATE - 1) / Media.RATE, still), 1, dfpwm.encode(pcm, pcm.length))
+                        : chunk(next(video), Media.FPS, dfpwm.encode(pcm, pcm.length));
                 synchronized (this) {
                     chunks.put(k, chunk);
                     chunks.keySet().removeIf(i -> i < wanted - AHEAD);
@@ -67,12 +70,28 @@ final class Session {
         }
     }
 
-    // "frames fps group sound_bytes bytes_per_size...\n" + sound + blocks
-    private byte[] chunk(Media video, byte[] sound) {
+    private byte[][] still() {
+        byte[] image = null;
+        try {
+            image = clip.cover();
+        } catch (IOException e) {
+            System.err.println("[nexus-relay] " + e.getMessage()); // plays without it
+        }
+        var out = new byte[sizes.length][];
+        for (int i = 0; i < sizes.length; i++) out[i] = Cover.frame(image, sizes[i][0], sizes[i][1]);
+        return out;
+    }
+
+    private static List<byte[][]> next(Media video) {
         List<byte[][]> frames = new ArrayList<>();
         while (frames.size() < Media.FPS * SECS && !video.frames.isEmpty()) frames.add(video.frames.poll());
+        return frames;
+    }
+
+    // "frames fps group sound_bytes bytes_per_size...\n" + sound + blocks
+    private byte[] chunk(List<byte[][]> frames, int fps, byte[] sound) {
         var body = new ByteArrayOutputStream();
-        var head = new StringBuilder(frames.size() + " " + Media.FPS + " " + GROUP + " " + sound.length);
+        var head = new StringBuilder(frames.size() + " " + fps + " " + GROUP + " " + sound.length);
         body.writeBytes(sound);
         for (int i = 0; i < sizes.length; i++) {
             int before = body.size(), si = i;

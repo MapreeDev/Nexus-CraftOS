@@ -20,7 +20,7 @@ p{color:#78716c;margin:12px 0 0}@media(max-width:420px){.app{gap:0 16px}}@media(
   .. '<h1>Nexus</h1><a class=q href="browser:edit:">' .. t("home.search") .. "</a>"
   .. links("app", apps)
   .. "<h2>" .. t("home.sites") .. "</h2>"
-  .. links("web", {{"YouTube", "https://www.youtube.com/"}, {t("home.wikipedia"), t("home.wikipedia_url")},
+  .. links("web", {{"YouTube", "https://www.youtube.com/"}, {"SoundCloud", "https://soundcloud.com/"}, {t("home.wikipedia"), t("home.wikipedia_url")},
     {"Minecraft Wiki", "https://minecraft.wiki"}, {"CC: Tweaked", "https://tweaked.cc"}, {"Hacker News", "https://news.ycombinator.com"},
     {"DuckDuckGo", "https://html.duckduckgo.com/html/"}})
   -- bilingual on purpose: it must be found by someone who cannot read the language in use

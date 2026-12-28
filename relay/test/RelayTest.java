@@ -20,6 +20,7 @@ public final class RelayTest {
         standalone(jar);
         UploadTest.all(fix, jar);
         WebTest.all(fix);
+        SoundCloudTest.all(fix);
         E2E.run(fix);
         System.out.println("OK");
     }
