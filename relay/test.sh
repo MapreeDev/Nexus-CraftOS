@@ -14,6 +14,7 @@ java -Djava.io.tmpdir="$tmp" -cp "build/out/test:$cp" dev.mapree.nexusrelay.Tunn
 java -Djava.io.tmpdir="$tmp" -cp "build/out/test:$cp" dev.mapree.nexusrelay.PlayersTest
 java -Djava.io.tmpdir="$tmp" -cp "build/out/test:$cp" dev.mapree.nexusrelay.DnsTest
 java -cp "build/out/test:$cp" dev.mapree.nexusrelay.MsgTest
+java -cp "build/out/test:$cp" dev.mapree.nexusrelay.ToneTest
 # the fake Doom: the same host as the real one, without the game (CI downloads no WAD or Doom code)
 rm -rf build/out/fakedoom && mkdir build/out/fakedoom
 for d in jar/dev core/dev test/dev; do mkdir -p build/out/fakedoom/dev && cp -r build/out/$d/. build/out/fakedoom/dev/; done

@@ -141,6 +141,8 @@ local function play(o)
   local chunks, fly, nfly, nxt, ndec, dec, lastk = {}, {}, 0, 0, 0, nil, nil
 
   local ask = o.relay.request
+  local mode = settings.get("nexus.sound") -- sound mode of the relay (speakers.lua); without one, its normal
+  mode = type(mode) == "string" and mode:find("^%l+$") and "&e=" .. (mode == "original" and "off" or mode) or ""
   local function hush()
     for _, s in ipairs(spk) do s.p.stop() end
     if far then far.stop() end
@@ -170,7 +172,7 @@ local function play(o)
     chunks, fly, nfly, nxt, ndec, lastk = {}, {}, 0, 0, 0, nil
     ended, err = false, nil
     dec = #spk > 0 and require("cc.audio.dfpwm").make_decoder()
-    openPath = "/open?" .. (o.query or "v=" .. o.id) .. "&s=" .. table.concat(list, ",") .. "&t=" .. base
+    openPath = "/open?" .. (o.query or "v=" .. o.id) .. "&s=" .. table.concat(list, ",") .. "&t=" .. base .. mode
     msg(t("tv.loading"))
     ask(openPath)
   end

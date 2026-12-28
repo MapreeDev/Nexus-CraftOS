@@ -6,6 +6,8 @@ local M = {PROTO = "nexus-sound"}
 local env = _ENV or getfenv()
 local TTL, LONGEST = 8, 20000
 local STARTUP = "/startup/nexus-speaker.lua"
+-- sound modes of the relay (Tone.java there)
+local MODES = {{"normal", "sound.mode_normal"}, {"bass", "sound.mode_bass"}, {"voice", "sound.mode_voice"}, {"night", "sound.mode_night"}, {"original", "sound.mode_off"}}
 local count = 0
 
 local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub('"', "&quot;")) end
@@ -128,6 +130,9 @@ local function scan()
 end
 function M.tap(what, id)
   if what == "none" then return M.setRole(nil) end
+  for _, m in ipairs(MODES) do
+    if m[1] == what then settings.set("nexus.sound", what) pcall(settings.save) return end
+  end
   if what == "on" then
     choose(id, found[id] and found[id].name or "pc" .. id)
     M.send({t = "pair", to = id})
@@ -160,6 +165,11 @@ function M.page()
   end
   if not M.has("modem") then add("<p>" .. t("sound.needs_modem") .. "</p>")
   elseif #ids == 0 then add("<p>" .. t("sound.none_found") .. "</p>") end
+  add("<h3>" .. t("sound.mode") .. "</h3>")
+  local mode = settings.get("nexus.sound", "normal")
+  for _, m in ipairs(MODES) do
+    add('<a href="browser:speaker:' .. m[1] .. ':">' .. (m[1] == mode and "(x) " or "( ) ") .. t(m[2]) .. "</a>")
+  end
   add("<h3>" .. t("sound.this_pc") .. "</h3>")
   local role = M.role()
   if role then add("<p>" .. t("sound.is_speaker", {name = esc(role.name)}) .. "</p>") end

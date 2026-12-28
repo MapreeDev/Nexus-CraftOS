@@ -20,7 +20,7 @@ import static org.bytedeco.ffmpeg.global.swscale.*;
 
 /**
  * An FFmpeg input: delivers video as RGB at 20 frames/s (one byte[] per
- * screen size) and/or PCM u8 mono 48 kHz audio. No intermediate file.
+ * screen size) and/or PCM mono 48 kHz audio, from -1 to 1. No intermediate file.
  */
 final class Media implements AutoCloseable {
     static final int FPS = 20, RATE = 48000;
@@ -263,16 +263,16 @@ final class Media implements AutoCloseable {
             var mono = new AVChannelLayout();
             av_channel_layout_default(mono, 1);
             swr = new SwrContext(null);
-            check(swr_alloc_set_opts2(swr, mono, AV_SAMPLE_FMT_U8, RATE, frame.ch_layout(), frame.format(), frame.sample_rate(), 0, null));
+            check(swr_alloc_set_opts2(swr, mono, AV_SAMPLE_FMT_S16, RATE, frame.ch_layout(), frame.format(), frame.sample_rate(), 0, null));
             check(swr_init(swr));
         }
         int room = swr_get_out_samples(swr, n);
-        var buffer = new BytePointer((long) room);
+        var buffer = new BytePointer(2L * room);
         var out = new PointerPointer<>(1).put(0, buffer);
         int got = swr_convert(swr, out, room, frame.extended_data(), n);
         if (got > 0) {
-            byte[] pcm = new byte[got];
-            buffer.get(pcm);
+            short[] pcm = new short[got];
+            new ShortPointer(buffer).get(pcm);
             int skip = t < 0 && t > -1 ? (int) Math.min(got, -t * RATE) : 0; // before the requested point
             audio.write(pcm, skip, got - skip);
         }
@@ -307,23 +307,23 @@ final class Media implements AutoCloseable {
         }
     }
 
-    /** byte queue */
+    /** sample queue */
     static final class Pcm {
-        private byte[] data = new byte[1 << 17];
+        private float[] data = new float[1 << 17];
         private int size;
 
         int size() {
             return size;
         }
 
-        void write(byte[] b, int off, int len) {
+        void write(short[] b, int off, int len) {
             if (size + len > data.length) data = Arrays.copyOf(data, Math.max(data.length * 2, size + len));
-            System.arraycopy(b, off, data, size, len);
+            for (int i = 0; i < len; i++) data[size + i] = b[off + i] / 32768f;
             size += len;
         }
 
-        byte[] take(int n) {
-            byte[] out = Arrays.copyOf(data, n);
+        float[] take(int n) {
+            float[] out = Arrays.copyOf(data, n);
             System.arraycopy(data, n, data, 0, size -= n);
             return out;
         }

@@ -106,7 +106,7 @@ local id = nexus_relay.request("/ok")
 local _, n, status, body = os.pullEvent("nexus_relay_response")
 ```
 
-Video: `/ok`, `/home`, `/search?q=`, `/list?p=` or `?c=`, `/open?v=ID&s=WxH,...&t=s` (YouTube), `/open?u=URL&r=PAGE&s=...` (a site), `/c/<sid>/<n>`, `/close/<sid>`; disk video: `/up?size=N`, `/up/<id>?at=N` (the piece is the body) and `/open?f=<id>&s=...`. Tunnel, Doom and GPU have their own paths and mod globals.
+Video: `/ok`, `/home`, `/search?q=`, `/list?p=` or `?c=`, `/open?v=ID&s=WxH,...&t=s` (YouTube), `/open?u=URL&r=PAGE&s=...` (a site), `/c/<sid>/<n>`, `/close/<sid>`; `&e=` in any `/open` picks the sound mode (`normal`, `bass`, `voice`, `night`, `off`: `Tone.java`); disk video: `/up?size=N`, `/up/<id>?at=N` (the piece is the body) and `/open?f=<id>&s=...`. Tunnel, Doom and GPU have their own paths and mod globals.
 
 Design notes:
 

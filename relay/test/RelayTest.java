@@ -146,7 +146,7 @@ public final class RelayTest {
     }
 
     static void session(Path fix) throws Exception {
-        var s = new Session(new YouTube.Info("teste", 2, fix.resolve("clip.mp4").toString(), null, null), new int[][] {{W, H}}, 0);
+        var s = new Session(new YouTube.Info("teste", 2, fix.resolve("clip.mp4").toString(), null, null), new int[][] {{W, H}}, 0, new Tone("normal"));
         var first = s.get(0);
         check(first.status() == 200, text(first));
         var head = new String(first.body(), 0, 40, StandardCharsets.UTF_8).split("\n")[0].split(" ");

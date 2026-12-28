@@ -70,6 +70,8 @@ local result, at = browse{
     assert(config["nexus.speaker"] == nil, "failed: a site gave this computer the role")
     for _ = 1, 3 do Q[#Q + 1] = {"mouse_click", 1, 2, 1} end end,
   function() tap("Som") end,
+  function() sees("(x) Normal") tap("Grave") end,
+  function() sees("(x) Grave") sees("( ) Normal") assert(config["nexus.sound"] == "bass", "failed: mode not saved") end,
   function() sees("[ ] <Sala>") sees("pc5") sees("Usar como speaker") tap("<Sala>") end,
   function() sees("[x] <Sala>") assert(config["nexus.speakers"][1].id == 5 and owner == 1, "failed: not chosen") tap("<Sala>") end,
   function() sees("[ ] <Sala>") assert(#config["nexus.speakers"] == 0 and owner == nil, "failed: not freed") owner = 9 Q[#Q + 1] = {"key", keys.f5} end,

@@ -14,16 +14,18 @@ final class Session {
     volatile long used = System.currentTimeMillis();
     private final int[][] sizes;
     private final int start;
+    private final Tone tone;
     private final Map<Integer, byte[]> chunks = new HashMap<>();
     private int wanted;
     private Integer end;
     private String error;
     private volatile boolean dead;
 
-    Session(Clip clip, int[][] sizes, int start) {
+    Session(Clip clip, int[][] sizes, int start, Tone tone) {
         this.clip = clip;
         this.sizes = sizes;
         this.start = start;
+        this.tone = tone;
         var t = new Thread(this::work, "sessao");
         t.setDaemon(true);
         t.start();
@@ -43,7 +45,7 @@ final class Session {
                 while (!dead && audio.audio.size() < AUDIO * 8 && !audio.eof) audio.pump();
                 if (dead) return;
                 if (video.frames.isEmpty()) break;
-                byte[] pcm = audio.audio.take(Math.min(AUDIO * 8, audio.audio.size() / 8 * 8));
+                byte[] pcm = tone.apply(audio.audio.take(Math.min(AUDIO * 8, audio.audio.size() / 8 * 8)));
                 byte[] chunk = chunk(video, dfpwm.encode(pcm, pcm.length));
                 synchronized (this) {
                     chunks.put(k, chunk);

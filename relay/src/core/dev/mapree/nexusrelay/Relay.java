@@ -196,7 +196,7 @@ public final class Relay {
             if (data == null) return uploads.has(file) ? Reply.text(409, Msg.of("upload_incomplete", "The video did not arrive whole")) : Uploads.gone();
             clip = Web.file(data);
         }
-        var session = new Session(clip, sizes.toArray(int[][]::new), start);
+        var session = new Session(clip, sizes.toArray(int[][]::new), start, new Tone(q.get("e")));
         var sid = id();
         synchronized (sessions) {
             sessions.put(sid, session);

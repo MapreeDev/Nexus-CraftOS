@@ -132,7 +132,9 @@ assert(kitchen.config["nexus.speaker"].owner == 1, "failed: taken from its owner
 -- ===== playing =====
 local asked, answers = 0, {}
 local LENGTH = 20
+local opened
 local relay = {request = function(path)
+  if path:find("^/open") then opened = path end
   local body = "ok"
   if path:find("^/open") then body = "abc " .. LENGTH .. " 2\nSong"
   elseif path:find("^/c/") then
@@ -171,6 +173,7 @@ local function quiet(what)
   for name, s in pairs{kitchen1 = kitchen.spk[1], kitchen2 = kitchen.spk[2], farm = farm.spk[1]} do assert(not heard(s), "failed: " .. what .. ": " .. name .. " still plays") end
 end
 play()
+assert(not opened:find("&e=", 1, true), "failed: a mode nobody chose: " .. opened)
 run(1000) together("start")
 run(4000) together("after 5 s")
 assert(#other.spk[1].log == 0, "failed: an ordinary computer played")
@@ -204,7 +207,9 @@ M.tap("off", 2)
 run(200)
 assert(kitchen.config["nexus.speaker"].owner == nil, "failed: not freed")
 local before = #kitchen.spk[1].log
+M.tap("original")
 play()
+assert(opened:find("&e=off$"), "failed: mode not asked for: " .. opened)
 run(1500)
 assert(#kitchen.spk[1].log == before, "failed: an unticked speaker played")
 assert(math.abs(assert(heard(farm.spk[1]), "failed: farm silent behind an unticked speaker") - heard(main.spk[1])) <= 60, "failed: farm off")
