@@ -106,7 +106,8 @@ function M.update()
     local function nothing() end
     local screen = setmetatable({getSize = function() return 51, 19 end, getCursorPos = function() return 1, 3 end},
       {__index = function() return nothing end})
-    local quiet = setmetatable({print = nothing, write = nothing, printError = nothing, term = screen}, {__index = env})
+    local quiet = setmetatable({print = nothing, write = nothing, printError = nothing, term = screen,
+      shell = {getRunningProgram = function() return "nexus.lua" end}}, {__index = env})
     quiet._ENV = quiet
     assert(load(src, "@install.lua", "t", quiet))()
   end)

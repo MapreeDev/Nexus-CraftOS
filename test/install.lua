@@ -4,6 +4,7 @@ local disk, order, fail, list, flying, peak, FREE, die, offline, fail404
 local changed, full = {}, nil -- published versions that differ; a write that fails when the disk is full
 table.unpack = table.unpack or unpack -- CraftOS has table.unpack
 sleep = function() end
+os.epoch = function() return 0 end
 http = {get = function(o)
   local n = o.url:match("^base/(.*)") or o.url
   flying = flying + 1

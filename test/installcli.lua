@@ -56,7 +56,8 @@ shell = {getRunningProgram = function() return running end}
 sleep = function() end
 os.epoch = function() return 5000 end
 http = {get = function(o)
-  local n = o.url:match("^base/(.*)") or o.url:match("/src/(.*)")
+  local url = type(o) == "table" and o.url or o
+  local n = url:match("^base/(.*)") or url:match("/src/(.*)")
   local body = n and real("src/" .. n) or INSTALLER
   return {readAll = function() return body end, close = function() end}
 end}
@@ -313,7 +314,7 @@ end
 -- the update a central asks for (nexus/fleet.lua) runs this installer beside another program: nothing on its screen
 reset()
 assert(install("base/", nil, "--lang", "pt"))
-files["nexus/web.lua"], NEXUS_DIR, running, screen, prefs["nexus.updated"] = "old", "/nexus", "nexus.lua", {"PROGRAM"}, nil
+files["nexus/web.lua"], NEXUS_DIR, running, screen, prefs["nexus.updated"] = "old", "/nexus", "startup/install.lua", {"PROGRAM"}, nil
 loadfile = function(path) return native((path:gsub("^/nexus", "src/nexus"))) end
 local F = assert(loadfile("/nexus/fleet.lua"))(nil, function(k) return k end)
 local updated, why = F.update()
