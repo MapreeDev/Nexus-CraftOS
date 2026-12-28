@@ -60,6 +60,8 @@ nexus/players.lua
 nexus/screen.lua
 nexus/sitedata.lua
 nexus/sound.lua
+nexus/speaker.lua
+nexus/speakers.lua
 nexus/tunnel.lua
 nexus/tv.lua
 nexus/version.lua

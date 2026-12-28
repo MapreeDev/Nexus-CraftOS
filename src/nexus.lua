@@ -1,5 +1,5 @@
 -- Nexus: browser for CraftOS
--- usage: nexus [site or search] | nexus update      Ctrl+T exits
+-- usage: nexus [site or search] | nexus update | nexus speaker      Ctrl+T exits
 local args = {...}
 NEXUS_DIR = "/" .. fs.combine(fs.getDir(shell.getRunningProgram()), "nexus") -- here or on a disk
 local t = assert(loadfile(NEXUS_DIR .. "/i18n.lua", nil, _ENV))(NEXUS_DIR).t
@@ -24,12 +24,17 @@ if #args == 1 and args[1] == "update" then
   return
 end
 
+-- this computer plays the sound another one sends
+local function speaker() return assert(loadfile(NEXUS_DIR .. "/speaker.lua", nil, _ENV))(NEXUS_DIR, t) end
+if #args == 1 and args[1] == "speaker" then return speaker() end
+
 local tries = 0
 while tries < 5 do
   local f, err = loadfile(NEXUS_DIR .. "/web.lua", nil, _ENV)
   if not f then printError(err) return end
   local ok, e = pcall(f, table.unpack(args))
   assert(loadfile(NEXUS_DIR .. "/get.lua", nil, _ENV))().release() -- closed: its parts may leave a full disk
+  if ok and e == "speaker" then return speaker() end
   if e == "Terminated" or ok and e ~= "update" and e ~= "reopen" then return end
   if e == "reopen" then -- already updated: just open again
     args = {}

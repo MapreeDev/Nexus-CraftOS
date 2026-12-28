@@ -537,7 +537,7 @@ local function render(p, ready_, quiet, measure, laid)
         r.title = i18n.t("web.unstyled_tag") .. " " .. (r.title or "")
       end
       pg = r
-      pg.home, pg.net, pg.files, pg.data, pg.media, pg.verified = p.home, p.net, p.files, p.data, p.media, p.verified
+      pg.home, pg.net, pg.files, pg.data, pg.sound, pg.media, pg.verified = p.home, p.net, p.files, p.data, p.sound, p.media, p.verified
       made[key] = pg
     end
     v.page = pg
@@ -619,6 +619,12 @@ function nav.base()
 end
 -- request made by the page (link, form, script): it goes with Referer and counts for SameSite
 function nav.follow(u, post)
+  -- the form of our own sound page: this computer becomes a speaker, and nexus.lua runs speaker.lua
+  if url == "local/sound" and parsed and parsed.sound and u:find("http://nexus.sound/", 1, true) == 1 then
+    nav.mod("speakers").submitted(u)
+    nav.speaker, alive = true, false
+    return
+  end
   nav.from = url:find("^https?://") and url or nil
   go(u, false, false, post)
 end
@@ -1230,7 +1236,7 @@ local function work(j)
       if why then html = errorHtml(j.url, why)
       else html, images, own = nav.mod("files").page(j.url) end
       for u, d in pairs(images or {}) do bytes[u] = d end
-    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/dados" then html = data.page() elseif j.url == "local/rede" then html = net.sites() elseif j.url == "local/peripherals" then html = nav.mod("peripherals").page() else
+    elseif j.url == "local/home" then html = home(nav.zap) elseif j.html then html = j.html elseif j.url == "local/nexusnet" then html = netPage() elseif j.url == "local/dados" then html = data.page() elseif j.url == "local/rede" then html = net.sites() elseif j.url == "local/peripherals" then html = nav.mod("peripherals").page() elseif j.url == "local/sound" then html = nav.mod("speakers").page() else
       setStatus(i18n.t("web.opening"))
       -- page of the game network: says whether it came verified (net.verify)
       local b, kind, code, final
@@ -1258,6 +1264,7 @@ local function work(j)
     local p = parse(html, j.url)
     p.title = p.title or j.url
     p.verified = j.verified
+    p.sound = j.url == "local/sound"
     p.home, p.net, p.files, p.data = j.url == "local/home", j.url == "local/nexusnet", own, j.url == "local/dados"
     if not disk and (html:find("<[vViI][iIfF]") or html:find("og:video", 1, true) or html:find("VideoObject", 1, true)) then
       p.media = nav.mod("media").page(html, j.url)
@@ -1278,7 +1285,7 @@ local function work(j)
       if told then drawBars() else done() end
       return
     end
-    if p.net or p.data or disk or j.url == "local/rede" or j.url == "local/peripherals" then if told then drawBars() else done() end return end -- shows the current state: not saved
+    if p.net or p.data or disk or j.url == "local/rede" or j.url == "local/peripherals" or p.sound then if told then drawBars() else done() end return end -- shows the current state: not saved
     local keep = {parsed = p, s = {}, newer = newer}
     for i, v in ipairs(views) do keep[i] = v.page end
     local k = j.key .. "|" .. sizes()
@@ -1601,6 +1608,7 @@ local function click(v, x, y)
   if hit == "browser:doom" and pg.home then video = {doom = true} os.queueEvent("web_tv") return end
   if hit == "browser:arquivos" and pg.home then go("local/arquivos") return end
   if hit == "browser:peripherals" and pg.home then go("local/peripherals") return end
+  if hit == "browser:sound" and pg.home then go("local/sound") return end
   if hit == "browser:rede" and pg.home then go("local/rede") return end
   if hit == "browser:lang" and pg.home then nav.language() return end
   -- only the explorer's own pages reach the disk
@@ -1612,6 +1620,8 @@ local function click(v, x, y)
   end
   local site = pg.data and hit:match("^browser:dados:(.+)$")
   if site then data.clear(site ~= "*" and site or nil) go("local/dados", true) return end
+  local what, who = hit:match("^browser:speaker:(%a+):(%d*)$")
+  if what and pg.sound then nav.mod("speakers").tap(what, tonumber(who)) go("local/sound", true) return end
   local role = pg.net and hit:match("^browser:net:(%a+)$")
   if role then netRole, alive = role, false return end
   -- the tap opened a menu shown only by :hover: the next tap follows the link
@@ -1772,7 +1782,7 @@ for _, v in ipairs(views) do
   pcall(function()
     for i = 0, 15 do v.t.setPaletteColour(2 ^ i, term.nativePaletteColour(2 ^ i)) end
     v.t.setBackgroundColor(colors.black) v.t.setTextColor(colors.white) v.t.clear() v.t.setCursorPos(1, 1)
-    if not alive and v.touch then v.t.write(i18n.t(netRole and "web.installing_nexusnet" or "launcher.updating")) end
+    if not alive and v.touch and not nav.speaker then v.t.write(i18n.t(netRole and "web.installing_nexusnet" or "launcher.updating")) end
   end)
 end
 if not ok then error(err, 0) end
@@ -1788,5 +1798,6 @@ if netRole then -- the installer restarts the PC; if it comes back, something we
   if not done then printError(why) end
   return
 end
+if nav.speaker then return "speaker" end
 if nav.reopen then return "reopen" end
 if not alive then return "update" end -- nexus.lua updates and reopens

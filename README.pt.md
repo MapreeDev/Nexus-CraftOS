@@ -134,6 +134,15 @@ Quem joga não instala nada a mais. O relay também pode rodar fora do jogo. Op�
 
 Encoste um speaker no computador para ouvir. Numa página com vídeo, o Nexus mostra um botão para tocar. Um arquivo de vídeo aberto em **Arquivos** pode ter até 8 MB.
 
+### Speakers em outros cômodos, sem cabo
+
+O som de um vídeo também pode sair nos speakers de outros computadores.
+
+1. Em cada cômodo, ponha um computador com o Nexus, um modem e um speaker. Abra **Som**, escreva um nome e aperte **Usar como speaker** (ou rode `nexus speaker`). Ele volta sozinho quando o computador liga.
+2. No computador que toca os vídeos, abra **Som** e marque os speakers.
+
+Cada computador speaker repassa o som, então os cômodos longe são alcançados pelos que estão perto. Um speaker obedece a um computador por vez. Isso não é protegido: quem tiver um modem no alcance pode ouvir ou fingir ser o seu computador.
+
 ## Seus dados guardados
 
 O Nexus guarda no arquivo `/.nexus-dados` os logins que você pediu para "lembrar".

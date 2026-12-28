@@ -118,6 +118,8 @@ local volume = 1 -- 0 to 3, as in speaker.playAudio; kept until the browser clos
 -- returns when the player exits, with the reason if the video did not play
 local function play(o)
   local views, spk = o.views(), {}
+  -- speakers of other computers, when some are ticked on the sound page
+  local far = settings.get("nexus.speakers") and assert(loadfile((NEXUS_DIR or "/nexus") .. "/speakers.lua", nil, _ENV))(nil, t).mirror()
   for _, n in ipairs(peripheral.getNames()) do
     if peripheral.hasType(n, "speaker") then spk[#spk + 1] = {p = peripheral.wrap(n), at = 0} end
   end
@@ -139,7 +141,10 @@ local function play(o)
   local chunks, fly, nfly, nxt, ndec, dec, lastk = {}, {}, 0, 0, 0, nil, nil
 
   local ask = o.relay.request
-  local function hush() for _, s in ipairs(spk) do s.p.stop() end end
+  local function hush()
+    for _, s in ipairs(spk) do s.p.stop() end
+    if far then far.stop() end
+  end
   local function now() return t0 and (os.epoch("utc") - t0) / 1000 or pos end
   local function stop() pos = now() t0 = nil hush() end
   local function close() if sid then ask("/close/" .. sid) sid = nil end end
@@ -275,6 +280,7 @@ local function play(o)
           for _, s in ipairs(spk) do s.at = floor(pos * HALF) end
         end
         feed()
+        if far and t0 then far.feed(chunks, secs, t0, now(), volume) end
       end
       local at = now()
       local k = floor(at / secs)

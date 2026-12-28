@@ -134,6 +134,15 @@ Players install nothing extra. The relay can also run outside the game. Options,
 
 Put a speaker next to the computer to hear them. On a page with a video, Nexus shows a button to play it. A video file opened in **Files** can be up to 8 MB.
 
+### Speakers in other rooms, without cables
+
+The sound of a video can also play on speakers of other computers.
+
+1. In each room, put a computer with Nexus, a modem and a speaker. Open **Sound**, write a name and press **Use as a speaker** (or run `nexus speaker`). It starts again with the computer.
+2. On the computer that plays the videos, open **Sound** and tick the speakers.
+
+Each speaker computer passes the sound on, so far rooms are reached through near ones. A speaker obeys one computer at a time. This is not protected: anyone with a modem in range can listen or pretend to be your computer.
+
 ## Your saved data
 
 Nexus keeps logins that you asked to "remember" in the file `/.nexus-dados`.
