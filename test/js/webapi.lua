@@ -62,8 +62,16 @@ http.get = function(o)
     getResponseCode = function() return o.url:find("/missing%.js") and 404 or 200 end, close = function() end}
 end
 MON, MONS.right = nil, nil
-local n = 0
-function IDLE() if #Q > 0 then return table.remove(Q, 1) end n = n + 1 if n < 800 then return {"nada"} end end
+-- the cases wait in real time (up to 2 s): a number of idle rounds would run out first on a fast machine
+local limit = os.clock() + 30
+local function finished()
+  for i in ipairs(cases) do if not got[i] then return false end end
+  return went
+end
+function IDLE()
+  if #Q > 0 then return table.remove(Q, 1) end
+  if not finished() and os.clock() < limit then return {"nada"} end
+end
 assert(loadfile("/nexus/web.lua"))("https://exemplo.test/")
 local bad = 0
 for i, c in ipairs(cases) do
