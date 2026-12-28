@@ -154,6 +154,8 @@ O som de um vídeo também pode sair nos speakers de outros computadores.
 1. Em cada cômodo, ponha um computador com o Nexus, um modem e um speaker. Abra **Som**, escreva um nome e aperte **Usar como speaker** (ou rode `nexus speaker`). Ele volta sozinho quando o computador liga.
 2. No computador que toca os vídeos, abra **Som** e marque os speakers.
 
+Todos tocam no mesmo instante. Um speaker que ficou sem som por causa de lag para e volta sozinho no ponto certo; se ouvir eco depois de voltar de longe, aperte **S** no player e todos recomeçam juntos.
+
 Cada computador speaker repassa o som, então os cômodos longe são alcançados pelos que estão perto. Um speaker obedece a um computador por vez. Isso não é protegido: quem tiver um modem no alcance pode ouvir ou fingir ser o seu computador.
 
 ## Seus dados guardados

@@ -135,7 +135,7 @@ browse(function()
   eq(last("/open?"):match("^/open%?u=([^&]*)&r=([^&]*)"), "https%3A%2F%2Fsite.test%2Ffilme.mp4", "address for the relay")
   eq(last("/open?"):match("&r=([^&]*)"), "https%3A%2F%2Fsite.test%2Fver", "origin page")
   see("pausar" and "||")
-  for _ = 1, 6 do send({"nada"}) end
+  for _ = 1, 12 do send({"timer", timers}) end
   eq(VOL[#VOL], 1, "initial volume")
   send({"key", "up"})
   for _ = 1, 3 do send({"timer", -1}) end
@@ -248,7 +248,7 @@ browse(function()
   local n = #VOL
   touch("musica.dfpwm")
   see("0:05", "audio do disco")
-  for _ = 1, 6 do send({"nada"}) end
+  for _ = 1, 12 do send({"timer", timers}) end
   eq(#VOL > n, true, "tocou no alto-falante")
   send({"key", "backspace"})
   see("a.txt", "voltou aos arquivos")

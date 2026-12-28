@@ -148,7 +148,7 @@ local relay = {request = function(path)
   main.env.os.queueEvent("answer", asked)
 end, read = function(e) if e[1] == "answer" then return unpack(answers[e[2]]) end end}
 main.env.colors = {white = 1, black = 32768}
-main.env.keys = {space = "space", left = "left", right = "right", up = "up", down = "down", backspace = "backspace"}
+main.env.keys = {s = "s", space = "space", left = "left", right = "right", up = "up", down = "down", backspace = "backspace"}
 local screen = {setCursorPos = function() end, setCursorBlink = function() end, blit = function() end, setPaletteColour = function() end}
 local tv = assert(main.env.loadfile("/nexus/tv.lua"))()
 local function play()
@@ -166,7 +166,8 @@ local function together(what)
   local here = assert(heard(main.spk[1]), "failed: " .. what .. ": the main computer is silent")
   for name, s in pairs{kitchen1 = kitchen.spk[1], kitchen2 = kitchen.spk[2], farm = farm.spk[1]} do
     local there = assert(heard(s), "failed: " .. what .. ": " .. name .. " is silent")
-    assert(math.abs(there - here) <= 60, "failed: " .. what .. ": " .. name .. " is " .. floor(there - here) .. " ms off")
+    assert(math.abs(there - here) <= 25, -- the timers of this world are up to 25 ms apart
+      "failed: " .. what .. ": " .. name .. " is " .. floor(there - here) .. " ms off")
   end
 end
 local function quiet(what)
@@ -187,6 +188,9 @@ main.queue[#main.queue + 1] = {"key", "space", false}
 run(1000) together("resumed")
 main.queue[#main.queue + 1] = {"key", "right", false}
 run(1500) together("jumped")
+main.queue[#main.queue + 1] = {"key", "s", false}
+run(100) quiet("starting again")
+run(1000) together("synchronized")
 -- only the owner is obeyed
 local spoof = module(other)
 local fake = {v = 1, from = 4, n = "4:x:1", ttl = 8, t = "stop", s = 9e15}

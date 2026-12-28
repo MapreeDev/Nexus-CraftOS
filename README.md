@@ -154,6 +154,8 @@ The sound of a video can also play on speakers of other computers.
 1. In each room, put a computer with Nexus, a modem and a speaker. Open **Sound**, write a name and press **Use as a speaker** (or run `nexus speaker`). It starts again with the computer.
 2. On the computer that plays the videos, open **Sound** and tick the speakers.
 
+They all play at the same instant. A speaker that lost sound to lag stops and comes back in step by itself; if you hear an echo after walking back from far away, press **S** in the player and all of them start again together.
+
 Each speaker computer passes the sound on, so far rooms are reached through near ones. A speaker obeys one computer at a time. This is not protected: anyone with a modem in range can listen or pretend to be your computer.
 
 ## Your saved data

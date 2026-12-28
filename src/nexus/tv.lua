@@ -2,7 +2,6 @@
 local floor, max, min = math.floor, math.max, math.min
 local i18n = assert(loadfile((NEXUS_DIR or "/nexus") .. "/i18n.lua", nil, _ENV))((NEXUS_DIR or "/nexus"))
 local t = i18n.t
-local HALF = 48000 -- samples per audio part (1 s)
 local RELEASE = "https://github.com/MapreeDev/Nexus-CraftOS/releases/latest"
 
 -- a relay has request(path[, body]) and read(event) -> path, status, body (no status: it failed)
@@ -124,8 +123,12 @@ local function play(o)
   -- speakers of other computers, when some are ticked on the sound page
   local far = settings.get("nexus.speakers") and assert(loadfile((NEXUS_DIR or "/nexus") .. "/speakers.lua", nil, _ENV))(nil, t).mirror()
   for _, n in ipairs(peripheral.getNames()) do
-    if peripheral.hasType(n, "speaker") then spk[#spk + 1] = {p = peripheral.wrap(n), at = 0} end
+    if peripheral.hasType(n, "speaker") then spk[#spk + 1] = peripheral.wrap(n) end
   end
+  local Sync = assert(loadfile((NEXUS_DIR or "/nexus") .. "/sync.lua", nil, _ENV))()
+  local here = Sync.new(spk, function() return require("cc.audio.dfpwm").make_decoder() end)
+  local lead = far and 500 or 150 -- ms from the order to the sound: the other computers must have it by then
+  local beat = os.epoch("utc") -- the last tick
   local sizes, list, sizeOf, shown, bars
   local function layout()
     views = o.views()
@@ -141,16 +144,16 @@ local function play(o)
   local base, pos, t0 = o.t or 0, 0, nil -- session start in the video, position in it, clock anchor
   local paused, ended, err = false, false, nil
   local live -- stream: no duration or seeking, always at the live edge
-  local chunks, fly, nfly, nxt, ndec, dec, lastk = {}, {}, 0, 0, 0, nil, nil
+  local chunks, fly, nfly, nxt, sent, lastk = {}, {}, 0, 0, 0, nil
 
   local ask = o.relay.request
   local mode = settings.get("nexus.sound") -- sound mode of the relay (speakers.lua); without one, its normal
   mode = type(mode) == "string" and mode:find("^%l+$") and "&e=" .. (mode == "original" and "off" or mode) or ""
   local function hush()
-    for _, s in ipairs(spk) do s.p.stop() end
+    here.stop()
     if far then far.stop() end
   end
-  local function now() return t0 and (os.epoch("utc") - t0) / 1000 or pos end
+  local function now() return t0 and max(pos, (os.epoch("utc") - t0) / 1000) or pos end
   local function stop() pos = now() t0 = nil hush() end
   local function close() if sid then ask("/close/" .. sid) sid = nil end end
 
@@ -172,9 +175,8 @@ local function play(o)
   local function open(at)
     stop() close()
     base, pos = live and 0 or floor(max(0, at)), 0
-    chunks, fly, nfly, nxt, ndec, lastk = {}, {}, 0, 0, 0, nil
+    chunks, fly, nfly, nxt, lastk = {}, {}, 0, 0, nil
     ended, err = false, nil
-    dec = #spk > 0 and require("cc.audio.dfpwm").make_decoder()
     openPath = "/open?" .. (o.query or "v=" .. o.id) .. "&s=" .. table.concat(list, ",") .. "&t=" .. base .. mode
     msg(t("tv.loading"))
     ask(openPath)
@@ -193,37 +195,14 @@ local function play(o)
     for i = 1, #sizes do c.v[i] = p p = p + n[4 + i] end
     return c
   end
-  -- the decoder has state: decode the parts in order
-  local function decode()
-    while #spk > 0 and chunks[ndec] do
-      local c = chunks[ndec]
-      c.pcm = {}
-      for i = 0, c.al - 1, HALF / 8 do
-        c.pcm[#c.pcm + 1] = dec(c.data:sub(c.a + i, c.a + min(c.al, i + HALF / 8) - 1))
-      end
-      ndec = ndec + 1
+  -- what arrived goes to the speakers, with the instant it must sound at
+  local function send()
+    while chunks[sent] do
+      local c = chunks[sent]
+      if c.al > 0 then here.push(t0 + sent * secs * 1000, c.data:sub(c.a, c.a + c.al - 1)) end
+      sent = sent + 1
     end
-  end
-  local function feed()
-    if not t0 then return end
-    local span = secs * HALF
-    for _, s in ipairs(spk) do
-      if s.at < (now() - 1.5) * HALF then s.at = floor(now() * HALF) end
-      while true do
-        local k = floor(s.at / span)
-        local c = chunks[k]
-        if not (c and c.pcm) then break end
-        local off = s.at - k * span
-        local part, skip = c.pcm[floor(off / HALF) + 1], off % HALF
-        if not part or skip >= #part then s.at = (k + 1) * span
-        else
-          local buf = part
-          if skip > 0 then buf = {} for i = skip + 1, #part do buf[#buf + 1] = part[i] end end
-          if not s.p.playAudio(buf, volume) then break end
-          s.at = s.at + #buf
-        end
-      end
-    end
+    if far then far.feed(chunks, secs, t0, now(), volume) end
   end
 
   local function draw(v, c, k, t)
@@ -281,11 +260,10 @@ local function play(o)
           t0, pos = nil, k * secs
           msg(t("tv.loading"))
         elseif not t0 and c then
-          t0 = os.epoch("utc") - pos * 1000
-          for _, s in ipairs(spk) do s.at = floor(pos * HALF) end
+          pos = floor(pos * 2) / 2 -- speakers start only with a whole part
+          t0, sent = Sync.start(beat, lead) - pos * 1000, k
         end
-        feed()
-        if far and t0 then far.feed(chunks, secs, t0, now(), volume) end
+        if t0 then send() end
       end
       local at = now()
       local k = floor(at / secs)
@@ -311,7 +289,6 @@ local function play(o)
     elseif fly[u] then
       chunks[fly[u].k] = parse(body)
       fly[u], nfly = nil, nfly - 1
-      decode()
     elseif u:find("/open?", 1, true) == 1 then -- reply to an old seek
       local id = body:match("^%x+")
       if id then ask("/close/" .. id) end
@@ -377,6 +354,7 @@ local function play(o)
         local c = e[2]
         if c == keys.space then toggle() elseif c == keys.left then seek(-10) elseif c == keys.right then seek(10)
         elseif c == keys.up then louder(0.25) elseif c == keys.down then louder(-0.25)
+        elseif c == keys.s and t0 then stop() -- all the speakers start again together
         elseif c == keys.backspace then return end
       elseif k == "mouse_click" then if touch(views[#views], e[3], e[4]) then return end
       elseif k == "monitor_touch" then
@@ -386,8 +364,10 @@ local function play(o)
         layout()
         open(at)
       end
-      if k == "timer" and e[2] == timer then timer = os.startTimer(0.05) end
+      local ticked = k == "timer" and e[2] == timer
+      if ticked then timer, beat = os.startTimer(0.05), os.epoch("utc") end
       step()
+      if ticked and t0 then here.feed(volume) end
     end
   end)
   hush()
