@@ -92,6 +92,14 @@ final class SoundCloudTest {
         var list = new SoundCloud.Track(net, "music", 4, site.url("/m.m3u8"), true, site.url("/none.jpg"));
         double all = play(list, 0), rest = play(list, 2);
         check(Math.abs(all - 4) < 0.3 && Math.abs(rest - 2) < 0.3, "HLS: " + all + " and from 2 s " + rest);
+        // entered well inside a segment: all that comes before the requested second is left out
+        site.files.put("/init.mp4", Files.readAllBytes(fix.resolve("web/init.mp4")));
+        var whole = new ByteArrayOutputStream();
+        for (var f : new String[] {"f0.m4s", "f1.m4s"}) whole.write(Files.readAllBytes(fix.resolve("web").resolve(f)));
+        site.files.put("/whole.m4s", whole.toByteArray());
+        site.put("/f.m3u8", "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4.0,\nwhole.m4s\n#EXT-X-ENDLIST\n");
+        double middle = play(new SoundCloud.Track(net, "music", 4, site.url("/f.m3u8"), true, null), 3);
+        check(Math.abs(middle - 1) < 0.2, "from 3 s of 4: " + middle);
         double file = play(new SoundCloud.Track(net, "music", 2, site.url("/clip.mp4"), false, null), 0);
         check(Math.abs(file - 2) < 0.2, "file: " + file);
     }

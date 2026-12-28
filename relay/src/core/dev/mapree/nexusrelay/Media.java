@@ -38,6 +38,8 @@ final class Media implements AutoCloseable {
     private final int[][] sizes;
     private final SwsContext[] sws;
     private double base;
+    private final double lead; // how much may come before the requested point
+    private boolean heard;     // some sound already went out
     private final Source source;
     private AVIOContext io;
     private LongPointer handle; // this input's key in the callbacks
@@ -62,6 +64,7 @@ final class Media implements AutoCloseable {
     private Media(String url, Source source, int[][] sizes, boolean wantAudio, double start, String userAgent) throws IOException {
         this.sizes = sizes;
         this.source = source;
+        lead = start;
         sws = new SwsContext[sizes.length];
         var options = new AVDictionary(null);
         if (source != null) {
@@ -258,7 +261,10 @@ final class Media implements AutoCloseable {
 
     private void sound(double t) throws IOException {
         int n = frame.nb_samples();
-        if (t >= -1 && t + (double) n / frame.sample_rate() < 0) return;
+        // before the requested point; once the sound began, a clock that goes back is only a discontinuity
+        boolean early = !heard && t < 0 && t >= -lead - 1;
+        if (early && t + (double) n / frame.sample_rate() < 0) return;
+        heard = true;
         if (swr == null) {
             var mono = new AVChannelLayout();
             av_channel_layout_default(mono, 1);
@@ -273,7 +279,7 @@ final class Media implements AutoCloseable {
         if (got > 0) {
             short[] pcm = new short[got];
             new ShortPointer(buffer).get(pcm);
-            int skip = t < 0 && t > -1 ? (int) Math.min(got, -t * RATE) : 0; // before the requested point
+            int skip = early ? (int) Math.min(got, -t * RATE) : 0;
             audio.write(pcm, skip, got - skip);
         }
         buffer.close();
