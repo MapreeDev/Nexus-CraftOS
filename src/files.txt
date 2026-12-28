@@ -58,6 +58,7 @@ nexus/node/util.js
 nexus/node/ws.js
 nexus/peripherals.lua
 nexus/players.lua
+nexus/remote.lua
 nexus/screen.lua
 nexus/sitedata.lua
 nexus/sound.lua

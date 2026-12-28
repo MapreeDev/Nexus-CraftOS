@@ -140,12 +140,25 @@ Put a speaker next to the computer to hear them. On a page with a video, Nexus s
 One computer, the central, updates Nexus on all the others: computers, pocket computers and turtles.
 
 1. On the central, open **Devices** and press **Make this the central**. It restarts. Leave it on, with a modem.
-2. On each device, once: attach a modem, run `nexus update` and then `nexus join`. It restarts.
+2. On each device, once: attach a modem, run `nexus update` and then `nexus join`. Type the code that **Devices** shows on the central, or press Enter to only allow updates. It restarts.
 3. From then on, press **Update all** in **Devices** (or run `nexus update all` on the central).
 
 The page shows what happened to each device. One that is off or out of range is updated as soon as it is back. An open Nexus reopens by itself, and other programs keep running. `nexus leave` takes a device out.
 
 The order says only "update": the files always come from this repository. It is not protected: anyone with a modem in range can pretend to be the central and make a device download the published Nexus again.
+
+### Open and name devices from the central
+
+A device that joined with the code can be used from the central: in **Devices**, **open** shows its terminal and **name** changes its name. The same in the shell, by number or name:
+
+```
+nexus ssh 7
+nexus name 7 Iron mine
+```
+
+Leave with `exit`, F10 or the **[x]** on the last line. Ctrl+T ends the program running there. The remote terminal is a new one: the screen of the device does not change.
+
+Messages are encrypted and signed, and each device has its own key. Whoever can use the central can use all of them, so keep it safe and do not show the code.
 
 ### Speakers in other rooms, without cables
 

@@ -60,11 +60,12 @@ assert(result == "restart" and at == 5, "failed: did not ask for a restart: " ..
 assert(config["nexus.fleet"].central == 1 and files["/startup/nexus-fleet.lua"], "failed: not the central")
 -- after the restart, the service runs beside the browser
 local G = _ENV._G or _G
-local pcs = {[1] = {name = "Central", kind = "computer", at = 0, seen = 1}, [7] = {name = "Mina", kind = "turtle", at = 0, seen = 1}}
+config["nexus.fleet_code"] = "abcd-efgh-jkmn"
+local pcs = {[1] = {name = "Central", kind = "computer", at = 0, seen = 1}, [7] = {name = "Mina", kind = "turtle", at = 0, seen = 1, r = true}, [8] = {name = "Velho", kind = "computer", at = 0, seen = 1}}
 G.__nexus_fleet = {order = 0, pcs = pcs, running = {}}
 result, at = browse{
   function() tap("Aparelhos") end,
-  function() sees("Mina") sees("ainda n\227o atualizado") tap("Atualizar todos") end,
+  function() sees("Mina") sees("ainda n\227o atualizado") sees("abcd-efgh-jkmn") tap("Atualizar todos") end,
   function()
     assert(orders[#orders] == "order:nil", "failed: no order: " .. tostring(orders[#orders]))
     G.__nexus_fleet.running[7] = 1
@@ -74,4 +75,10 @@ result, at = browse{
   function() assert(orders[#orders] == "forget:7", "failed: not forgotten: " .. tostring(orders[#orders])) G.__nexus_updated = 5 Q[#Q + 1] = {"nexus_updated"} end,
 }
 assert(result == "reopen" and at == 5, "failed: the open Nexus did not reopen after the update: " .. tostring(result) .. " at " .. at .. "\n" .. text())
+-- open and name leave the screen to the launcher
+G.__nexus_updated = nil
+result = browse{function() tap("Aparelhos") end, function() tap("[abrir]") end}
+assert(result == "open:7", "failed: open: " .. tostring(result))
+result = browse{function() tap("Aparelhos") end, function() tap("[nome]") end}
+assert(result == "name:1", "failed: name: " .. tostring(result))
 print("FLEETPAGE OK")

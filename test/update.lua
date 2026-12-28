@@ -124,7 +124,9 @@ eq(returned, "update", "signal for nexus.lua")
 local function launcher(installer, results, ...)
   local runs, log, env = {}, {}, {}
   env.pcall, env.error, env.tostring, env.table, env.assert = pcall, error, tostring, table, assert
-  env.tonumber = tonumber
+  env.tonumber, env.type = tonumber, type
+  env.term = {clear = function() end, setCursorPos = function() end}
+  env.read = function() return "Typed" end
   env.os = {getComputerID = function() return 1 end, reboot = function() log[#log + 1] = "reboot" end,
     queueEvent = function(...) log[#log + 1] = table.concat({...}, " ") end}
   -- the installer runs in the program's environment, as in the game
@@ -151,6 +153,13 @@ local function launcher(installer, results, ...)
         return {central = function() return results.central end, leave = function() log[#log + 1] = "left" end,
           join = function(id) log[#log + 1] = "join " .. tostring(id) if results.alone then return nil, "nobody" end return true end,
           run = function(first) log[#log + 1] = "service " .. tostring(first) end}
+      end
+    end
+    if p == "/nexus/remote.lua" then
+      return function()
+        return {find = function(who) if who == "nobody" then return nil, "unknown" end return tonumber(who) or 7, "Mine" end,
+          open = function(id, name) log[#log + 1] = "open " .. id .. " " .. name return true end,
+          rename = function(id, name) log[#log + 1] = "name " .. id .. " " .. name return true end}
       end
     end
     eq(p, "/nexus/web.lua", "opens the browser")
@@ -204,6 +213,14 @@ eq(says(assert(loadfile("src/nexus/lang/pt.lua"))()["fleet.not_central"], {centr
 eq(says("join nil", {}, "join"):find("reboot", 1, true) ~= nil, true, "joining restarts") says("join 12", {}, "join", "12")
 eq(says("nobody", {alone = true}, "join"):find("reboot", 1, true), nil, "no central, no restart")
 says("left", {}, "leave") says("service false", {}, "fleet") says("service true", {}, "fleet", "first")
+says("open 7 Mine", {central = 1}, "ssh") says("open 9 Mine", {central = 1}, "ssh", "9") says("unknown", {central = 1}, "ssh", "nobody")
+says("name 9 Iron mine", {central = 1}, "name", "9", "Iron", "mine") says("name 1 HQ", {central = 1}, "name", "1", "HQ")
+eq(says(assert(loadfile("src/nexus/lang/pt.lua"))()["fleet.not_central"], {central = 2}, "ssh", "9"):find("open", 1, true), nil, "a member opens nothing")
+runs, text = launcher(nil, {"open:9", central = 1}, "shop.test")
+eq(#runs, 2, "back to Nexus after the terminal") eq(text:find("open 9 Mine", 1, true) ~= nil, true, "terminal asked for by the page")
+runs, text = launcher(nil, {"name:9", central = 1}, "shop.test")
+eq(#runs, 2, "back to Nexus after the name") eq(text:find("name 9 Typed", 1, true) ~= nil, true, "name asked for by the page")
+runs = launcher(nil, {}, "name", "of", "the", "rose") eq(#runs, 1, "a search that starts with name")
 runs = launcher(nil, {}, "join", "minecraft") eq(#runs, 1, "a search that starts with join")
 runs = launcher(nil, {"restart"}, "shop.test") eq(#runs, 1, "a restart does not reopen")
 

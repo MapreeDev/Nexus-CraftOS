@@ -7,6 +7,7 @@ local G = env._G or _G
 local DIR = env.NEXUS_DIR or "/nexus"
 local S = assert(loadfile(DIR .. "/speakers.lua", nil, env))(nil, t) -- modems and names
 local M = {PROTO = "nexus-fleet"}
+local function remote() return assert(loadfile(DIR .. "/remote.lua", nil, env))(nil, t) end
 local INSTALL = "https://raw.githubusercontent.com/MapreeDev/Nexus-CraftOS/main/install.lua"
 local OWN, MARK = "nexus-fleet.lua", "-- nexus-fleet"
 local AT_ONCE, PATIENCE, TICK, ALIVE, MOST = 3, 180000, 5, 300, 200 -- devices updating together; ms; s; s; devices listed
@@ -48,7 +49,7 @@ local function unhook()
     if #fs.list("/startup") == 0 then fs.delete("/startup") end
   end
 end
-function M.obey(central)
+function M.obey(central, key)
   unhook()
   local program = ("%q"):format((DIR:gsub("/nexus$", "")) .. "/nexus.lua")
   local path = startup()
@@ -59,7 +60,7 @@ function M.obey(central)
   end
   if not fs.exists("/startup") then fs.makeDir("/startup") end
   if fs.isDir("/startup") then write("/startup/" .. OWN, "shell.run(" .. program .. ', "fleet")\n') end
-  settings.set("nexus.fleet", {central = central})
+  settings.set("nexus.fleet", {central = central, key = key})
   settings.save()
 end
 function M.leave()
@@ -90,7 +91,16 @@ function M.join(id)
   end
   id = id or ids[1]
   if not id or not found[id] then return nil, t("fleet.not_found") end
-  M.obey(id)
+  -- the code of the central lets it open this terminal (remote.lua); without one, it only updates
+  local key, why
+  repeat
+    print(t("remote.ask_code"))
+    local code = env.read()
+    if not code or not code:find("%w") then break end
+    key, why = remote().pair(id, code)
+    if not key then print(why) end
+  until key
+  M.obey(id, key)
   print(t("fleet.joined", {name = found[id] .. " (" .. pc(id) .. ")"}))
   return true
 end
@@ -117,11 +127,11 @@ end
 local function kind() return env.pocket and "pocket" or env.turtle and "turtle" or "computer" end
 local function card(state, why)
   local at = settings.get("nexus.updated")
-  return {v = 1, t = "me", name = S.clean(os.getComputerLabel() or ""), kind = kind(), at = number(at) and at or 0, s = state, why = why and tostring(why):sub(1, 120)}
+  return {v = 1, t = "me", name = S.clean(os.getComputerLabel() or ""), kind = kind(), at = number(at) and at or 0, r = type((settings.get("nexus.fleet") or {}).key) == "string" or nil, s = state, why = why and tostring(why):sub(1, 120)}
 end
 local function valid(m)
   return type(m) == "table" and m.v == 1 and type(m.name) == "string" and number(m.at) and type(m.kind) == "string"
-    and (m.why == nil or type(m.why) == "string" and #m.why <= 120)
+    and (m.r == nil or m.r == true) and (m.why == nil or type(m.why) == "string" and #m.why <= 120)
 end
 
 -- what only the central does. live: {order=, pcs = {[id] = {name=, kind=, at=, seen=, failed = order, why=}}, running = {[id] = since}}
@@ -132,12 +142,12 @@ local function leader(live)
   local saved = settings.get("nexus.fleet_pcs")
   for _, p in ipairs(type(saved) == "table" and saved or {}) do
     if type(p) == "table" and number(p.id) then live.pcs[p.id] = {name = S.clean(p.name), kind = tostring(p.kind), at = number(p.at) and p.at or 0, seen = number(p.seen) and p.seen or 0,
-      failed = number(p.failed) and p.failed or nil, why = p.why and tostring(p.why)} end
+      r = p.r == true or nil, failed = number(p.failed) and p.failed or nil, why = p.why and tostring(p.why)} end
   end
   local L = {}
   function L.save()
     local list = {}
-    for id, p in pairs(live.pcs) do list[#list + 1] = {id = id, name = p.name, kind = p.kind, at = p.at, seen = p.seen, failed = p.failed, why = p.why} end
+    for id, p in pairs(live.pcs) do list[#list + 1] = {id = id, name = p.name, kind = p.kind, at = p.at, seen = p.seen, r = p.r, failed = p.failed, why = p.why} end
     settings.set("nexus.fleet_pcs", list)
     settings.set("nexus.fleet_order", live.order)
     pcall(settings.save)
@@ -175,7 +185,7 @@ local function leader(live)
       p = {}
       live.pcs[id] = p
     end
-    p.name, p.kind, p.at, p.seen = S.clean(m.name), m.kind:sub(1, 20), m.at, now()
+    p.name, p.kind, p.at, p.seen, p.r = S.clean(m.name), m.kind:sub(1, 20), m.at, now(), m.r
     if m.boot or p.at >= live.order then p.failed, p.why, live.running[id] = nil, nil, nil end
     if m.s == "failed" then p.failed, p.why, live.running[id] = live.order, m.why or "?", nil end
     L.save()
@@ -219,6 +229,7 @@ function M.service(live)
     local e = {os.pullEventRaw()}
     local m = e[1] == "rednet_message" and e[4] == M.PROTO and type(e[3]) == "table" and e[3] or nil
     if e[1] == "peripheral" then S.open()
+    elseif e[1] == "nexus_named" then tell(card())
     elseif e[1] == "timer" and e[2] == timer then
       timer = os.startTimer(lead and TICK or ALIVE)
       if not lead then tell(card()) elseif lead.next() and update() then return "reload" end
@@ -261,6 +272,12 @@ function M.run(first)
       if not ok then pcall(sleep, 5) end
     end
     while true do os.pullEventRaw("nexus_never") end
+  end, function()
+    while M.central() do
+      local ok, why = pcall(function() return remote().serve(shell) end)
+      if not ok then pcall(sleep, 5) elseif why ~= "reload" then os.pullEventRaw("nexus_updated") end
+    end
+    while true do os.pullEventRaw("nexus_never") end
   end)
   os.shutdown() -- the shell was closed: as CraftOS does
 end
@@ -275,6 +292,9 @@ local function ago(ms)
   if min < 2880 then return t("fleet.hours", {n = math.floor(min / 60)}) end
   return t("fleet.days", {n = math.floor(min / 1440)})
 end
+local function link(what, id, text)
+  return ' <a style="display:inline;margin:0" href="browser:fleet:' .. what .. ":" .. ("%.0f"):format(id) .. '">[' .. text .. "]</a>"
+end
 function M.page()
   local me, central, live = os.getComputerID(), M.central(), G.__nexus_fleet
   local out = {"<title>" .. t("fleet.title") .. "</title><style>body{margin:0;background:#1c1917;color:#fafaf9}h3{color:#ff9233;margin:8px 16px}" ..
@@ -288,6 +308,8 @@ function M.page()
   elseif not (live and live.pcs) then add("<p>" .. t("fleet.reboot") .. "</p>")
   else
     add('<a class=k href="browser:fleet:order:">' .. t("fleet.update_all") .. "</a>")
+    local code = settings.get("nexus.fleet_code")
+    add("<p>" .. (type(code) == "string" and t("remote.code", {code = esc(code)}) or t("remote.restart")) .. "</p>")
     local ids = {}
     for id in pairs(live.pcs) do ids[#ids + 1] = id end
     table.sort(ids)
@@ -298,15 +320,17 @@ function M.page()
       elseif p.at < live.order then state = t("fleet.waiting")
       else state = p.at > 0 and t("fleet.updated", {ago = ago(p.at)}) or t("fleet.never") end
       add("<p>" .. esc(p.name ~= "" and p.name or pc(id)) .. " <small>" .. pc(id) .. " " .. esc(KINDS[p.kind] and t(KINDS[p.kind]) or p.kind) .. "</small> " .. esc(state)
+        .. ((p.r or id == me) and link("name", id, t("remote.name")) or "") .. (p.r and link("open", id, t("remote.open")) or "")
         .. (id ~= me and ' <a style="display:inline;margin:0" href="browser:fleet:forget:' .. ("%.0f"):format(id) .. '">[x]</a>' or "") .. "</p>")
     end
     add("<p></p><p><small>" .. t("fleet.how_member") .. '</small></p><a href="browser:fleet:leave:">' .. t("fleet.stop_central") .. "</a>")
   end
   return table.concat(out)
 end
--- true: the computer has to restart for it to take effect
+-- true: the computer has to restart for it to take effect; text: what the launcher does with the screen (nexus.lua)
 function M.tap(what, id)
-  if what == "central" and not M.central() then
+  if (what == "open" or what == "name") and id then return what .. ":" .. ("%.0f"):format(id)
+  elseif what == "central" and not M.central() then
     M.obey(os.getComputerID())
     return true
   elseif what == "leave" then

@@ -140,12 +140,25 @@ Encoste um speaker no computador para ouvir. Numa página com vídeo, o Nexus mo
 Um computador, a central, atualiza o Nexus de todos os outros: computadores, celulares (pocket computers) e turtles.
 
 1. Na central, abra **Aparelhos** e aperte **Usar este PC como central**. Ele reinicia. Deixe-o ligado, com um modem.
-2. Em cada aparelho, uma vez: encoste um modem, rode `nexus update` e depois `nexus join`. Ele reinicia.
+2. Em cada aparelho, uma vez: encoste um modem, rode `nexus update` e depois `nexus join`. Digite o código que aparece na central, em **Aparelhos**, ou aperte Enter para só permitir atualizações. Ele reinicia.
 3. Daí em diante, aperte **Atualizar todos** em **Aparelhos** (ou rode `nexus update all` na central).
 
 A página mostra o que aconteceu com cada aparelho. Um que estava desligado ou longe é atualizado assim que volta. Um Nexus aberto reabre sozinho, e os outros programas continuam rodando. `nexus leave` tira um aparelho.
 
 A ordem só diz "atualize": os arquivos sempre vêm deste repositório. Isso não é protegido: quem tiver um modem no alcance pode fingir ser a central e fazer um aparelho baixar de novo o Nexus publicado.
+
+### Abrir e renomear aparelhos pela central
+
+Um aparelho que entrou com o código pode ser usado pela central: em **Aparelhos**, **abrir** mostra o terminal dele e **nome** troca o nome. O mesmo pelo terminal, por número ou nome:
+
+```
+nexus ssh 7
+nexus name 7 Mina de ferro
+```
+
+Saia com `exit`, F10 ou o **[x]** da última linha. Ctrl+T fecha o programa que estiver rodando lá. O terminal remoto é um novo: a tela do aparelho não muda.
+
+As mensagens são cifradas e assinadas, e cada aparelho tem a própria chave. Quem consegue usar a central consegue usar todos, então proteja esse computador e não mostre o código.
 
 ### Speakers em outros cômodos, sem cabo
 

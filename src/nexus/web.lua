@@ -1646,7 +1646,8 @@ local function click(v, x, y)
   if what and pg.sound then nav.mod("speakers").tap(what, tonumber(who)) go("local/sound", true) return end
   what, who = hit:match("^browser:fleet:(%a+):(%d*)$")
   if what and pg.fleet then
-    if nav.mod("fleet").tap(what, tonumber(who)) then nav.restart, alive = true, false end
+    local after = nav.mod("fleet").tap(what, tonumber(who))
+    if after then nav.restart, alive = after == true and "restart" or after, false end
     return
   end
   local role = pg.net and hit:match("^browser:net:(%a+)$")
@@ -1834,5 +1835,5 @@ if netRole then -- the installer restarts the PC; if it comes back, something we
 end
 if nav.speaker then return "speaker" end
 if nav.reopen then return "reopen" end
-if nav.restart then return "restart" end
+if nav.restart then return nav.restart end
 if not alive then return "update" end -- nexus.lua updates and reopens

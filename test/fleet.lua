@@ -221,6 +221,22 @@ run(1)
 module(central).tap("order") run(200)
 eq(base.updates, 3, "after Ctrl+T")
 
+-- ===== joining with the code: the key is kept, and the central knows it may open this device =====
+plain.typed = {"wrong", "right"}
+local load_ = plain.env.loadfile
+plain.env.read = function() return table.remove(plain.typed, 1) end
+plain.env.loadfile = function(path)
+  if path ~= "/nexus/remote.lua" then return load_(path) end
+  return function() return {pair = function(id, code) assert(id == 1) if code == "right" then return "KEY" end return nil, "Wrong code." end, serve = function() end} end
+end
+eq(join(plain), true, "join with the code") eq(plain.config["nexus.fleet"].key, "KEY", "key")
+assert(table.concat(plain.screen, "\n"):find("Wrong code.", 1, true), "failed: the wrong code was not explained")
+boot(plain) run(3)
+assert(module(central).page():find("browser:fleet:open:5", 1, true) and not module(central).page():find("browser:fleet:open:2", 1, true), "failed: which devices can be opened")
+eq(module(central).tap("open", 5), "open:5", "open") eq(module(central).tap("name", 5), "name:5", "name")
+plain.env.os.getComputerLabel = function() return "Renamed" end
+run(60) plain.queue[#plain.queue + 1] = {"nexus_named"} run(1) shows("Renamed")
+
 -- ===== leaving =====
 base.files["/startup.lua"] = LINE .. "forever\nmore\n"
 module(base).leave()
